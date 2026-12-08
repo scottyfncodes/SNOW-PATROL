@@ -28,6 +28,34 @@ export function hitStopScale(t: number): number {
 
 export const HIT_TOTAL = HIT_HOLD + HIT_EASE;
 
+/**
+ * The hit-stop's clock. It runs on wall time, so the stop lasts the same on a phone dropping frames as on
+ * one at 60 fps (timed in the simulation's capped steps, a 10 fps frame counted as 0.05 s and the stop
+ * dragged on for twice as long). Returns how much of this frame's step the world gets.
+ */
+export class HitStop {
+  /** wall seconds since the stop began (past HIT_TOTAL: none running) */
+  t = HIT_TOTAL;
+
+  start() {
+    this.t = 0;
+  }
+
+  get running() {
+    return this.t < HIT_TOTAL;
+  }
+
+  /** Advance by a frame of `wall` seconds; the world's share of the frame (1 when no stop is running). */
+  step(wall: number): number {
+    if (!this.running) return 1;
+    // the frame the stop begins on is always held, however long it is: a slow frame (over the
+    // 0.09 s hold) would otherwise skip the freeze altogether
+    const first = this.t === 0;
+    this.t += wall;
+    return first ? HIT_FLOOR : hitStopScale(this.t);
+  }
+}
+
 /** Buzz patterns (ms on, off, on…). */
 export const BUZZ = {
   blast: [45, 50, 90],

@@ -36,25 +36,22 @@ Tested (`tests/bench.test.ts`, 9 tests):
 - the sled stays on Main Street, the plaza and the run, clear of every building;
 - the statistics (quantiles, missed-frame shares, worst frames) are exact.
 
-## The iPhone protocol (for you to run)
+## Who runs it: CI, on every pull request (`.github/workflows/qa.yml`)
 
-Open the preview link with `?bench` on the end. Before you start:
+Nobody has to run anything by hand. Every pull request gets three jobs:
 
-1. **Low Power Mode off.** iOS caps Safari at 30 fps in Low Power Mode, which would halve every number.
-2. Charge above 50%. Unplugged is fine but write down which. Close other Safari tabs and apps.
-3. If the phone is warm, let it cool for a few minutes. A hot iPhone slows itself down.
-4. Portrait or landscape, whichever you play in. Write it down and use the same one every time.
-5. Tap **Start the run** and don't touch the screen for 60 seconds.
-6. Screenshot the results card. **Copy results** also puts the JSON on the clipboard if you'd rather paste it.
+| Job | Browser | What it does |
+|---|---|---|
+| `play` | Chromium, phone viewport | The whole campaign end to end (`scripts/playthrough.ts`, 116 checks), then the release check on five iPhone sizes (`scripts/verify.mjs`). A failure is run again: one that then passes is reported as **flaky** and still fails the job. |
+| `compare` | Chromium, phone and desktop | `scripts/qa.ts` against the branch the pull request goes into, on the same runner: load times and JS heap, nine staged views pixel-diffed (with a blank-render check), and `?bench` three times on each build, interleaved. A timing change counts only when it is larger than the spread between repeated runs. |
+| `webkit` | WebKit (the Safari engine), iPhone viewport | Load, every staged view, and one benchmark run, for what only Safari's engine gets wrong. |
 
-Run it **twice**. Two runs show how far apart the numbers land on the same phone, which tells us how big a
-change has to be to count. Send both screenshots.
+Results appear in each job's summary on the Actions tab, and the images and reports are attached as artifacts.
 
-The tier the game chose shows on the card: "auto" picks the low tier on every phone. If you play on Light or
-Full, the card says so.
-
-What 60 fps means here: Safari on iPhone runs the page at 60 Hz even on a 120 Hz ProMotion screen, so a frame
-is due every 16.7 ms. The card's "&gt;16.7" column is the share of frames that missed that.
+**What these are not:** a physical iPhone. Chromium renders with SwiftShader on the CPU, and WebKit runs in a macOS VM. Their
+frame times compare builds against each other within one run; they never stand in for a phone. `?bench` on a real
+phone is still the only device measurement. It remains available, and a run on a real device is reported as a
+device measurement, but no pull request waits for one.
 
 ## Measured here (software rendering; not real-device numbers)
 
@@ -90,9 +87,23 @@ Measured in the playthrough (SwiftShader, about 10 fps, so each frame is capped 
 The floor frame advanced the world 0.003 s (6% speed), and the world was back to full speed ten frames
 later. The check passes, and the full playthrough is **116/116**.
 
-One thing this record shows, for Stage 1: the hit-stop is timed in *capped frame steps*, not wall time. At
-10 fps it lasts about 1 s of real time instead of the 0.49 s it is tuned to. A real iPhone at 60 fps will play it
-as designed, but a phone dropping frames will play it long. This stays unchanged in Stage 0; Stage 1 will decide.
+The record also exposed a defect, now fixed: the hit-stop ran on the simulation's capped steps, not wall time,
+so at 10 fps it lasted about 1 s instead of the 0.49 s it is tuned for, and a phone dropping frames played it
+long. It now runs on wall time (`HitStop` in `src/game/feel.ts`), and the frame it begins on is always held,
+so a frame longer than the 0.09 s hold can't skip the freeze. Regression tests: the same wall duration at
+60, 30, 10 and 5 fps, and the floor reached at every rate (`tests/feel.test.ts`).
+
+## Found by the automated checks and fixed
+
+| Severity | Found by | Problem | Fix |
+|---|---|---|---|
+| Medium | `verify.mjs`, 5 iPhone sizes | The "Skip tutorial" pill was a 30 px button; its 44 px target came from a pseudo-element the check could not see | The button itself is 44 px; the pill is drawn inside it, in the same place |
+| Medium | the hit-stop record | Hit-stop timed in capped frame steps, so it lasted twice as long at 10 fps | Wall-time clock, first frame always held |
+| Test | `verify.mjs` | "Start over" expected no mission, but since Phase 2 a new patrol begins the First Patrol | The check now looks for what it means: nothing carried over (no old radio line, avalanche camera or held job), the intro fresh at step 0 |
+| Test | `verify.mjs` | "GPU stall due to ReadPixels" counted as a game warning | Shown to come from headless Chromium (a WebGL page that only clears itself logs the same lines); only that message is filtered |
+| Test | `qa.ts` | The staged views were shot by wall clock, so the follow camera was caught mid-ease (12–20% false change) | Views settle on 4 s of game time; the noise floor is now at most about 4% |
+
+These were all failing on `main` too: nothing had been running the release check.
 
 ## What Stage 0 does not do
 

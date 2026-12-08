@@ -441,10 +441,10 @@ check('controls', 'Pause', 'Settings returns to the pause menu and Resume closes
   // (Reading the mission clock from out here spans several frames per read on a slow renderer, which
   // blurred the stop into its neighbours.) Wait for the whole stop to play out first.
   await sleep(2500);
-  const trace = (await P((p) => p.feel())) as { frame: number; world: number }[];
+  const trace = (await P((p) => p.feel())) as { wall: number; world: number }[];
   const samples = trace.map((f) => +f.world.toFixed(4));
   check('core_gameplay', T, 'step 5: fire the charges from safe ground (hold Fire charges)', fireReady.ok && fired.ok, { fromRunTime: +runT.toFixed(1) });
-  check('game_feel', T, 'hit-stop: the world clock nearly stops on the blast, then recovers', samples.length > 3 && Math.min(...samples) < 0.012 && samples[samples.length - 1] > Math.min(...samples) * 2, { worldSecondsPerFrame: samples, frameStep: trace.map((f) => +f.frame.toFixed(4)) });
+  check('game_feel', T, 'hit-stop: the world clock nearly stops on the blast, then recovers', samples.length > 3 && Math.min(...samples) < 0.012 && samples[samples.length - 1] > Math.min(...samples) * 2, { worldSecondsPerFrame: samples, wallSecondsPerFrame: trace.map((f) => +f.wall.toFixed(4)) });
   const buzz = (await page.evaluate(() => (window as unknown as { __buzz: unknown[] }).__buzz)) as number[][];
   check('mobile', T, 'the blast asks the phone to vibrate (pattern 45/50/90 ms)', buzz.some((b) => JSON.stringify(b) === '[45,50,90]'), buzz);
   await sleep(1500);

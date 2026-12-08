@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { ContactShadows } from '../render/contactShadow';
 import { AudioEngine } from '../audio/audio';
 import { Input } from '../core/input';
-import { BUZZ, buzz, hitStopScale, HIT_TOTAL } from './feel';
+import { BUZZ, buzz, HitStop } from './feel';
 import { BENCH_FIRE_AT, BENCH_LEGS, BENCH_SECONDS, benchPose, summarise, worstFrames, type BenchSeg, type FrameSample } from './bench';
 import { coach, learned, type CoachId, type CoachState } from './coach';
 import type { GameSnapshot } from './snapshot';
@@ -156,12 +156,12 @@ export class Game {
   private holdT = 0;
   private saveT = 0;
   private watching = 0;
-  /** QA: the last hit-stop, frame by frame: the frame's step (wall seconds, capped at 0.05) and the world seconds it advanced */
-  private feelTrace: { frame: number; world: number }[] = [];
+  /** QA: the last hit-stop, frame by frame: the frame's wall seconds and the world seconds it advanced */
+  private feelTrace: { wall: number; world: number }[] = [];
   /** the ?bench run: null in play */
   private bench: { t0: number; seg: BenchSeg | null; fired: boolean; done: boolean; interrupted: boolean; samples: FrameSample[] } | null = null;
-  /** real seconds since the last hit-stop began (past HIT_TOTAL: none running) */
-  private hitStopT = HIT_TOTAL;
+  /** the hit-stop on the biggest moments (the blast), on wall time */
+  private hitStop = new HitStop();
   private watchSkip = false;
   /** the action button as last shown (for the read-only snapshot) */
   private lastAct: GameSnapshot['action'] = null;
@@ -1558,11 +1558,9 @@ export class Game {
       this.slowT -= this.realDt;
       dt *= 0.33;
     }
-    if (this.hitStopT < HIT_TOTAL) {
-      this.hitStopT += dt;
-      const frame = dt;
-      dt *= hitStopScale(this.hitStopT);
-      if (this.feelTrace.length < 120) this.feelTrace.push({ frame, world: dt });
+    if (this.hitStop.running) {
+      dt *= this.hitStop.step(this.realDt);
+      if (this.feelTrace.length < 120) this.feelTrace.push({ wall: this.realDt, world: dt });
     }
     this.time += dt;
     shared.time.value = this.time;
@@ -2254,7 +2252,7 @@ export class Game {
     const d = Math.hypot(this.pos2().x - CHARGE_SPOTS[0].x, this.pos2().z - CHARGE_SPOTS[0].z);
     this.audio.boom(d);
     this.cam.kick(0.8);
-    this.hitStopT = 0;
+    this.hitStop.start();
     this.feelTrace = [];
     buzz(this.p.settings.vibrate, BUZZ.blast);
     this.pack.events.length = 0;
@@ -3652,7 +3650,7 @@ export class Game {
       profile: () => this.p,
       /** reduced motion (QA): whether the camera honours it, and how much shake is left */
       motion: () => ({ reduced: this.cam.reduced, shake: this.cam.shakeScale }),
-      /** the last hit-stop as the game ran it, frame by frame: each frame's step and the world seconds it advanced */
+      /** the last hit-stop as the game ran it, frame by frame: each frame's wall seconds and the world seconds it advanced */
       feel: () => this.feelTrace.map((f) => ({ ...f })),
       /** the Kessel kit (QA): how much is placed, in how many draw calls, and the pieces nearest a point */
       /** which code-built meshes the MeshCraft models replaced */

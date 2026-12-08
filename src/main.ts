@@ -71,6 +71,8 @@ async function boot() {
     title.wait(fresh);
   };
   document.body.classList.add('titled');
+  // load timings for QA (scripts/qa.ts reads them): the title card is up, the valley is built, play can start
+  performance.mark('snow:title');
   progress(0.08, 'Hauling up the rocks');
   // the Kessel kit: GLBs from GITCRAFT's MeshCraft (art/3d). The game still runs if one is missing.
   // ...and the patrol's sled, helicopter and spruce (art/3d/scripts/patrol_models.py). Any that fail to
@@ -82,11 +84,13 @@ async function boot() {
   const canvas = document.getElementById('view') as HTMLCanvasElement;
   const game = new Game(canvas, ui, audio);
   await game.build(progress, kit, models, pause);
+  performance.mark('snow:built');
   progress(0.95, 'Waxing the skis');
   await pause();
   await game.warm();
   progress(1, 'Ready');
   game.start(title);
+  performance.mark('snow:ready');
   // ?bench: the fixed benchmark route instead of the title (scripts and a phone in hand use the same one)
   const bench = new URLSearchParams(location.search).has('bench');
   if (bench) game.benchmark(title);

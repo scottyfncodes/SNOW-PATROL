@@ -3385,13 +3385,14 @@ body:has(.panel-wrap) .stats {
   /* out of the thumbs' way: under the clock and pause on a wide screen, under the objective on a phone
      (where the cards flow in a column); a quiet pill, armed by a first tap */
   position: absolute;
-  top: calc(62px + var(--safe-t));
+  top: calc(55px + var(--safe-t));
   right: calc(10px + var(--safe-r));
-  height: 30px;
+  /* the button is the full 44 px target; the slim 30 px pill is drawn inside it (::before) */
+  height: 44px;
   padding: 0 12px;
-  border-radius: 15px;
-  border: 1px solid rgba(246, 236, 220, 0.45);
-  background: rgba(74, 35, 48, 0.72);
+  border: 0;
+  background: none;
+  isolation: isolate;
   color: var(--muted);
   font-family: var(--sans);
   font-size: 13px;
@@ -3405,16 +3406,23 @@ body:has(.panel-wrap) .stats {
     top: auto;
     right: auto;
     align-self: flex-start;
+    /* the 44 px target overlaps its neighbours, so the pill itself sits where it did */
+    margin: -7px 0;
   }
 }
 .hud .skiptut::before {
-  /* a 44 px target around the slim pill */
   content: '';
   position: absolute;
-  inset: -7px -4px;
+  inset: 7px 0;
+  z-index: -1;
+  border-radius: 15px;
+  border: 1px solid rgba(246, 236, 220, 0.45);
+  background: rgba(74, 35, 48, 0.72);
 }
 .hud .skiptut[data-armed] {
   color: var(--text);
+}
+.hud .skiptut[data-armed]::before {
   border-color: var(--paper);
 }
 .hud .skiptut.hidden {
