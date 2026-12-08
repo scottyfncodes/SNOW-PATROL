@@ -2317,8 +2317,6 @@ export class Game {
         out.push({ id: 'route', label: 'Control route', hold: 0, run: () => this.openRoute() });
         if (!o.burial) out.push({ id: 'drill', label: 'Rescue drill', hold: 0.5, run: () => o.drill(DRILL.x, DRILL.z) });
       }
-      if (this.mode === 'foot' && near(GRETA_AT.x, GRETA_AT.z, 3.5)) out.push({ id: 'treat', label: `Buy a dog treat (${TREAT_COST})`, hold: 0, enabled: p.funds >= TREAT_COST, run: () => this.buyTreat() });
-      if (this.mode === 'foot' && p.treats > 0 && near(this.dog.x, this.dog.z, 2.4) && this.dog.mode !== 'work') out.push({ id: 'give', label: `Give Koda a treat (${p.treats})`, hold: 0, run: () => this.giveTreat() });
     }
     // firing the charges
     if (r) {
@@ -2369,6 +2367,9 @@ export class Game {
       if (near(SPOTS.heli.x, SPOTS.heli.z, 10) && !near(this.heli.x, this.heli.z, 4.5)) out.push({ id: 'heligear', label: 'Helicopter kit', hold: 0, run: () => this.openOutfit('Helicopter kit', ['heli']) });
       if (hasUpgrade(p, 'hangar') && near(SPOTS.hangarDoor.x, SPOTS.hangarDoor.z, 4)) out.push({ id: 'hangar', label: 'Hangar', hold: 0, run: () => this.openOutfit('Hangar', ['heli']) });
       if (hasUpgrade(p, 'equipment') && near(SPOTS.equipDoor.x, SPOTS.equipDoor.z, 3)) out.push({ id: 'equip', label: 'Equipment room', hold: 0, run: () => this.openOutfit('Equipment room', ['skis', 'patroller', 'rescue']) });
+      // the Kettle's counter and Koda's treats come after any job (Greta's errands are handed over right here)
+      if (near(GRETA_AT.x, GRETA_AT.z, 3.5)) out.push({ id: 'treat', label: `Buy a dog treat (${TREAT_COST})`, hold: 0, enabled: p.funds >= TREAT_COST, run: () => this.buyTreat() });
+      if (p.treats > 0 && near(this.dog.x, this.dog.z, 2.4) && this.dog.mode !== 'work') out.push({ id: 'give', label: `Give Koda a treat (${p.treats})`, hold: 0, run: () => this.giveTreat() });
       if (near(this.dog.x, this.dog.z, 2.4) && this.dog.mode !== 'track') out.push({ id: 'pet', label: 'Pet Koda', hold: 0, quiet: true, run: () => this.petDog() });
     }
     return out;

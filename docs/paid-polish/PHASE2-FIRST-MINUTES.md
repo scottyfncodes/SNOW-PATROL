@@ -30,6 +30,7 @@ Rounds and work out every control from the button labels. The pause menu was one
 - After first aid, **every** rescue (Mia, and the generated night calls) played Nils's recorded thank-you from Lost on the Tannberg. Each rescued person now speaks for themselves.
 - The project's own playthrough showed the intro ending at the clinic in Hollin with the next job on the lodge table 150 m away and the sled back at the clinic: a walk there and a walk back in the first ten minutes. Fixed by the radio hand-off above.
 - Found on the way, not in the first ten minutes but fatal: in **Lost on the Tannberg** Koda took the scent and then stood sniffing for ever. The backcountry gate's rope (added with the rank unlocks) lies across Nils's trail; Koda and the player stop at it. Also broken on `main`. The trail now goes round the rope's end, and `tests/trails.test.ts` walks every authored scent trail against the world's colliders (it fails on the old trail).
+- Also found by the playthrough and also broken on `main`: at the Kettle the action button offered **Buy a dog treat** instead of **Unload** (Firewood for the Kettle) and **Hand over** (Where's Pepper?), so neither could be finished. Jobs now come before the counter.
 - Skipping left the intro's queued radio lines playing ahead of "Ski school found Mia"; skipping now cuts them.
 - On a phone the coaching tags sat on the Bark and Stay chips and the walking tag ran into them; tags now clear the chip arc and the walking tag stands above its ghost stick.
 
@@ -37,7 +38,7 @@ Rounds and work out every control from the button labels. The pause menu was one
 
 - `npm run check`: typecheck, 39 test files, build. New: `tests/coach.test.ts` (15 tests: save migration, the intro's steps and distances, the route line, every coach prompt in order on touch and keys, Koda-at-heel, the tutorial clocks).
 - The whole intro played in Chromium at 390×844 (touch) and 1440×900 (keys and mouse): real taps, holds and key presses for every action; teleports only for the rides (SwiftShader runs at a few frames a second). Debrief, then `tutorial: done`, reload, Continue, no tutorial. Skip: armed on the first tap, gone on the second, `tutorial: skipped`, not back after a reload. No page errors.
-- `scripts/playthrough.ts` now opens with the pause menu (Settings, Light graphics, Done, Resume) and plays First Patrol step by step before Morning Rounds.
+- `scripts/playthrough.ts` now opens with the pause menu (Settings, Light graphics, Done, Resume), plays First Patrol step by step, then takes Morning Rounds from the radio call. Its clinic and Kettle stops now come from the missions' own targets (they had drifted when the village moved). Result: **115 of 116 checks**, every mission completed and paid. The one failure is the blast hit-stop timing check (see below).
 - Screenshots at 390×844 and 1440×900: [phase2/](phase2/).
 - The art bible's captures re-taken (they now skip the guided patrol, so the bible shows ordinary play).
 

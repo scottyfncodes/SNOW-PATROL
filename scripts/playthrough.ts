@@ -555,10 +555,11 @@ check('controls', 'Pause', 'Settings returns to the pause menu and Resume closes
   await act('Ride the sled', T);
   await act('Help Nils on', T, 1.2);
   check('core_gameplay', T, 'step 4: bring the sled over and help Nils on', (await stepIs(id, 4)).ok);
-  await travel(380 + 4, 506 + 4, 0);
+  const clinic = (def.steps[4] as { at: { x: number; z: number } }).at;
+  await travel(clinic.x - 4, clinic.z, 0);
   check('core_gameplay', T, 'step 5: take Nils down to the clinic on the sled', (await stepIs(id, 5)).ok);
   await tap('KeyX');
-  await travel(380 + 1, 506 + 1, 0, false);
+  await travel(clinic.x + 0.5, clinic.z, 0, false);
   await act('Hand over', T, 0.6);
   await finish(id, before, t0);
 }
@@ -577,10 +578,13 @@ check('controls', 'Pause', 'Settings returns to the pause menu and Resume closes
   await travel(SPOTS.crate.x + 5.5, SPOTS.crate.z, 0, false);
   await act('Ride the sled', T);
   check('core_gameplay', T, 'step 2: get on the sled', (await stepIs(id, 2)).ok);
-  await travel(330 - 8, 461 - 8, 0);
+  const sup = mission(id);
+  const kettle = (sup.steps[2] as { at: { x: number; z: number } }).at;
+  const greta = (sup.steps[3] as { at: { x: number; z: number } }).at;
+  await travel(kettle.x - 4, kettle.z - 4, 0);
   check('core_gameplay', T, 'step 3: ride down to the Kettle', (await stepIs(id, 3)).ok);
   await tap('KeyX');
-  await travel(336 + 1, 466 + 1, 0, false);
+  await travel(greta.x + 1, greta.z + 1, 0, false);
   await act('Unload', T, 1);
   await finish(id, before, t0);
 }
@@ -617,9 +621,12 @@ check('controls', 'Pause', 'Settings returns to the pause menu and Resume closes
   await travel(def.subject!.x + 1, def.subject!.z + 1, 0, false);
   await act('Pick up', T, 1.6);
   check('core_gameplay', T, 'step 3: coax Pepper down and pick her up', (await stepIs(id, 3)).ok);
-  await travel(330 - 8, 461 - 8, 0);
+  const pep = mission(id);
+  const home = (pep.steps[3] as { at: { x: number; z: number } }).at;
+  const gretaP = (pep.steps[4] as { at: { x: number; z: number } }).at;
+  await travel(home.x - 4, home.z - 4, 0);
   check('core_gameplay', T, 'step 4: bring Pepper home to the Kettle', (await stepIs(id, 4)).ok);
-  await travel(336 + 1, 466 + 1, 0, false);
+  await travel(gretaP.x + 1, gretaP.z + 1, 0, false);
   await act('Hand over', T, 0.6);
   await finish(id, before, t0);
 }
