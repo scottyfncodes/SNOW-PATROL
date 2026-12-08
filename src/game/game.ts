@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { ContactShadows } from '../render/contactShadow';
 import { AudioEngine } from '../audio/audio';
 import { Input } from '../core/input';
-import { BUZZ, buzz, HitStop } from './feel';
+import { BUZZ, buzz, HitStop, LANDING } from './feel';
 import { BENCH_FIRE_AT, BENCH_LEGS, BENCH_SECONDS, benchPose, summarise, worstFrames, type BenchSeg, type FrameSample } from './bench';
 import { coach, learned, type CoachId, type CoachState } from './coach';
 import type { GameSnapshot } from './snapshot';
@@ -1856,7 +1856,10 @@ export class Game {
         this.particles.powder(s.x, s.y + 0.3, s.z, 14, 6, 3, s.vx * 0.3, s.vz * 0.3, 1.4, FX_KIND.powder);
         this.audio.landing(s.landed, 'sled');
         this.cam.kick(Math.min(1, s.landed / 10));
-        if (s.landed > 6) buzz(this.p.settings.vibrate, BUZZ.landing);
+        if (s.landed > 6) {
+          buzz(this.p.settings.vibrate, BUZZ.landing);
+          this.hitStop.start(LANDING);
+        }
       }
       // a clean landing on the sled: a shove of speed out of it
       if (cleanLanding(s) > 0) {
@@ -1928,7 +1931,12 @@ export class Game {
       if (s.landed > 3) {
         this.particles.powder(s.x, s.y + 0.2, s.z, 10, 4, 2.5, 0, 0, 1, FX_KIND.powder);
         this.audio.landing(s.landed, 'ski');
-        if (s.landed > 6) buzz(this.p.settings.vibrate, BUZZ.landing);
+        // the same weight on the legs as on the sled, a little lighter
+        this.cam.kick(Math.min(0.8, s.landed / 12));
+        if (s.landed > 6) {
+          buzz(this.p.settings.vibrate, BUZZ.landing);
+          this.hitStop.start(LANDING);
+        }
       }
       if (s.bump > 3) {
         this.audio.bump(s.bump);

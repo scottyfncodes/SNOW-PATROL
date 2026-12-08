@@ -98,7 +98,7 @@ jobs:
   # The Safari engine: loading, every staged view and one benchmark run, for what only WebKit gets wrong
   # (CSS, WebGL and JavaScript differences). Not an iPhone: a desktop VM.
   webkit:
-    runs-on: macos-14
+    runs-on: macos-latest
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
