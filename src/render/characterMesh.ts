@@ -177,6 +177,9 @@ function longHair(mat: THREE.Material): THREE.Mesh {
   return mesh;
 }
 
+/** A child's build against an adult's (see setChild): trunk and waist, and the head and arms overall. */
+export const CHILD = { trunk: 0.86, waist: 0.9, head: 1.32, arm: 0.8 };
+
 export class PatrollerMesh {
   /** a grab in the air on skis, 0..1: a deep tuck with a hand down to the skis */
   grab = 0;
@@ -702,6 +705,23 @@ export class PatrollerMesh {
     (this.lamp.material as THREE.MeshBasicMaterial).color.setRGB(1, 0.94, 0.82).multiplyScalar(0.4 + on * 0.8);
     this.lamp.updateWorldMatrix(true, false);
     return this.lamp.getWorldPosition(out);
+  }
+
+  /**
+   * A child's build (Mia is nine) on the same rig: a head large for the body, a short trunk and narrow
+   * shoulders, short arms. The legs keep the rig's lengths, so walking, kneeling and riding (the gait's
+   * IK and the pelvis height) work unchanged; the caller scales the whole figure down. Off restores the
+   * adult build.
+   */
+  setChild(on: boolean) {
+    // the trunk (and everything on it) a size smaller; the head and arms are on the trunk, so they are
+    // set against it: the head ends up a quarter larger than an adult's, the arms 15% shorter
+    const trunk = on ? CHILD.trunk : 1;
+    const waist = on ? CHILD.waist : 1;
+    this.spine.scale.setScalar(waist);
+    this.chest.scale.setScalar(trunk);
+    this.head.scale.setScalar((on ? CHILD.head : 1) / (trunk * waist));
+    for (const sd of [this.L, this.R]) sd.shoulder.scale.setScalar((on ? CHILD.arm : 1) / (trunk * waist));
   }
 
   setLook(jacket: number, trim: number, hatId: string, hatMain: number, hatSecond: number, lens: number, skis: number) {

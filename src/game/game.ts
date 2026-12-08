@@ -3,6 +3,7 @@ import { ContactShadows } from '../render/contactShadow';
 import { AudioEngine } from '../audio/audio';
 import { Input } from '../core/input';
 import { BUZZ, buzz, HitStop, LANDING } from './feel';
+import { FIND_EYE, FIND_GRACE, FIND_SECONDS, findShot, type FindShot } from './findBeat';
 import { BENCH_FIRE_AT, BENCH_LEGS, BENCH_SECONDS, benchPose, summarise, worstFrames, type BenchSeg, type FrameSample } from './bench';
 import { coach, learned, type CoachId, type CoachState } from './coach';
 import type { GameSnapshot } from './snapshot';
@@ -78,7 +79,7 @@ import { CHARGE_SPOTS, elevation } from '../world/places';
 import { buildColliders, HQ, inGarage, inLodge, LODGE, SPOTS, UPGRADES, type UpgradeId } from '../world/station';
 import { getTerrain, SURFACE_LABEL, type Terrain } from '../world/terrain';
 import { avalancheDanger, clock, conditions, DANGER_LABEL, newWeather, nextDay, SKY_LABEL, tickWeather, type Conditions } from '../world/weather';
-import { FollowCamera } from './camera';
+import { FollowCamera, PROFILE } from './camera';
 
 type Mode = 'foot' | 'sled' | 'heli' | 'skis';
 
@@ -158,6 +159,8 @@ export class Game {
   private watching = 0;
   /** QA: the last hit-stop, frame by frame: the frame's wall seconds and the world seconds it advanced */
   private feelTrace: { wall: number; world: number }[] = [];
+  /** the find (Koda reaching the one he tracked): the shot and how long it has held; null otherwise */
+  private find: { t: number; shot: FindShot; who: { x: number; z: number }; held: boolean } | null = null;
   /** the ?bench run: null in play */
   private bench: { t0: number; seg: BenchSeg | null; fired: boolean; done: boolean; interrupted: boolean; samples: FrameSample[] } | null = null;
   /** the hit-stop on the biggest moments (the blast), on wall time */
@@ -520,6 +523,8 @@ export class Game {
     // unanswered call, queued radio, Koda's scent trail, pins and old tracks in the snow
     this.watching = 0;
     this.watchSkip = false;
+    this.find = null;
+    this.cam.hold = null;
     this.holdId = '';
     this.holdT = 0;
     this.alertShown = null;
@@ -979,6 +984,7 @@ export class Game {
         this.callerKid = kid;
         if (kid) c.setLook(0xd8382a, 0xf3efe6, 'hat-helmet', 0xf3efe6, 0x2f4a5c, 0x7fd3e8, 0x2f7fb8);
         else c.setLook(0x2f7fb8, 0xf2c230, 'hat-beanie', 0xd8382a, 0xf3efe6, 0x7fd3e8, 0xf2c230);
+        c.setChild(kid);
         c.group.scale.setScalar(kid ? 0.72 : 1);
       }
       const s = currentStep(r!);
@@ -1636,6 +1642,13 @@ export class Game {
       this.cam.look(look.x, look.y, p.settings.look, p.settings.invertY);
       if (Math.abs(look.x) + Math.abs(look.y) > 2) this.coachLooked = true;
     }
+    if (this.find) {
+      // the find holds for a few seconds; moving, looking or acting takes the camera back
+      this.find.t += this.realDt;
+      const mv = this.input.move;
+      const touched = Math.hypot(mv.x, mv.y) > 0.3 || Math.abs(look.x) + Math.abs(look.y) > 2 || this.input.pressed('btn:action') || this.input.pressed('KeyE') || this.input.pressed('Space');
+      if (this.find.t > FIND_SECONDS || (this.find.t > FIND_GRACE && touched)) this.endFind();
+    }
     if (!this.bench) this.playKeys();
     if (this.panels.open) return;
 
@@ -1715,6 +1728,20 @@ export class Game {
       this.cam.yaw = 1.3;
       this.cam.pitch = 0.2;
       this.cam.update(dt, t, 1.3, 0);
+    } else if (this.find) {
+      // Koda may wander off to Vince: keep the two of them in the frame, from the same side
+      const f = this.find.shot;
+      const w = this.find.who;
+      const now = findShot(this.dog.x, this.dog.z, w.x, w.z, w.x + Math.sin(f.yaw), w.z + Math.cos(f.yaw), undefined, this.halfView());
+      f.x = now.x;
+      f.z = now.z;
+      f.dist = now.dist;
+      this.cam.setMode('watch');
+      this.cam.yaw = f.yaw;
+      this.cam.pitch = f.pitch;
+      this.cam.hold = f.dist;
+      // the watch camera looks from its lift above the point: put the point so the eye is at Koda's height
+      this.cam.update(dt, this.tmp2.set(f.x, this.terrain.height(f.x, f.z) + FIND_EYE - PROFILE.watch.lift, f.z), f.yaw, 0);
     } else this.cam.update(dt, pos, this.headingNow(), this.speedNow());
 
     this.rig.setConditions(c, this.indoors);
@@ -2095,6 +2122,8 @@ export class Game {
         case 'step': {
           this.audio.chime();
           const s = def.steps[e.index];
+          const before = def.steps[e.index - 1];
+          if (before?.kind === 'track') this.startFind(r.id, def.subject ?? before.at);
           // the poachers set off the West Face as you arrive
           if (s.kind === 'rescue') {
             this.rescueBase = this.ops.burials;
@@ -2249,6 +2278,44 @@ export class Game {
     const r = this.p.active;
     const show = this.p.marked.length > 0 && !(isControl(r?.id) && r!.fired);
     this.markers.setFlags(show ? this.p.marked.map((id) => ({ id, x: CHARGE_SPOTS.find((c) => c.id === id)!.x, z: CHARGE_SPOTS.find((c) => c.id === id)!.z, charged: !!r?.charges.includes(id) })) : []);
+  }
+
+  /** Koda has found the one he was tracking: the shot at his height, his delight, the first words. */
+  private startFind(id: string, who: { x: number; z: number }) {
+    const pos = this.pos2();
+    // the camera move is the part reduced motion leaves out; the sound and the words stay
+    const d = this.dog;
+    // he stays with the one he found, wiggling, facing them (a happy Koda on heel would trot off to Vince)
+    const held = d.mode === 'follow' || d.mode === 'track';
+    if (held) {
+      d.mode = 'stay';
+      d.yaw = Math.atan2(-(who.x - d.x), -(who.z - d.z));
+    }
+    d.happy = FIND_SECONDS;
+    if (!this.cam.reduced) this.find = { t: 0, shot: findShot(d.x, d.z, who.x, who.z, pos.x, pos.z, (x, z) => this.terrain.height(x, z), this.halfView()), who, held };
+    else if (held) d.mode = 'follow';
+    this.slowT = Math.max(this.slowT, 0.5);
+    this.audio.whine();
+    this.audio.bark(2);
+    buzz(this.p.settings.vibrate, BUZZ.done);
+    if (id === 'intro') {
+      this.hud.radio('Mia', 'A dog! Is he yours? He found me!', 3.5);
+      this.hud.radio('Vince', "That's Koda. He's the best there is. Let's get you warm, Mia.", 4);
+    } else this.hud.radio('Vince', 'Good find, Koda. Good boy.', 2.5);
+  }
+
+  /** the screen's horizontal half-angle (rad) */
+  private halfView(): number {
+    const c = this.rig.camera;
+    return Math.atan(Math.tan((c.fov * Math.PI) / 360) * c.aspect);
+  }
+
+  private endFind() {
+    if (this.find?.held && this.dog.mode === 'stay') this.dog.mode = 'follow';
+    this.find = null;
+    this.cam.hold = null;
+    this.cam.setMode(this.mode === 'foot' ? 'foot' : this.mode);
+    this.cam.snapBehind(this.headingNow());
   }
 
   /** The charges go off: the slab, the flash, the boom, the hit-stop and the buzz. */
