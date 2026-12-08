@@ -10,6 +10,7 @@ Rounds and work out every control from the button labels. The pause menu was one
 | --- | --- | --- |
 | First minutes | Lodge, two radio lines, find the mission table | **First Patrol**, a guided rescue straight away: the ski school radios that Mia, nine, has wandered into the trees. Pet Koda, take the sled to the terrain park, give Koda the scent from her beanie, follow him, hold First aid, bring the sled and help her on, ride her to the clinic in Hollin. About five minutes; every core verb once. |
 | Teaching | A hint strip of key names (touch only) | One small paper tag at a time beside the control it is about (the action button, the stick, the look side, the compass), in the words of the input in use: "Tap the big button" on a phone, "Press E" with keys. The action button pulses while a tag points at it. Each tag goes for good once you have done the thing (walked, looked, ridden at speed, held the ring). The hint strip is off during the intro. |
+| The hand-off | | Close the debrief and Dispatch radios the next job in as a call (Respond or Later), where you stand with the sled beside you: Morning Rounds starts at the sled (no second "good morning, Koda") and its objective no longer says the sled is in the garage. Later puts it on the mission table. |
 | Skippable | | *Skip tutorial* (tap twice) under the objective on a phone, under the clock on a wide screen, and *Skip the tutorial* in the pause menu. Dispatch says the ski school found Mia; you are in the valley with the mission table. |
 | Never twice | | `tutorial: intro, done or skipped` in the save. A save from before this phase is treated as done; reloading mid-intro resumes it where you were. |
 | Title | Continue / New patrol | The same, plus Settings (the full settings card, so sound and graphics can be set before playing). |
@@ -27,12 +28,14 @@ Rounds and work out every control from the button labels. The pause menu was one
 - The skip pill sat on the sled speedometer and under the stick ghost; it now lives at the top.
 - Dispatch said "Koda is already at the door" while he stood beside you.
 - After first aid, **every** rescue (Mia, and the generated night calls) played Nils's recorded thank-you from Lost on the Tannberg. Each rescued person now speaks for themselves.
+- The project's own playthrough showed the intro ending at the clinic in Hollin with the next job on the lodge table 150 m away and the sled back at the clinic: a walk there and a walk back in the first ten minutes. Fixed by the radio hand-off above.
+- Found on the way, not in the first ten minutes but fatal: in **Lost on the Tannberg** Koda took the scent and then stood sniffing for ever. The backcountry gate's rope (added with the rank unlocks) lies across Nils's trail; Koda and the player stop at it. Also broken on `main`. The trail now goes round the rope's end, and `tests/trails.test.ts` walks every authored scent trail against the world's colliders (it fails on the old trail).
 - Skipping left the intro's queued radio lines playing ahead of "Ski school found Mia"; skipping now cuts them.
 - On a phone the coaching tags sat on the Bark and Stay chips and the walking tag ran into them; tags now clear the chip arc and the walking tag stands above its ghost stick.
 
 ## Verification
 
-- `npm run check`: typecheck, 38 test files, build. New: `tests/coach.test.ts` (15 tests: save migration, the intro's steps and distances, the route line, every coach prompt in order on touch and keys, Koda-at-heel, the tutorial clocks).
+- `npm run check`: typecheck, 39 test files, build. New: `tests/coach.test.ts` (15 tests: save migration, the intro's steps and distances, the route line, every coach prompt in order on touch and keys, Koda-at-heel, the tutorial clocks).
 - The whole intro played in Chromium at 390×844 (touch) and 1440×900 (keys and mouse): real taps, holds and key presses for every action; teleports only for the rides (SwiftShader runs at a few frames a second). Debrief, then `tutorial: done`, reload, Continue, no tutorial. Skip: armed on the first tap, gone on the second, `tutorial: skipped`, not back after a reload. No page errors.
 - `scripts/playthrough.ts` now opens with the pause menu (Settings, Light graphics, Done, Resume) and plays First Patrol step by step before Morning Rounds.
 - Screenshots at 390×844 and 1440×900: [phase2/](phase2/).

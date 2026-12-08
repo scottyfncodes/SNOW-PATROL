@@ -285,6 +285,12 @@ export function adjustSafety(p: Profile, delta: number): number {
 export const hasUpgrade = (p: Profile, u: UpgradeId) => p.upgrades.includes(u);
 export const done = (p: Profile, id: string) => (p.completed[id] ?? 0) > 0;
 
+/**
+ * The step a mission starts on. Morning Rounds opens with "say good morning to Koda", which the first
+ * patrol has just taught: after it, the rounds start at the sled.
+ */
+export const firstStep = (p: Profile, id: string) => (id === 'rounds' && done(p, 'intro') ? 1 : 0);
+
 /** Still learning the ropes: Morning Rounds, the first call, has never been finished. */
 export const firstRun = (p: Profile) => !done(p, 'rounds');
 

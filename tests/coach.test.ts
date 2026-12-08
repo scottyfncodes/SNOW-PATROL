@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { coach, learned, type CoachId, type CoachState } from '../src/game/coach';
 import { INTRO, mission, MISSIONS } from '../src/missions/catalog';
 import { currentStep, interact, newRun } from '../src/missions/runner';
-import { migrate, newProfile, routeGuided } from '../src/progress/profile';
+import { complete, firstStep, migrate, newProfile, routeGuided } from '../src/progress/profile';
 
 const base: CoachState = { device: 'touch', step: 'interact', stepId: 'pet', walked: 0, looked: false, stepT: 0, action: null, mode: 'foot', rideT: 0, speed: 0, tracking: false, holding: false };
 
@@ -13,6 +13,15 @@ function frame(s: CoachState, seen: Set<CoachId>) {
 }
 
 describe('the first patrol', () => {
+  it('after it, Morning Rounds starts at the sled (Koda has had his good morning)', () => {
+    const p = newProfile();
+    expect(firstStep(p, 'rounds')).toBe(0);
+    complete(p, 'intro');
+    expect(firstStep(p, 'rounds')).toBe(1);
+    expect(mission('rounds').steps[1].kind).toBe('mount');
+    expect(firstStep(p, 'survey')).toBe(0);
+  });
+
   it('a new patrol starts with it; an existing save has played past it', () => {
     expect(newProfile().tutorial).toBe('intro');
     expect(migrate({ funds: 900, completed: { rounds: 1 } }).tutorial).toBe('done');

@@ -126,9 +126,12 @@ export const WIND_LOADS: { wind: string; loaded: string[] }[] = [
 
 /** Nils's last tracks from the top station into the trees. */
 const NILS = { x: 640, z: -220 };
+// round the north end of the backcountry gate's rope (BC_GATE, 616,-327, nine metres across), not through it
 const NILS_TRAIL = [
   { x: 608, z: -326 },
-  { x: 624, z: -324 },
+  { x: 612, z: -320 },
+  { x: 618, z: -318.5 },
+  { x: 624, z: -322 },
   { x: 641, z: -315 },
   { x: 655, z: -300 },
   { x: 661, z: -281 },
@@ -200,7 +203,7 @@ export const MISSIONS: MissionDef[] = [
     where: P('station'),
     steps: [
       { kind: 'interact', id: 'pet', at: 'dog', text: 'Say good morning to Koda', action: 'Pet Koda', hold: 0 },
-      { kind: 'mount', vehicle: 'sled', text: 'Get on the sled in the garage' },
+      { kind: 'mount', vehicle: 'sled', text: 'Get on the sled' },
       { kind: 'goto', at: P('station'), radius: 26, text: 'Ride up the pass road to the weather station' },
       { kind: 'interact', id: 'anemometer', at: { x: -646, z: -296, label: 'Weather station' }, text: 'Clear the ice off the station and restart it', action: 'Repair', hold: 3, onFoot: true },
       { kind: 'goto', at: HQ_T, radius: 34, text: 'Head home to the station' },

@@ -32,7 +32,7 @@ import { Snowpack, simulateRelease, STORY_LOADED } from '../missions/avalanche';
 import { FAMILY_LABEL, isControl, mission, MISSIONS, slopeList, type MissionDef, type Vehicle } from '../missions/catalog';
 import { currentStep, fire, fireState, interact, interactables, navTarget, newRun, stepContacts, tickRun, type RunEvent } from '../missions/runner';
 import { BADGES, item, RANKS, type Group } from '../progress/catalog';
-import { available, browserStore, build, buy, checkBowl, complete, CONTROL_PAY, done, equip, findBadge, firstRun, hasUpgrade, loadProfile, newProfile, rank, routeGuided, saveProfile, tickEvents, mixOf, type Profile, type Settings, type Store } from '../progress/profile';
+import { available, browserStore, build, buy, checkBowl, complete, CONTROL_PAY, done, equip, findBadge, firstRun, firstStep, hasUpgrade, loadProfile, newProfile, rank, routeGuided, saveProfile, tickEvents, mixOf, type Profile, type Settings, type Store } from '../progress/profile';
 import { PatrollerMesh, type Pose } from '../render/characterMesh';
 import { ForestView } from '../render/forestView';
 import { FX_KIND, GroundDrift, Particles, Snowfall, SnowVeil, snowLoop, Tracks, veilAmount } from '../render/fx';
@@ -2029,6 +2029,7 @@ export class Game {
   private accept(id: string) {
     const def = mission(id);
     this.p.active = newRun(id, def.bowl ? this.p.loaded : undefined);
+    this.p.active.step = firstStep(this.p, id);
     this.panels.close();
     this.hud.clearAlert();
     this.alertShown = null;
@@ -2184,7 +2185,15 @@ export class Game {
       this.save();
     }
     this.panels.debrief(def.title, def.done, r.funds, r.rep, r.rankAfter > r.rankBefore ? RANKS[r.rankAfter].name : null, after, extra, () => {
-      if (def.id === 'intro') this.hud.radio('Dispatch', 'When you are ready: the Grauhorn weather station went quiet overnight. It is on your mission table.', 5);
+      if (def.id !== 'intro' || this.p.active) return;
+      // the next job comes to you, by radio, where you stand (the sled is right here, the table is not)
+      const next = mission('rounds');
+      this.audio.radio();
+      this.hud.radio('Dispatch', 'Nice work, Vince. One more before lunch: the Grauhorn weather station went quiet overnight.', 5);
+      this.hud.alert(next.title, next.alert, () => this.accept('rounds'), () => {
+        this.hud.toast('On the mission table');
+        this.hud.radio('Dispatch', 'No rush. It is on your mission table in the lodge.', 4);
+      });
     });
   }
 

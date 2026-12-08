@@ -311,8 +311,8 @@ check('controls', 'Pause', 'Settings returns to the pause menu and Resume closes
   await act('Hand over', T, 0.6);
   await finish(id, before, t0);
   check('player_experience', T, 'the tutorial is over and the skip button gone', !(await page.locator('.skiptut:not(.hidden)').isVisible()) && !(await page.locator('.coach:not(.hidden)').isVisible()));
-  const radio = await until(() => page.locator('.radio').first().textContent().catch(() => ''), (t) => !!t && /mission table/i.test(t), 15000);
-  check('player_experience', T, 'after the first patrol, the radio says where the next job is (the mission table)', radio.ok, (radio.v ?? '').slice(0, 90));
+  const call = await until(() => page.locator('[data-a=go]').first().isVisible().catch(() => false), (v) => v, 15000);
+  check('player_experience', T, 'the next job comes by radio where you stand (Respond or Later), no walk back to the lodge', call.ok);
 }
 
 // ================================================================== Morning Rounds
@@ -320,17 +320,18 @@ check('controls', 'Pause', 'Settings returns to the pause menu and Resume closes
   const id = 'rounds';
   const T = mission(id).title;
   const t0 = Date.now();
-  await takeFromTable(id);
   const before = await G();
-  // pet Koda: Koda is at the door; walk over (a short teleport inside the lodge)
-  const dog = (await P((p) => p.info().dog)) as { x: number; z: number };
-  await travel(dog.x - 1.2, dog.z, -Math.PI / 2, false);
-  await act('Pet Koda', T);
-  check('core_gameplay', T, 'step 1: pet Koda', (await stepIs(id, 1)).ok);
-  await travel(SPOTS.sled.x - 2, SPOTS.sled.z, Math.PI / 2, false);
+  // straight after the first patrol the call comes by radio, where you stand
+  await click('[data-a=go]', T, 'respond to the radio call');
+  const s1 = await until(G, (s) => s.mission?.id === id, 8000);
+  check('core_gameplay', T, 'Respond takes the call', s1.ok, s1.v.mission);
+  check('player_experience', T, 'after the first patrol the rounds start at the sled (no second good morning to Koda)', s1.v.mission?.step === 1);
+  // the sled is where the first patrol left it, by the clinic
+  const sled = (await P((p) => ({ x: p.game.sled.x, z: p.game.sled.z }))) as { x: number; z: number };
+  await travel(sled.x - 2, sled.z, Math.PI / 2, false);
   await act('Ride the sled', T);
   const st2 = await stepIs(id, 2);
-  check('core_gameplay', T, 'step 2: get on the sled in the garage', st2.ok && st2.v.mode === 'sled');
+  check('core_gameplay', T, 'step 2: get on the sled', st2.ok && st2.v.mode === 'sled');
   // the sled moves under real throttle before the long ride is skipped
   const sx = st2.v.position;
   await page.keyboard.down('KeyW');
@@ -347,7 +348,8 @@ check('controls', 'Pause', 'Settings returns to the pause menu and Resume closes
   await shot('rounds-repair');
   await act('Repair', T, 3);
   check('core_gameplay', T, 'step 4: hold Repair for 3 s to restart the weather station', (await stepIs(id, 4)).ok);
-  await travel(0, 250, 0);
+  const home = (mission(id).steps[4] as { at: { x: number; z: number } }).at;
+  await travel(home.x + 4, home.z + 4, 0);
   await finish(id, before, t0);
 }
 
