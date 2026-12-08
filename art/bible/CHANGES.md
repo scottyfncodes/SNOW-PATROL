@@ -1,3 +1,10 @@
+# Captures re-taken for the paid-game polish, phase 1: audio (2026-12-08)
+
+The pause menu leads with a Sound group: Master, Music and Effects sliders (a cream rule on the card, the
+filled part in paper, a paper disc to drag, the value in IBM Plex Mono beside it) and a Mute toggle, then
+the existing rows under a "Controls and display" heading. No palette, type, token, model or shader of the
+world changed; `tokens.json` is unchanged. Every capture re-taken.
+
 # Captures re-taken for the gameplay pass: first morning and the snow veil (2026-11-18)
 
 A new patrol's first mission table leads with Morning Rounds (its brief and Take this call, above the map
