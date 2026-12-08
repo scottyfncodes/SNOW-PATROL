@@ -138,6 +138,22 @@ The people are jointed figures driven by a procedural gait built from the leg's 
 
 The station (the lodge and its furniture included), vehicles, people, Koda, buildings, the working mountain, the weather station and the kit are MeshCraft/ForgeCraft models (`public/models/`; the latest pass is in [`docs/modernization/REPORT.md`](docs/modernization/REPORT.md)); voices, the Kessel theme, stingers, impacts and the wind bed are AudioCraft; the particle atlas is FXCraft. See [`art/README.md`](art/README.md), [`art/audio/README.md`](art/audio/README.md), [`art/fx/README.md`](art/fx/README.md) and [`CREDITS.md`](CREDITS.md) (sources and licences for everything shipped).
 
+## Sound
+
+All of it is made in the browser with WebAudio (`src/audio/`), nothing from another host: the voices, the Kessel theme, three stingers, impacts and the wind bed are files shipped with the game, everything else is synthesised.
+
+- **The mix** (pause menu): Master, Music and Effects sliders and a Mute switch; the sliders apply as they move. On iPhone the game plays through the ringer switch, and the first tap anywhere starts the sound, so the theme is already playing on the title.
+- **The score follows the day**: the theme's patrol, mission and emergency layers come in with what you are doing; a cold storm drone grows with the snow and wind; a slow double heartbeat comes in once the avalanche danger is 3 or more and quickens at 5; night and storms close the music's filter (and turn the synthesised fallback pads to B minor); indoors the music is behind the wall; a near miss pulls it under water.
+- **Machines**: the sled's two-stroke rises with throttle and speed, the rotor's chop and pitch with the rotor and airspeed, the turbine whines as it spools.
+- **Snow**: hiss under skis and runners, a gritty carve and an edge-bite scrape at the start of a hard turn; landings sound like what landed (skis clack, the sled's suspension knocks, the skids crunch).
+- **The guns and the mountain**: the howitzer's crack and roll round the valley, the Avalauncher's hollow gas thump, a charge's boom; everything far off is quieter, duller and arrives late (sound at 340 m/s), and the avalanche's rumble grows as the snow gets closer.
+- **The transceiver** beeps while you search a debris field: about once a second at range, racing as you close in, higher and fastest in the fine search. The beeps are scheduled on the audio clock, so a slow frame never breaks the rhythm.
+- **Koda** barks with a voiced, falling "rowf" (quieter and later from further away) and pants when he stops near you after a run.
+- **The radio**: recorded lines for the main cast; every other line gets the handset's click, a murmur of band-limited chatter and the squelch tail. Now and then other crews talk faintly on the band.
+- **The interface**: soft card-stock ticks for buttons and toggles, a lift and set-down as cards open and close, a detent as a slider moves.
+
+`src/audio/mix.ts` holds the rules (slider curve, score, beep rate, distance, chatter) and `tests/audio-mix.test.ts` tests them.
+
 ## Accessibility
 
 - **Keyboard only:** Tab reaches Start, every panel takes focus when it opens and keeps Tab inside it, Esc closes it, and focus goes back to where it was. Every button shows a 2 px cyan focus ring.
@@ -169,7 +185,7 @@ Plain TypeScript, Vite and Three.js, no backend. The rules are pure and tested; 
 | Missions | `src/missions/catalog.ts` (every mission as data), `runner.ts` (the step machine), `recon.ts` (SKYTRACE's scanner), `avalanche.ts` (the snowpack and the release) |
 | Progression | `src/progress/catalog.ts` (gear, ranks, badges), `profile.ts` (the save, buying, building, rewards, world events) |
 | Rendering | `src/render/`: `rig.ts` (sky, light, fog, quality), `terrainView.ts` (snow shader), `forestView.ts`, `stationView.ts`, `worldView.ts`, the character, Koda, sled and helicopter meshes, `fx.ts` (snowfall, powder, smoke, tracks), `markers.ts` (beacons, scan pins, charge flags, paw prints, the avalanche), `topoMap.ts` |
-| Game and UI | `src/game/game.ts` (the loop), `camera.ts` (third-person), `src/core/input.ts`, `src/ui/` (HUD, panels, styles), `src/audio/audio.ts` (synthesised sound), `files.ts` and `lines.ts` (the voice lines, the Kessel theme and the stingers) |
+| Game and UI | `src/game/game.ts` (the loop), `camera.ts` (third-person), `src/core/input.ts`, `src/ui/` (HUD, panels, styles), `src/audio/audio.ts` (synthesised sound and the mix), `mix.ts` (the sound's rules), `files.ts` and `lines.ts` (the voice lines, the Kessel theme and the stingers) |
 
 ### What came from where
 

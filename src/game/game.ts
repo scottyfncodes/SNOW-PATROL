@@ -31,7 +31,7 @@ import { Snowpack, simulateRelease, STORY_LOADED } from '../missions/avalanche';
 import { FAMILY_LABEL, isControl, mission, MISSIONS, slopeList, type MissionDef, type Vehicle } from '../missions/catalog';
 import { currentStep, fire, fireState, interact, interactables, navTarget, newRun, stepContacts, tickRun, type RunEvent } from '../missions/runner';
 import { BADGES, item, RANKS, type Group } from '../progress/catalog';
-import { available, browserStore, build, buy, checkBowl, complete, CONTROL_PAY, done, equip, findBadge, firstRun, hasUpgrade, loadProfile, newProfile, rank, routeGuided, saveProfile, tickEvents, type Profile, type Settings, type Store } from '../progress/profile';
+import { available, browserStore, build, buy, checkBowl, complete, CONTROL_PAY, done, equip, findBadge, firstRun, hasUpgrade, loadProfile, newProfile, rank, routeGuided, saveProfile, tickEvents, mixOf, type Profile, type Settings, type Store } from '../progress/profile';
 import { PatrollerMesh, type Pose } from '../render/characterMesh';
 import { ForestView } from '../render/forestView';
 import { FX_KIND, GroundDrift, Particles, Snowfall, SnowVeil, snowLoop, Tracks, veilAmount } from '../render/fx';
@@ -339,9 +339,34 @@ export class Game {
     });
     window.addEventListener('pagehide', () => this.save());
     // a touch wakes sound the phone put to sleep (a call, the lock screen, another app)
-    window.addEventListener('pointerdown', () => this.audio.ready && this.audio.unlock(), { capture: true, passive: true });
+    // (iOS only counts the end of a touch, or a key, as a gesture that may start sound)
+    for (const ev of ['pointerdown', 'touchend', 'keydown'] as const) window.addEventListener(ev, () => this.audio.ready && this.audio.unlock(), { capture: true, passive: true });
+    // the interface's own sounds: a tick for a button on a card, a two-step for a toggle, a set-down as a
+    // card closes, a detent as a slider moves. HUD buttons in play make their own sounds (a mount, a bark).
+    window.addEventListener(
+      'click',
+      (e) => {
+        const b = (e.target as Element)?.closest?.('button');
+        if (!b || b.closest('.hud') || b.disabled) return;
+        this.audio.ui(b.closest('.seg') ? 'toggle' : 'tap');
+      },
+      { capture: true },
+    );
+    this.panels.sound = (k) => this.audio.ui(k);
+    let lastDetent = 0;
+    this.panels.onSlide = (s) => {
+      this.audio.setMix(mixOf(s));
+      const now = performance.now();
+      if (now - lastDetent > 45) {
+        lastDetent = now;
+        this.audio.ui('slide');
+      }
+    };
     // the voiced lines speak as their subtitles go up, and the subtitle waits for the voice
-    this.hud.onLine = (_who, text) => this.audio.say(text, (secs) => this.hud.holdRadio(secs + 0.4));
+    // a voiced line plays its recording; any other line gets the handset's click and a murmur of chatter
+    this.hud.onLine = (who, text) => {
+      if (!this.audio.say(text, (secs) => this.hud.holdRadio(secs + 0.4))) this.audio.chatter(text, who === 'Vince');
+    };
     // iOS reports the new size a beat after it turns
     window.addEventListener('orientationchange', () => setTimeout(() => this.rig.resize(), 250));
     window.visualViewport?.addEventListener('resize', () => this.rig.resize());
@@ -938,9 +963,10 @@ export class Game {
       buzz: (pat) => buzz(g.p.settings.vibrate, pat),
       sfx: {
         boom: (d) => g.audio.boom(d),
+        gun: (k, d) => g.audio.gun(k, d),
         crack: () => g.audio.crack(),
         thud: (w, d) => g.audio.thud(w, d),
-        bark: () => g.audio.bark(),
+        bark: () => g.audio.bark(g.dogDist()),
         whine: () => g.audio.whine(),
         chime: () => g.audio.chime(),
         click: () => g.audio.click(),
@@ -1020,7 +1046,7 @@ export class Game {
   private barkT = 0;
   private bark() {
     this.barkT = 1.2;
-    this.audio.bark();
+    this.audio.bark(this.dogDist());
     // a bark carries: anyone buried within earshot... and a slope that is about to go, if he knows
     const loadedNear = ZONES.some((z) => zoneLoaded(this.ops.day.zones.find((q) => q.id === z.id)!) && Math.hypot(z.x - this.pos2().x, z.z - this.pos2().z) < 150);
     if (loadedNear && SKILLS[3].at <= this.p.bond) this.hud.toast('Koda growls at the loaded slope above you', 'warn', 2.2);
@@ -1156,7 +1182,7 @@ export class Game {
     else {
       if (this.awayFromHq > 60 && d.mode === 'follow' && this.mode === 'foot') {
         d.happy = 2.5;
-        this.audio.bark();
+        this.audio.bark(this.dogDist());
         this.hud.toast('Koda is glad to be home', 'good', 2);
       }
       this.awayFromHq = 0;
@@ -1168,7 +1194,7 @@ export class Game {
       this.hare = { m, x: d.x + Math.cos(a) * 12, z: d.z + Math.sin(a) * 12, vx: Math.cos(a) * 7, vz: Math.sin(a) * 7, t: 4 };
       this.rig.scene.add(m);
       d.mode = 'work';
-      this.audio.bark();
+      this.audio.bark(this.dogDist());
     }
     if (this.hare) {
       const h = this.hare;
@@ -1227,7 +1253,7 @@ export class Game {
           this.p.trickBest = Math.max(this.p.trickBest, ev.points);
           // a big one: Koda cheers it
           if (ev.points >= 600 && Math.hypot(this.dog.x - s.x, this.dog.z - s.z) < 60) {
-            this.audio.bark();
+            this.audio.bark(this.dogDist());
             this.dog.happy = 1.5;
           }
           this.p.trickPoints += ev.points;
@@ -1581,7 +1607,8 @@ export class Game {
     this.spindrift(dt, c.wind, c.light);
     this.tracks.update(dt, c.snow);
     this.updateHud(dt);
-    this.updateAudio(dt);
+    // wall time: the beeps, pants and chatter keep their rhythm through a slow frame, a hit-stop or slow motion
+    this.updateAudio(this.realDt);
     this.saveT += dt;
     if (this.saveT > 12) this.save();
   }
@@ -1690,7 +1717,7 @@ export class Game {
       }
       if (s.landed > 3) {
         this.particles.powder(s.x, s.y + 0.3, s.z, 14, 6, 3, s.vx * 0.3, s.vz * 0.3, 1.4, FX_KIND.powder);
-        this.audio.landing(s.landed);
+        this.audio.landing(s.landed, 'sled');
         this.cam.kick(Math.min(1, s.landed / 10));
         if (s.landed > 6) buzz(this.p.settings.vibrate, BUZZ.landing);
       }
@@ -1763,7 +1790,7 @@ export class Game {
       }
       if (s.landed > 3) {
         this.particles.powder(s.x, s.y + 0.2, s.z, 10, 4, 2.5, 0, 0, 1, FX_KIND.powder);
-        this.audio.landing(s.landed);
+        this.audio.landing(s.landed, 'ski');
         if (s.landed > 6) buzz(this.p.settings.vibrate, BUZZ.landing);
       }
       if (s.bump > 3) {
@@ -1793,7 +1820,7 @@ export class Game {
         if (heliAgl(h, this.terrain) < 0.45) {
           h.landed = true;
           h.vx = h.vy = h.vz = 0;
-          this.audio.landing(2);
+          this.audio.landing(2, 'heli');
           buzz(this.p.settings.vibrate, BUZZ.landing);
           if (below === 'lz') this.hud.toast('Down on the LZ', 'good', 1.6);
         }
@@ -1849,7 +1876,7 @@ export class Game {
     const range = hasUpgrade(this.p, 'kennel') ? 44 : 32;
     const ev = stepHusky(d, owner, dt, this.terrain, this.solid, d.mode === 'ride' ? [] : scents, range, this.rig.night > 0.6);
     for (const e of ev) {
-      if (e.type === 'bark') this.audio.bark();
+      if (e.type === 'bark') this.audio.bark(this.dogDist());
       if (e.type === 'noticed') {
         this.hud.toast('Koda found something', 'good');
         this.audio.whine();
@@ -2808,12 +2835,49 @@ export class Game {
       carve: s && !s.airborne ? Math.min(1, Math.abs(s.lean) * Math.min(1, sp / 12) + s.slip * 0.08) : 0,
       wind: this.cond.wind,
       rumble: Math.max(this.ops.rumble, this.pack.fired && !this.pack.done ? Math.min(1, this.pack.moving / 120) : 0),
+      rumbleDist: Math.min(this.ops.rumbleDist, this.pack.fired && !this.pack.done ? this.packDist() : Infinity),
       fire: this.indoors * (inLodge(this.walker.x, this.walker.z) ? 1 : 0),
       outdoors: 1 - this.indoors * 0.7,
       day: 1 - this.rig.night,
       talking: this.hud.talking,
       intensity: this.musicIntensity(),
+      beacon: this.mode === 'foot' && this.ops.onDebris() ? this.ops.beacon() : null,
+      pant: this.dogPant(dt),
+      score: {
+        intensity: this.musicIntensity(),
+        snow: this.cond.snow,
+        wind: this.cond.wind,
+        cloud: this.cond.cloud,
+        day: 1 - this.rig.night,
+        danger: avalancheDanger(this.p.weather, this.cond),
+        indoors: this.indoors > 0.5,
+        slow: this.slowT > 0 ? Math.min(1, this.slowT / 0.3) : 0,
+      },
     });
+  }
+
+  /** metres from you to Koda, for how loud a bark is */
+  private dogDist(): number {
+    const p = this.pos2();
+    return Math.hypot(this.dog.x - p.x, this.dog.z - p.z);
+  }
+
+  /** metres from you to the story's slide on Kessel Bowl (its start zone) */
+  private packDist(): number {
+    const f = this.avalancheFocus();
+    const p = this.pos2();
+    return Math.hypot(f.x - p.x, f.z - p.z);
+  }
+
+  /** how puffed Koda is: builds while he runs, fades over half a minute; heard panting when he stops near you */
+  private puff = 0;
+  private dogPant(dt: number): number {
+    const d = this.dog;
+    if (d.speed > 3.2) this.puff = Math.min(1, this.puff + dt * 0.12);
+    else this.puff = Math.max(0, this.puff - dt * 0.035);
+    if (this.dog.mode === 'ride' || d.speed > 2.2 || this.mode === 'heli' || this.mode === 'sled') return 0;
+    const near = Math.max(0, 1 - this.dogDist() / 9);
+    return this.puff * near;
   }
 
   /** How hard the theme plays: the patrol bed, a call in hand, the avalanche about to go or going. */
@@ -2940,8 +3004,7 @@ export class Game {
   private applySettings(s: Settings) {
     const q = s.quality !== this.p.settings.quality;
     this.p.settings = s;
-    this.audio.setSound(s.sound);
-    this.audio.setMusic(s.music);
+    this.audio.setMix(mixOf(s));
     if (q) {
       this.rig.quality = detectQuality(s.quality);
       this.loadFxAtlas();
@@ -3228,6 +3291,9 @@ export class Game {
       models: () => ({ ...this.modelled }),
       /** the audio files (QA): format, theme on, intensity, how many voice lines have played */
       audio: () => this.audio.stats(),
+      /** QA: play one of the engine's sounds by name, and read the output level */
+      sound: (name: string, ...args: unknown[]) => (this.audio as unknown as Record<string, (...a: unknown[]) => void>)[name]?.(...args),
+      level: () => this.audio.level(),
       hearth: () => ({ at: this.station.hearthAt(new THREE.Vector3()).toArray(), indoors: this.indoors, particles: this.particles.count, atlas: this.particles.uniforms.uUseAtlas.value }),
       /** set an effect off where you are looking (QA and the trailer): a charge, or the powder cloud */
       fx: (what: 'blast' | 'cloud', x: number, z: number) => {

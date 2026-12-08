@@ -71,8 +71,12 @@ export class Panels {
     return !!this.wrap;
   }
 
+  /** Interface sounds (the game wires these to the audio engine). */
+  sound: ((kind: 'close') => void) | null = null;
+
   close() {
     if (!this.wrap) return;
+    this.sound?.('close');
     this.dropViews();
     this.wrap.remove();
     this.wrap = null;
@@ -297,13 +301,20 @@ export class Panels {
     void p;
   }
 
+  /** Hears the volume sliders move (the game plays a detent tick and applies the mix live). */
+  onSlide: ((s: Settings) => void) | null = null;
+
   pause(s: Settings, apply: (s: Settings) => void, onTitle: () => void, onReset: () => void) {
     const { body, panel } = this.shell('Paused');
     panel.style.width = 'min(520px, 100%)';
     const seg = (key: string, opts: [string, string][], cur: string) => `<div class="seg" role="group" aria-label="${SET_LABEL[key] ?? key}" data-k="${key}">${opts.map(([v, l]) => `<button class="${v === cur ? 'on' : ''}" aria-pressed="${v === cur}" data-v="${v}">${l}</button>`).join('')}</div>`;
     body.innerHTML = `
-      <div class="setrow"><span>Sound</span>${seg('sound', [['1', 'On'], ['0', 'Off']], s.sound ? '1' : '0')}</div>
-      <div class="setrow"><span>Music</span>${seg('music', [['1', 'On'], ['0', 'Off']], s.music ? '1' : '0')}</div>
+      <div class="label set-h first">Sound</div>
+      ${slider('volMaster', 'Master', s.volMaster)}
+      ${slider('volMusic', 'Music', s.volMusic)}
+      ${slider('volSfx', 'Effects', s.volSfx)}
+      <div class="setrow"><span>Mute everything</span>${seg('muted', [['0', 'Sound on'], ['1', 'Muted']], s.muted ? '1' : '0')}</div>
+      <div class="label set-h">Controls and display</div>
       <div class="setrow"><span>Look speed</span>${seg('look', [['0.6', 'Slow'], ['1', 'Normal'], ['1.5', 'Fast']], String(s.look))}</div>
       <div class="setrow"><span>Look up and down</span>${seg('invertY', [['0', 'Normal'], ['1', 'Inverted']], s.invertY ? '1' : '0')}</div>
       <div class="setrow"><span>Graphics</span>${seg('quality', [['auto', 'Auto'], ['low', 'Light'], ['high', 'Full']], s.quality)}</div>
@@ -320,13 +331,31 @@ export class Panels {
           const k = (g as HTMLElement).dataset.k!;
           const v = (b as HTMLElement).dataset.v!;
           const next = { ...s } as Settings;
-          if (k === 'sound' || k === 'music' || k === 'invertY' || k === 'vibrate' || k === 'heliAssist' || k === 'sledAssist' || k === 'routeLine') (next as unknown as Record<string, boolean>)[k] = v === '1';
+          if (k === 'muted' || k === 'invertY' || k === 'vibrate' || k === 'heliAssist' || k === 'sledAssist' || k === 'routeLine') (next as unknown as Record<string, boolean>)[k] = v === '1';
           else if (k === 'look') next.look = Number(v);
           else if (k === 'quality') next.quality = v as Settings['quality'];
           apply(next);
           this.pause(next, apply, onTitle, onReset);
         };
       });
+    });
+    // the sliders apply as they move (the mix ramps, so a drag never clicks) and save when let go
+    body.querySelectorAll<HTMLInputElement>('input.vol').forEach((r) => {
+      const k = r.dataset.k as 'volMaster' | 'volMusic' | 'volSfx';
+      const out = r.parentElement!.querySelector('output')!;
+      const read = () => {
+        s = { ...s, [k]: Number(r.value) / 100 };
+        out.textContent = `${r.value}`;
+        r.style.setProperty('--v', `${r.value}%`);
+      };
+      r.oninput = () => {
+        read();
+        this.onSlide?.(s);
+      };
+      r.onchange = () => {
+        read();
+        apply(s);
+      };
     });
     (body.querySelector('[data-a=back]') as HTMLElement).onclick = () => this.close();
     (body.querySelector('[data-a=title]') as HTMLElement).onclick = () => onTitle();
@@ -377,9 +406,14 @@ function goalLine(p: Profile): string {
 }
 
 /** What each pause setting is called, for the toggle groups' accessible names. */
+/** A volume slider row: 0 to 100 in steps of 5, its number beside it. */
+function slider(key: string, label: string, v: number): string {
+  const n = Math.round(v * 20) * 5;
+  return `<div class="setrow vrow"><label for="set-${key}">${label}</label><span class="vol-wrap"><input class="vol" id="set-${key}" type="range" min="0" max="100" step="5" value="${n}" data-k="${key}" style="--v:${n}%"><output for="set-${key}">${n}</output></span></div>`;
+}
+
 const SET_LABEL: Record<string, string> = {
-  sound: 'Sound',
-  music: 'Music',
+  muted: 'Mute everything',
   look: 'Look speed',
   invertY: 'Look up and down',
   quality: 'Graphics',

@@ -1,6 +1,6 @@
 import { AudioEngine } from './audio/audio';
 import { Game } from './game/game';
-import { browserStore, loadProfile, newProfile } from './progress/profile';
+import { browserStore, loadProfile, mixOf, newProfile } from './progress/profile';
 import { exposeSnapshot } from './game/snapshot';
 import { loadKit } from './render/kitView';
 import { loadPatrolModels } from './render/patrolModels';
@@ -54,7 +54,16 @@ async function boot() {
   // valley is ready is kept (the sound starts in that tap, as iOS wants) and play begins when it is up.
   const ui = document.getElementById('ui')!;
   const audio = new AudioEngine();
-  const title = new TitleScreen(ui, loadProfile(browserStore()) ?? newProfile(), import.meta.env.BASE_URL);
+  const saved = loadProfile(browserStore()) ?? newProfile();
+  audio.setMix(mixOf(saved.settings));
+  // the first touch or key anywhere wakes the sound (iOS will only start it inside a gesture), so the
+  // theme is already playing on the title card
+  const wake = () => {
+    audio.unlock();
+    for (const ev of ['pointerup', 'touchend', 'keydown'] as const) window.removeEventListener(ev, wake, true);
+  };
+  for (const ev of ['pointerup', 'touchend', 'keydown'] as const) window.addEventListener(ev, wake, true);
+  const title = new TitleScreen(ui, saved, import.meta.env.BASE_URL);
   let queued: boolean | null = null;
   title.onGo = (fresh) => {
     audio.unlock();

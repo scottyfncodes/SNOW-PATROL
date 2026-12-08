@@ -1,3 +1,4 @@
+import { DEFAULT_MIX, type Mix } from '../audio/mix';
 import { knownMission, mission, MISSIONS, WIND_LOADS } from '../missions/catalog';
 // the patrol day's radio calls are missions built from their ids: register them before any save loads
 import '../missions/calls';
@@ -27,8 +28,11 @@ export const SAVE_VERSION = 2;
 export type Mode = 'foot' | 'sled' | 'heli' | 'skis';
 
 export interface Settings {
-  sound: boolean;
-  music: boolean;
+  /** the mixer: master, music and effects sliders (0..1) and mute (audio/mix.ts) */
+  volMaster: number;
+  volMusic: number;
+  volSfx: number;
+  muted: boolean;
   /** camera drag sensitivity multiplier */
   look: number;
   invertY: boolean;
@@ -123,7 +127,7 @@ export function newProfile(): Profile {
     loadWind: '',
     bowlDays: 0,
     cleanReads: 0,
-    settings: { sound: true, music: true, look: 1, invertY: false, quality: 'auto', vibrate: true, heliAssist: false, sledAssist: false, routeLine: false },
+    settings: { volMaster: DEFAULT_MIX.master, volMusic: DEFAULT_MIX.music, volSfx: DEFAULT_MIX.sfx, muted: false, look: 1, invertY: false, quality: 'auto', vibrate: true, heliAssist: false, sledAssist: false, routeLine: false },
     trickPoints: 0,
     trickBest: 0,
     bond: 10,
@@ -144,6 +148,28 @@ export function newProfile(): Profile {
   };
 }
 
+/**
+ * Settings from any save: the on/off Sound and Music switches of earlier saves become the effects and
+ * music sliders (off is 0, on the default), and a slider that is not a number in 0..1 is put back.
+ */
+export function migrateSettings(raw: unknown, base: Settings): Settings {
+  const old = (raw && typeof raw === 'object' ? raw : {}) as Partial<Settings> & { sound?: boolean; music?: boolean };
+  const s = { ...base, ...old } as Settings & { sound?: boolean; music?: boolean };
+  if (old.volSfx === undefined && old.sound === false) s.volSfx = 0;
+  if (old.volMusic === undefined && old.music === false) s.volMusic = 0;
+  delete s.sound;
+  delete s.music;
+  for (const k of ['volMaster', 'volMusic', 'volSfx'] as const) {
+    const v = Number(s[k]);
+    s[k] = Number.isFinite(v) ? Math.max(0, Math.min(1, v)) : base[k];
+  }
+  s.muted = !!s.muted;
+  return s;
+}
+
+/** The mixer's state from the settings. */
+export const mixOf = (s: Settings): Mix => ({ master: s.volMaster, music: s.volMusic, sfx: s.volSfx, muted: s.muted });
+
 /** Fill anything missing from an older or damaged save with defaults. */
 export function migrate(raw: unknown): Profile {
   const base = newProfile();
@@ -151,7 +177,7 @@ export function migrate(raw: unknown): Profile {
   const p = { ...base, ...(raw as Partial<Profile>) };
   const from = Number.isFinite(p.version) ? p.version : 1;
   p.equip = { ...base.equip, ...(p.equip ?? {}) };
-  p.settings = { ...base.settings, ...(p.settings ?? {}) };
+  p.settings = migrateSettings(p.settings, base.settings);
   p.weather = { ...base.weather, ...(p.weather ?? {}) };
   p.player = { ...base.player, ...(p.player ?? {}) };
   p.sled = { ...base.sled, ...(p.sled ?? {}) };

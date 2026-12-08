@@ -35,6 +35,7 @@ export interface OpsHost {
   buzz(pattern: readonly number[]): void;
   sfx: {
     boom(dist: number): void;
+    gun(kind: AimGun, dist: number): void;
     crack(): void;
     thud(w: number, d: number): void;
     bark(): void;
@@ -210,6 +211,9 @@ export class Ops {
     return this.rumbleK;
   }
 
+  /** metres from you to the nearest snow that is moving (Infinity: none) */
+  rumbleDist = Infinity;
+
   /** Anything that wants the camera: a shot landing, a slide running near you. */
   get busy() {
     return !!(this.aim || this.shell || this.struggle || this.buried);
@@ -373,7 +377,11 @@ export class Ops {
     const safe = zz ? safeToFire(this.day, this.inPath(zz)).ok : this.day.runsClosed;
     if (zz && !safe) this.h.toast(safeToFire(this.day, this.inPath(zz)).why, 'warn', 3);
     this.shell = { pts, t: 0, gun: a.gun, charge: a.charge, zoneId: zz?.id ?? null, safe };
-    this.h.sfx.boom(a.gun === 'howitzer' ? 8 : 20);
+    {
+      const g0 = GUNS[a.gun];
+      const me = this.h.pos();
+      this.h.sfx.gun(a.gun, Math.hypot(g0.x - me.x, g0.z - me.z));
+    }
     this.h.kick(a.gun === 'howitzer' ? 0.7 : 0.35);
     this.h.buzz([40]);
     const g = GUNS[a.gun];
@@ -696,6 +704,7 @@ export class Ops {
       if (s.done) this.settled(ls);
     }
     this.rumbleK += (Math.min(1, moving / 40) - this.rumbleK) * Math.min(1, dt * 2);
+    this.rumbleDist = nearest;
     if (moving > 0 && nearest < 200) h.kick(Math.min(0.35, (moving / 60) * (60 / Math.max(30, nearest))));
     // the struggle: carried with the flow, swimming to stay up
     if (this.struggle) {

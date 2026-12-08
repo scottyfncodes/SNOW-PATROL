@@ -1662,6 +1662,70 @@ body.titled #loading .loading-bar {
 .set-h {
   margin-top: 14px;
 }
+.set-h.first {
+  margin-top: 0;
+}
+/* volume: a cream rule on the card, the filled part in paper, a paper disc to drag (44 px tall to touch) */
+.vrow label {
+  flex: none;
+  width: 84px;
+}
+.vol-wrap {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex: 1;
+}
+.vol-wrap output {
+  width: 3ch;
+  text-align: right;
+  font-family: var(--mono);
+  font-size: 13px;
+  color: var(--muted);
+}
+input.vol {
+  -webkit-appearance: none;
+  appearance: none;
+  flex: 1;
+  min-width: 0;
+  height: 44px;
+  margin: 0;
+  background: transparent;
+  cursor: pointer;
+  touch-action: pan-y;
+}
+input.vol::-webkit-slider-runnable-track {
+  height: 4px;
+  border-radius: 2px;
+  background: linear-gradient(to right, var(--paper) var(--v, 50%), var(--line) var(--v, 50%));
+}
+input.vol::-moz-range-track {
+  height: 4px;
+  border-radius: 2px;
+  background: linear-gradient(to right, var(--paper) var(--v, 50%), var(--line) var(--v, 50%));
+}
+input.vol::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 24px;
+  height: 24px;
+  margin-top: -10px;
+  border-radius: 50%;
+  background: var(--paper);
+  border: 2px solid var(--ink);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.35);
+}
+input.vol::-moz-range-thumb {
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: var(--paper);
+  border: 2px solid var(--ink);
+}
+input.vol:focus-visible {
+  outline: 2px solid var(--cyan);
+  outline-offset: 2px;
+  border-radius: 6px;
+}
 .seg {
   display: flex;
   gap: 4px;

@@ -1,10 +1,19 @@
 // Synthesised sound, as in ROCKSLIDE: engines, rotors, wind, snow underfoot, Koda, the radio,
 // charges and the avalanche are shaped from noise and oscillators. Only the voices, the Kessel theme
 // and three stingers are files (files.ts), lazy-loaded, each with a synthesised fallback.
+//
+// The mix: master, music and effects buses under three sliders and a mute (mix.ts). The music bus runs
+// through a lowpass that closes at night, in a storm, indoors and in slow motion, and two synthesised
+// beds sit under the theme: a storm drone that follows the snow and wind, and a slow pulse that follows
+// the avalanche danger rating. Distance dulls and delays what is far away.
 
 import { crunch, type Snow } from './crunch';
 import { AudioFiles, type Intensity, type Sting } from './files';
 import type { VoiceLine } from './lines';
+import { beaconInterval, beaconPitch, busGains, chatter, DEFAULT_MIX, falloff, score, type Mix, type ScoreInput } from './mix';
+
+export type Landing = 'ski' | 'sled' | 'heli' | 'foot';
+export type UiSound = 'tap' | 'open' | 'close' | 'toggle' | 'slide';
 
 export class AudioEngine {
   private ctx: AudioContext | null = null;
@@ -26,8 +35,22 @@ export class AudioEngine {
   private hissFilter!: BiquadFilterNode;
   private rumbleGain!: GainNode;
   private fireGain!: GainNode;
-  private soundOn = true;
-  private musicOn = true;
+  private mix: Mix = { ...DEFAULT_MIX };
+  private musicLp!: BiquadFilterNode;
+  private stormGain!: GainNode;
+  private stormFilter!: BiquadFilterNode;
+  private stormOsc: OscillatorNode[] = [];
+  private tensionLevel = 0;
+  private pulseTimer = 0;
+  /** the audio-clock time of the next transceiver beep */
+  private beaconTimer = 0;
+  private pantTimer = 0;
+  private pantPhase = 0;
+  private lastCarve = 0;
+  private chatterTimer = 40;
+  private dark = 0;
+  /** QA: transceiver beeps so far */
+  private beeps = 0;
   private pads: { osc: OscillatorNode[]; gain: GainNode }[] = [];
   private chordTimer = 0;
   private chordIndex = 0;
@@ -60,10 +83,19 @@ export class AudioEngine {
     }
     const AC = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
     if (!AC) return;
+    // iOS: play through the ringer switch like any game (Safari 16.4+); without it the silent switch
+    // mutes every sound the page makes
+    try {
+      const session = (navigator as unknown as { audioSession?: { type: string } }).audioSession;
+      if (session) session.type = 'playback';
+    } catch {
+      /* not offered */
+    }
     const ctx = new AC();
     this.ctx = ctx;
+    const bus = busGains(this.mix);
     this.master = ctx.createGain();
-    this.master.gain.value = 0.85;
+    this.master.gain.value = bus.master;
     const comp = ctx.createDynamicsCompressor();
     comp.threshold.value = -14;
     comp.ratio.value = 4;
@@ -71,12 +103,15 @@ export class AudioEngine {
     this.sfx = ctx.createGain();
     this.amb = ctx.createGain();
     this.music = ctx.createGain();
+    this.musicLp = ctx.createBiquadFilter();
+    this.musicLp.type = 'lowpass';
+    this.musicLp.frequency.value = 9000;
+    this.musicLp.Q.value = 0.5;
     this.sfx.connect(this.master);
-    this.amb.connect(this.master);
-    this.music.connect(this.master);
-    this.music.gain.value = this.musicOn ? 0.45 : 0;
-    this.sfx.gain.value = this.soundOn ? 1 : 0;
-    this.amb.gain.value = this.soundOn ? 1 : 0;
+    this.amb.connect(this.sfx);
+    this.music.connect(this.musicLp).connect(this.master);
+    this.music.gain.value = bus.music;
+    this.sfx.gain.value = bus.sfx;
     const len = ctx.sampleRate * 2;
     this.noise = ctx.createBuffer(1, len, ctx.sampleRate);
     const d = this.noise.getChannelData(0);
@@ -206,9 +241,41 @@ export class AudioEngine {
     ef.connect(this.music);
     this.nextChord(true);
 
+    // the storm bed: a low open fifth on two detuned saws, filtered dark and breathing with a slow LFO,
+    // over a swell of wind-like noise. Silent on a fine day.
+    this.stormFilter = ctx.createBiquadFilter();
+    this.stormFilter.type = 'lowpass';
+    this.stormFilter.frequency.value = 260;
+    this.stormFilter.Q.value = 3;
+    this.stormGain = ctx.createGain();
+    this.stormGain.gain.value = 0;
+    for (const [f, det] of [[73.42, -6], [110, 5], [73.42, 9]] as const) {
+      const o = ctx.createOscillator();
+      o.type = 'sawtooth';
+      o.frequency.value = f;
+      o.detune.value = det;
+      o.connect(this.stormFilter);
+      o.start();
+      this.stormOsc.push(o);
+    }
+    const breathe = ctx.createOscillator();
+    breathe.frequency.value = 0.07;
+    const bdepth = ctx.createGain();
+    bdepth.gain.value = 140;
+    breathe.connect(bdepth).connect(this.stormFilter.frequency);
+    breathe.start();
+    const swellF = ctx.createBiquadFilter();
+    swellF.type = 'bandpass';
+    swellF.frequency.value = 520;
+    swellF.Q.value = 0.7;
+    const swellG = ctx.createGain();
+    swellG.gain.value = 0.25;
+    this.loopNoise().connect(swellF).connect(swellG).connect(this.stormGain);
+    this.stormFilter.connect(this.stormGain).connect(this.music);
+
     this.files = new AudioFiles(ctx, this.music, this.sfx, import.meta.env.BASE_URL);
     this.files.warm();
-    if (this.musicOn) this.files.startTheme();
+    if (this.mix.music > 0) this.files.startTheme();
   }
 
   private loopNoise(): AudioBufferSourceNode {
@@ -219,31 +286,39 @@ export class AudioEngine {
     return s;
   }
 
-  setSound(on: boolean) {
-    this.soundOn = on;
+  /** The sliders and the mute: ramps, so dragging a slider never clicks. */
+  setMix(m: Mix) {
+    this.mix = { ...m };
     if (!this.ctx) return;
     const t = this.ctx.currentTime;
-    this.sfx.gain.setTargetAtTime(on ? 1 : 0, t, 0.1);
-    this.amb.gain.setTargetAtTime(on ? 1 : 0, t, 0.1);
+    const bus = busGains(this.mix);
+    this.master.gain.setTargetAtTime(bus.master, t, 0.05);
+    this.sfx.gain.setTargetAtTime(bus.sfx, t, 0.05);
+    // the music bus is also ducked every frame (update), which reads the mix from here
+    this.music.gain.setTargetAtTime(bus.music * this.duck, t, 0.05);
+    if (m.music > 0) this.files?.startTheme();
   }
 
-  setMusic(on: boolean) {
-    this.musicOn = on;
-    if (!this.ctx) return;
-    this.music.gain.setTargetAtTime(on ? 0.45 : 0, this.ctx.currentTime, 0.4);
-    if (on) this.files?.startTheme();
+  get mixNow(): Mix {
+    return { ...this.mix };
   }
 
   private nextChord(first = false) {
     if (!this.ctx) return;
-    // D major-ish, open and calm
-    const chords = [
+    // D major-ish, open and calm; at night or in a storm, B minor and lower
+    const bright = [
       [146.83, 220.0, 293.66],
       [123.47, 185.0, 293.66],
       [130.81, 196.0, 329.63],
       [110.0, 164.81, 277.18],
     ];
-    const c = chords[this.chordIndex++ % chords.length];
+    const darkSet = [
+      [123.47, 185.0, 293.66],
+      [98.0, 146.83, 246.94],
+      [110.0, 164.81, 261.63],
+      [92.5, 138.59, 220.0],
+    ];
+    const c = (this.dark > 0.5 ? darkSet : bright)[this.chordIndex++ % 4];
     const t = this.ctx.currentTime;
     // once the Kessel theme is playing, the pads bow out
     const theme = !!this.files?.themeOn;
@@ -253,7 +328,7 @@ export class AudioEngine {
     });
   }
 
-  private burst(o: { dur: number; gain: number; type: BiquadFilterType; freq: number; q?: number; delay?: number; freqEnd?: number; pan?: number }) {
+  private burst(o: { dur: number; gain: number; type: BiquadFilterType; freq: number; q?: number; delay?: number; freqEnd?: number; pan?: number; dest?: AudioNode; attack?: number }) {
     const ctx = this.ctx!;
     const t = ctx.currentTime + (o.delay ?? 0);
     const s = ctx.createBufferSource();
@@ -264,11 +339,14 @@ export class AudioEngine {
     if (o.freqEnd) f.frequency.exponentialRampToValueAtTime(o.freqEnd, t + o.dur);
     f.Q.value = o.q ?? 0.8;
     const g = ctx.createGain();
-    g.gain.setValueAtTime(o.gain, t);
+    if (o.attack) {
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.exponentialRampToValueAtTime(o.gain, t + o.attack);
+    } else g.gain.setValueAtTime(o.gain, t);
     g.gain.exponentialRampToValueAtTime(0.0001, t + o.dur);
     const p = ctx.createStereoPanner();
     p.pan.value = o.pan ?? 0;
-    s.connect(f).connect(g).connect(p).connect(this.sfx);
+    s.connect(f).connect(g).connect(p).connect(o.dest ?? this.sfx);
     s.start(t, Math.random() * 1.5);
     s.stop(t + o.dur + 0.05);
   }
@@ -289,8 +367,9 @@ export class AudioEngine {
     o.stop(t + dur + 0.05);
   }
 
+  /** effects can be heard (no nodes are made for a sound nobody will hear) */
   private get on() {
-    return !!this.ctx && this.soundOn;
+    return !!this.ctx && !this.mix.muted && this.mix.sfx > 0 && this.mix.master > 0;
   }
 
   /**
@@ -336,12 +415,53 @@ export class AudioEngine {
     if (!ok) this.burst({ dur: 0.3, gain: 0.3 * k, type: 'lowpass', freq: 320 });
   }
 
-  bark() {
+  /**
+   * Koda's bark, `dist` metres away: a husky's "rowf" is a voiced, falling pitch through an open-mouth
+   * formant with a breathy edge, two of them, the second a touch lower. Never the same twice.
+   */
+  bark(dist = 4) {
     if (!this.on) return;
-    for (const d of [0, 0.22]) {
-      this.tone(520 + Math.random() * 60, 0.22, 0.12, 'sawtooth', d, 0.6);
-      this.burst({ dur: 0.1, gain: 0.12, type: 'bandpass', freq: 1100, q: 3, delay: d });
+    const ctx = this.ctx!;
+    const fo = falloff(dist, 8, 400);
+    if (fo.gain < 0.02) return;
+    const n = Math.random() < 0.3 ? 3 : 2;
+    for (let i = 0; i < n; i++) {
+      const t = ctx.currentTime + fo.delay + i * (0.2 + Math.random() * 0.05);
+      const f0 = (330 + Math.random() * 50) * (1 - i * 0.06);
+      const o = ctx.createOscillator();
+      o.type = 'sawtooth';
+      o.frequency.setValueAtTime(f0 * 0.8, t);
+      o.frequency.linearRampToValueAtTime(f0 * 1.15, t + 0.03);
+      o.frequency.exponentialRampToValueAtTime(f0 * 0.55, t + 0.16);
+      // two formants: the open mouth (~900 Hz) and the chest (~400 Hz)
+      const f1 = ctx.createBiquadFilter();
+      f1.type = 'bandpass';
+      f1.frequency.value = 850 + Math.random() * 150;
+      f1.Q.value = 5;
+      const f2 = ctx.createBiquadFilter();
+      f2.type = 'bandpass';
+      f2.frequency.value = 420;
+      f2.Q.value = 3;
+      const lp = ctx.createBiquadFilter();
+      lp.type = 'lowpass';
+      lp.frequency.value = fo.lowpass;
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.exponentialRampToValueAtTime(0.26 * fo.gain, t + 0.015);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + 0.2);
+      o.connect(f1).connect(g);
+      o.connect(f2).connect(g);
+      g.connect(lp).connect(this.sfx);
+      o.start(t);
+      o.stop(t + 0.25);
+      this.burst({ dur: 0.12, gain: 0.045 * fo.gain, type: 'bandpass', freq: 1800, q: 1.2, delay: t - ctx.currentTime, attack: 0.01 });
     }
+  }
+
+  /** A husky's pant: quick in-out breaths (called by update while Koda is near and puffed). */
+  private breath(level: number) {
+    const out = this.pantPhase++ % 2 === 0;
+    this.burst({ dur: out ? 0.13 : 0.1, gain: level * (out ? 0.07 : 0.045), type: 'bandpass', freq: out ? 1250 : 1900, q: 1.6, attack: 0.03 });
   }
 
   /** A happy little husky whine. */
@@ -356,12 +476,45 @@ export class AudioEngine {
     this.tone(1400, 0.05, 0.05, 'square');
   }
 
+  /**
+   * Interface sounds, soft and papery to fit the storybook cards: a tap is a muted wooden tick, a panel
+   * opening a lift of card, closing a set-down, a toggle a two-step tick, a slider a fine detent.
+   */
+  ui(kind: UiSound) {
+    if (!this.on) return;
+    if (kind === 'tap') {
+      this.tone(880, 0.07, 0.045, 'triangle');
+      this.burst({ dur: 0.03, gain: 0.06, type: 'bandpass', freq: 3200, q: 2 });
+    } else if (kind === 'toggle') {
+      this.tone(740, 0.06, 0.04, 'triangle');
+      this.tone(988, 0.06, 0.05, 'triangle', 0.05);
+    } else if (kind === 'slide') this.tone(1600 + Math.random() * 200, 0.025, 0.025, 'sine');
+    else if (kind === 'open') this.burst({ dur: 0.09, gain: 0.12, type: 'bandpass', freq: 2600, freqEnd: 4400, q: 0.9, attack: 0.02 });
+    else this.burst({ dur: 0.08, gain: 0.12, type: 'bandpass', freq: 4000, freqEnd: 1800, q: 0.9 });
+  }
+
   /** The radio: a squelch before someone speaks. */
   radio() {
     if (!this.on) return;
     this.duck = 0.45;
     this.burst({ dur: 0.12, gain: 0.12, type: 'bandpass', freq: 2400, q: 2 });
     this.tone(1800, 0.04, 0.08, 'square', 0.1);
+  }
+
+  /**
+   * A line on the radio that has no recorded voice: the key-up click and squelch, a murmur of
+   * band-limited syllables for about as long as it takes to read, and the squelch tail on release.
+   * `self`: Vince keying his own handset, only the clicks.
+   */
+  chatter(text: string, self = false) {
+    if (!this.on) return;
+    this.burst({ dur: 0.07, gain: 0.08, type: 'bandpass', freq: 2600, q: 2 });
+    this.tone(1900, 0.025, 0.04, 'square', 0.03);
+    if (self) return;
+    const sy = chatter(text, Math.random);
+    for (const s of sy) this.burst({ dur: s.dur, gain: 0.16 * s.gain, type: 'bandpass', freq: s.formant, q: 4, delay: 0.12 + s.at, attack: 0.012 });
+    const end = 0.12 + (sy.length ? sy[sy.length - 1].at + sy[sy.length - 1].dur : 0.3);
+    this.burst({ dur: 0.18, gain: 0.07, type: 'bandpass', freq: 2100, q: 1.4, delay: end + 0.03 });
   }
 
   /** An objective done. */
@@ -397,9 +550,9 @@ export class AudioEngine {
    * Say a subtitle aloud if it is one of the voiced lines (lines.ts). `hold` hears the clip's
    * length so the subtitle can stay up while it plays. Radio lines get a squelch either side.
    */
-  say(text: string, hold: (seconds: number) => void) {
-    if (!this.on || !this.files) return;
-    this.files.voice(text, (secs: number, line: VoiceLine) => {
+  say(text: string, hold: (seconds: number) => void): boolean {
+    if (!this.on || !this.files) return false;
+    return this.files.voice(text, (secs: number, line: VoiceLine) => {
       hold(secs);
       if (line.radio) {
         this.burst({ dur: 0.1, gain: 0.07, type: 'bandpass', freq: 2400, q: 2 });
@@ -466,10 +619,41 @@ export class AudioEngine {
   /** A charge going off. */
   boom(dist = 50) {
     if (!this.on) return;
-    const k = Math.max(0.25, Math.min(1, 80 / Math.max(10, dist)));
-    this.tone(55, 1.2 * k, 1.6, 'sine', 0, 0.5);
-    this.burst({ dur: 0.25, gain: 0.8 * k, type: 'lowpass', freq: 2400, freqEnd: 200 });
-    this.burst({ dur: 2.2, gain: 0.35 * k, type: 'lowpass', freq: 300, delay: 0.1 });
+    // a charge is loud enough to carry across the whole valley: a floor, then distance dulls and delays it
+    const fo = falloff(dist, 80, 3000);
+    const k = Math.max(0.25, fo.gain);
+    const top = Math.max(500, fo.lowpass);
+    this.tone(55, 1.2 * k, 1.6, 'sine', fo.delay, 0.5);
+    this.burst({ dur: 0.25, gain: 0.8 * k, type: 'lowpass', freq: Math.min(2400, top), freqEnd: 200, delay: fo.delay });
+    this.burst({ dur: 2.2, gain: 0.35 * k, type: 'lowpass', freq: 300, delay: 0.1 + fo.delay });
+    this.echoes(0.18 * k, fo.delay);
+  }
+
+  /** The valley throwing a bang back: three falling, darkening repeats off the far walls. */
+  private echoes(gain: number, delay: number) {
+    [0.7, 1.55, 2.6].forEach((d, i) => this.burst({ dur: 0.9 + i * 0.4, gain: gain * (0.6 - i * 0.17), type: 'lowpass', freq: 700 - i * 180, delay: delay + d, attack: 0.04 }));
+  }
+
+  /**
+   * A gun firing, `dist` metres away. The howitzer is a hard supersonic crack over a deep thump that
+   * rolls round the valley; the Avalauncher is compressed gas, a hollow "thoonk" and a hiss.
+   */
+  gun(kind: 'howitzer' | 'avalauncher', dist = 10) {
+    if (!this.on) return;
+    const fo = falloff(dist, 30, 3000);
+    const k = Math.max(0.15, fo.gain);
+    if (kind === 'howitzer') {
+      this.burst({ dur: 0.09, gain: 1.6 * k, type: 'highpass', freq: 900, delay: fo.delay });
+      this.tone(42, 1.6 * k, 1.2, 'sine', fo.delay, 0.6);
+      this.burst({ dur: 0.5, gain: 1.2 * k, type: 'lowpass', freq: 2400, freqEnd: 160, delay: fo.delay });
+      this.burst({ dur: 2.6, gain: 0.3 * k, type: 'lowpass', freq: 260, delay: 0.08 + fo.delay, attack: 0.05 });
+      this.echoes(0.25 * k, fo.delay);
+    } else {
+      this.burst({ dur: 0.22, gain: 1.8 * k, type: 'bandpass', freq: 380, freqEnd: 120, q: 2.5, delay: fo.delay });
+      this.tone(95, 1.2 * k, 0.3, 'sine', fo.delay, 0.55);
+      this.burst({ dur: 0.7, gain: 0.3 * k, type: 'highpass', freq: 3500, delay: fo.delay + 0.03, attack: 0.02 });
+      this.echoes(0.08 * k, fo.delay);
+    }
   }
 
   /** The slab cracking. */
@@ -479,9 +663,27 @@ export class AudioEngine {
     this.burst({ dur: 0.5, gain: 0.3, type: 'bandpass', freq: 1400, freqEnd: 300, q: 0.6 });
   }
 
-  landing(hard: number) {
+  /**
+   * Coming down, `hard` m/s into the snow. Skis: the compressing whumpf of the snow and the clack of
+   * both skis meeting it; the sled: the suspension bottoming out with a metal knock; the helicopter: the
+   * skids crunching onto the snow.
+   */
+  landing(hard: number, kind: Landing = 'foot') {
     if (!this.on) return;
-    this.burst({ dur: 0.25, gain: Math.min(0.5, hard * 0.05), type: 'lowpass', freq: 600 });
+    const k = Math.min(1, hard / 10);
+    this.burst({ dur: 0.25 + k * 0.15, gain: Math.min(0.5, hard * 0.05), type: 'lowpass', freq: 600 - k * 200 });
+    if (kind === 'ski') {
+      this.burst({ dur: 0.035, gain: 0.12 + k * 0.1, type: 'highpass', freq: 2600 });
+      this.burst({ dur: 0.03, gain: 0.08 + k * 0.08, type: 'highpass', freq: 3000, delay: 0.025 });
+      this.burst({ dur: 0.35, gain: 0.06 + k * 0.08, type: 'bandpass', freq: 2200, freqEnd: 900, q: 0.8, delay: 0.02 });
+    } else if (kind === 'sled') {
+      this.tone(68, 0.25 + k * 0.3, 0.3, 'sine', 0, 0.6);
+      this.tone(610, 0.03 + k * 0.04, 0.22, 'triangle', 0.01, 0.97);
+      this.burst({ dur: 0.05, gain: 0.1 + k * 0.08, type: 'bandpass', freq: 1500, q: 3, delay: 0.01 });
+    } else if (kind === 'heli') {
+      this.burst({ dur: 0.3, gain: 0.12, type: 'bandpass', freq: 1400, freqEnd: 600, q: 0.7 });
+      this.tone(80, 0.18, 0.25, 'sine', 0, 0.7);
+    }
     if (hard > 3) this.files?.hit('thud', Math.min(0.5, hard * 0.04), { rate: 0.9, lowpass: 900 });
   }
 
@@ -521,16 +723,55 @@ export class AudioEngine {
 
   /**
    * Continuous sound for this frame. `engine`: sled 0..1 throttle, `speed` m/s; `rotor` 0..1;
-   * `hiss` 0..1 (snow under you); `rumble` 0..1 (avalanche); `fire` 0..1 (by the hearth).
+   * `hiss` 0..1 (snow under you); `rumble` 0..1 (avalanche) and `rumbleDist` (m, to the nearest moving
+   * snow); `fire` 0..1 (by the hearth); `beacon`: the transceiver's reading while searching; `pant`
+   * 0..1 (Koda puffed and close); `score`: what the music follows.
    */
-  update(dt: number, o: { engine: number; speed: number; rotor: number; hiss: number; carve?: number; wind: number; rumble: number; fire: number; outdoors: number; day?: number; talking?: boolean; intensity?: Intensity }) {
+  update(
+    dt: number,
+    o: {
+      engine: number;
+      speed: number;
+      rotor: number;
+      hiss: number;
+      carve?: number;
+      wind: number;
+      rumble: number;
+      rumbleDist?: number;
+      fire: number;
+      outdoors: number;
+      day?: number;
+      talking?: boolean;
+      intensity?: Intensity;
+      beacon?: { stage: string; distance: number } | null;
+      pant?: number;
+      score?: ScoreInput;
+    },
+  ) {
     if (!this.ctx) return;
-    if (o.intensity !== undefined) this.files?.setIntensity(o.intensity);
     const t = this.ctx.currentTime;
     const day = o.day ?? 1;
+    const sc = o.score ? score(o.score) : null;
+    if (o.intensity !== undefined) this.files?.setIntensity(o.intensity);
+    if (sc) {
+      this.dark = sc.dark;
+      this.musicLp.frequency.setTargetAtTime(sc.cutoff, t, o.score?.slow ? 0.08 : 1.2);
+      this.stormGain.gain.setTargetAtTime(sc.storm * 0.06, t, 2.5);
+      this.tensionLevel += (sc.tension - this.tensionLevel) * Math.min(1, dt * 0.3);
+    }
     // the music dips under a voice on the radio and comes back after; quieter and lower at night
     this.duck += ((o.talking ? 0.5 : 1) - this.duck) * Math.min(1, dt * (o.talking ? 6 : 0.8));
-    if (this.musicOn) this.music.gain.setTargetAtTime(0.45 * this.duck * (0.7 + 0.3 * day), t, 0.25);
+    this.music.gain.setTargetAtTime(busGains(this.mix).music * this.duck * (0.7 + 0.3 * day), t, 0.25);
+    // the danger pulse: a low double heartbeat, slower the calmer it is; only once the danger is up
+    if (this.tensionLevel > 0.05 && this.mix.music > 0) {
+      this.pulseTimer -= dt;
+      if (this.pulseTimer < 0) {
+        this.pulseTimer = 2.4 - this.tensionLevel * 0.9;
+        const g = 0.09 * this.tensionLevel;
+        this.tone(55, g, 0.45, 'sine', 0, 0.85, this.music);
+        this.tone(55, g * 0.6, 0.4, 'sine', 0.32, 0.85, this.music);
+      }
+    }
     this.turbineGain.gain.setTargetAtTime(o.rotor * o.rotor * 0.018, t, 0.3);
     this.turbine.frequency.setTargetAtTime(600 + o.rotor * 1500, t, 0.6);
     this.engGain.gain.setTargetAtTime(o.engine > 0 ? 0.05 + o.engine * 0.07 : 0, t, 0.08);
@@ -539,24 +780,58 @@ export class AudioEngine {
     this.engOsc2.frequency.setTargetAtTime(rpm / 2, t, 0.1);
     this.engFilter.frequency.setTargetAtTime(400 + o.engine * 900 + o.speed * 20, t, 0.1);
     this.rotorGain.gain.setTargetAtTime(o.rotor * 0.5, t, 0.2);
-    this.rotorLfo.frequency.setTargetAtTime(o.rotor * 11, t, 0.3);
+    // blade slap: the chop quickens with the rotor and a little with airspeed
+    this.rotorLfo.frequency.setTargetAtTime(o.rotor * (11 + Math.min(3, o.speed * 0.06)), t, 0.3);
+    this.rotorFilter.frequency.setTargetAtTime(220 + o.rotor * 80 + Math.min(120, o.speed * 2.5), t, 0.3);
     // a carve: louder, lower and grittier as the edges bite into a turn at speed
     const carve = o.carve ?? 0;
     this.hissGain.gain.setTargetAtTime(o.hiss * (0.08 + carve * 0.09), t, 0.08);
     this.hissFilter.frequency.setTargetAtTime(3200 - carve * 1700, t, 0.08);
     this.hissFilter.Q.value = 0.6 + carve * 1.4;
+    // the edges biting at the start of a hard turn: a short scrape
+    if (carve > 0.55 && this.lastCarve <= 0.55 && o.hiss > 0.3 && this.on) this.burst({ dur: 0.28, gain: 0.07 * o.hiss, type: 'bandpass', freq: 1800, freqEnd: 900, q: 1.8, attack: 0.02 });
+    this.lastCarve = carve;
     this.windGain.gain.setTargetAtTime((0.03 + o.wind * 0.14 + Math.min(0.12, o.speed * 0.004)) * o.outdoors, t, 0.4);
     this.windFilter.frequency.setTargetAtTime(280 + o.wind * 500 + o.speed * 12, t, 0.4);
     // the wind bed: always a breath of it outdoors at altitude, a roar in a storm
     this.files?.setWind(this.on ? (0.18 + o.wind * 0.75) * o.outdoors : 0);
-    this.rumbleGain.gain.setTargetAtTime(o.rumble * 0.9, t, 0.3);
+    // the avalanche: a slide across the valley is a distant grumble, one on top of you a roar
+    const rf = falloff(o.rumbleDist ?? 60, 120, 2500);
+    this.rumbleGain.gain.setTargetAtTime(o.rumble * 0.9 * Math.max(0.12, rf.gain), t, 0.3);
     this.fireGain.gain.setTargetAtTime(o.fire * 0.05, t, 0.3);
     if (o.fire > 0.1) {
       this.crackleTimer -= dt;
       if (this.crackleTimer < 0) {
         this.crackleTimer = 0.05 + Math.random() * 0.4;
-        if (this.soundOn) this.burst({ dur: 0.02, gain: 0.06 * o.fire, type: 'highpass', freq: 2500 + Math.random() * 3000 });
+        if (this.on) this.burst({ dur: 0.02, gain: 0.06 * o.fire, type: 'highpass', freq: 2500 + Math.random() * 3000 });
       }
+    }
+    // the transceiver: a beep that races as you close in, higher on the last metres
+    // (scheduled a quarter second ahead on the audio clock, so a slow frame never breaks the rhythm)
+    if (o.beacon && this.on) {
+      if (this.beaconTimer < t - 0.5) this.beaconTimer = t + 0.02;
+      const none = o.beacon.stage === 'none' || o.beacon.stage === 'signal';
+      while (this.beaconTimer < t + 0.25) {
+        const at = this.beaconTimer - t;
+        this.beeps++;
+        if (none) this.tone(1480, 0.015, 0.03, 'square', at);
+        else this.tone(beaconPitch(o.beacon.stage, o.beacon.distance), 0.045, 0.07, 'square', at);
+        this.beaconTimer += beaconInterval(o.beacon.stage, o.beacon.distance);
+      }
+    } else this.beaconTimer = 0;
+    // Koda panting after a run, close by
+    if ((o.pant ?? 0) > 0.05 && this.on) {
+      this.pantTimer -= dt;
+      if (this.pantTimer <= 0) {
+        this.pantTimer = 0.17 + Math.random() * 0.03;
+        this.breath(o.pant!);
+      }
+    }
+    // the radio now and then, outdoors and quiet: other crews talking across the valley
+    this.chatterTimer -= dt;
+    if (this.chatterTimer < 0) {
+      this.chatterTimer = 35 + Math.random() * 50;
+      if (this.on && !o.talking && o.outdoors > 0.5 && o.rumble < 0.1) this.distantChatter();
     }
     this.chordTimer -= dt;
     if (this.chordTimer < 0) {
@@ -567,7 +842,7 @@ export class AudioEngine {
     this.bellTimer -= dt;
     if (this.bellTimer < 0) {
       this.bellTimer = 5 + Math.random() * 9;
-      if (this.musicOn && !this.files?.themeOn && day > 0.3 && o.rumble < 0.1) {
+      if (this.mix.music > 0 && !this.files?.themeOn && day > 0.3 && o.rumble < 0.1) {
         const scale = [587.33, 659.25, 739.99, 880, 987.77, 1174.66];
         let k = Math.floor(Math.random() * scale.length);
         const n = 2 + Math.floor(Math.random() * 3);
@@ -581,11 +856,18 @@ export class AudioEngine {
     // birds sing in daylight only
     if (this.birdTimer < 0 && o.outdoors > 0.5 && o.wind < 0.5 && day > 0.5) {
       this.birdTimer = 8 + Math.random() * 14;
-      if (this.soundOn) {
+      if (this.on) {
         const base = 2800 + Math.random() * 1200;
         for (let i = 0; i < 3; i++) this.tone(base * (1 + i * 0.08), 0.015, 0.08, 'sine', i * 0.11, 1.2, this.amb);
       }
     }
+  }
+
+  /** Two other crews on the band, faint: a squelch and a few words nobody here needed. */
+  private distantChatter() {
+    const sy = chatter('copy that, we are heading up to the top station now', Math.random);
+    this.burst({ dur: 0.06, gain: 0.03, type: 'bandpass', freq: 2600, q: 2 });
+    for (const s of sy) this.burst({ dur: s.dur, gain: 0.035 * s.gain, type: 'bandpass', freq: s.formant, q: 5, delay: 0.1 + s.at, attack: 0.012 });
   }
 
   /** A soft glockenspiel note into the music bus and its echo. */
@@ -615,7 +897,28 @@ export class AudioEngine {
   }
 
   stats() {
-    return this.files?.stats() ?? null;
+    return this.files?.stats() ? { ...this.files.stats(), state: this.ctx?.state, mix: this.mixNow, beeps: this.beeps } : null;
+  }
+
+  private meter: AnalyserNode | null = null;
+  /** QA: the peak and RMS level (dBFS) leaving the master bus right now. */
+  level(): { peak: number; rms: number } | null {
+    if (!this.ctx) return null;
+    if (!this.meter) {
+      this.meter = this.ctx.createAnalyser();
+      this.meter.fftSize = 2048;
+      this.master.connect(this.meter);
+    }
+    const b = new Float32Array(this.meter.fftSize);
+    this.meter.getFloatTimeDomainData(b);
+    let pk = 0;
+    let sq = 0;
+    for (const v of b) {
+      pk = Math.max(pk, Math.abs(v));
+      sq += v * v;
+    }
+    const db = (x: number) => (x > 0 ? Math.round(20 * Math.log10(x) * 10) / 10 : -120);
+    return { peak: db(pk), rms: db(Math.sqrt(sq / b.length)) };
   }
 
     suspend() {
