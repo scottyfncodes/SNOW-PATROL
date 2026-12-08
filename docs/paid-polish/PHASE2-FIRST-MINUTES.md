@@ -42,6 +42,12 @@ Rounds and work out every control from the button labels. The pause menu was one
 - Screenshots at 390×844 and 1440×900: [phase2/](phase2/).
 - The art bible's captures re-taken (they now skip the guided patrol, so the bible shows ordinary play).
 
+The hit-stop check samples the world clock a few frames after it sees the blast; on this software renderer
+(about ten frames a second) the stop is already easing out by then (`[0.04, 0.06, 0.09, 0.1 …]` s a frame).
+Nothing in this phase touches that path, and `main`'s own playthrough cannot reach the blast to compare
+(its weather-station return points at the old station). Phase 3 reworks hit-stops and will measure them
+inside the game rather than from outside.
+
 ## Still below paid-game quality
 
 - **The rides are long and unguided for a ten-year-old.** The beanie is about 120 m from the garage and the clinic about 250 m from Mia; on a phone that is a minute or two of sled with only the compass and the route dots. A real tutorial would put a voice line or a Koda moment in the middle of each.
