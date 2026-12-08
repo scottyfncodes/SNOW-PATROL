@@ -67,6 +67,10 @@ export class Hud {
   private scanEl: HTMLElement;
   private altEl: HTMLElement;
   private hintEl: HTMLElement;
+  private coachEl: HTMLElement;
+  private coachText: HTMLElement;
+  private coachId = '';
+  private skipEl: HTMLButtonElement;
   readonly trickBtn: HTMLButtonElement;
   readonly jumpBtn: HTMLButtonElement;
   private jumpRing: SVGCircleElement;
@@ -208,10 +212,17 @@ export class Hud {
     this.hintEl = el('div', 'hint', '<div class="ghost"></div><div>Drag on the left to move<br/>Drag on the right to look</div>');
     // the cards that stack under the instruments on a phone held upright (on a landscape screen the
     // stack lays nothing out itself: `display: contents`, each card keeps its own place)
+    this.skipEl = el('button', 'skiptut hidden', 'Skip tutorial') as HTMLButtonElement;
     const stack = el('div', 'stack');
-    stack.append(this.task, this.compass, this.wpDist, this.toastEl, this.radioEl);
+    stack.append(this.task, this.skipEl, this.compass, this.wpDist, this.toastEl, this.radioEl);
     this.cond = cond;
-    this.root.append(this.speedLines, stack, cond, actions, this.speedo, this.aimEl, this.beaconEl, this.alertEl, this.scanEl, this.altEl, this.hintEl, this.popEl);
+    // the first patrol's coaching: a paper tag beside the control it is about, and a way out
+    this.coachEl = el('div', 'coach hidden', '<div class="ring" aria-hidden="true"></div><div class="tag"><span class="t"></span></div>');
+    this.coachEl.setAttribute('role', 'status');
+    this.coachEl.setAttribute('aria-live', 'polite');
+    this.coachText = this.coachEl.querySelector('.t') as HTMLElement;
+
+    this.root.append(this.speedLines, stack, cond, actions, this.speedo, this.aimEl, this.beaconEl, this.alertEl, this.scanEl, this.altEl, this.hintEl, this.coachEl, this.popEl);
     window.addEventListener('resize', () => this.layout());
     // the instruments widen when the funds gain a digit: the compass moves over for them
     if (typeof ResizeObserver === 'function') new ResizeObserver(() => this.layout()).observe(cond);
@@ -595,6 +606,45 @@ export class Hud {
     this.hintEl.classList.toggle('hidden', !on);
   }
 
+  /** The coach's prompt (coach.ts), or null; the action button pulses while a prompt points at it. */
+  coach(p: { id: string; text: string; anchor: string } | null, touch = true) {
+    const id = p ? `${p.id}:${p.text}:${touch}` : '';
+    if (id === this.coachId) return;
+    this.coachId = id;
+    this.act.classList.toggle('coached', p?.anchor === 'action');
+    if (!p) {
+      this.coachEl.classList.add('hidden');
+      return;
+    }
+    this.coachEl.className = `coach at-${p.anchor}${touch ? '' : ' keys'}`;
+    this.coachText.textContent = p.text;
+    // restart the arrival animation for each new prompt
+    void this.coachEl.offsetWidth;
+    this.coachEl.classList.add('in');
+  }
+
+  /** The Skip tutorial button: up while the first patrol runs. A first tap arms it, a second skips. */
+  skipTutorial(on: boolean, onSkip?: () => void) {
+    this.skipEl.classList.toggle('hidden', !on);
+    if (!on) return;
+    this.skipEl.textContent = 'Skip tutorial';
+    delete this.skipEl.dataset.armed;
+    this.skipEl.onclick = () => {
+      if (!this.skipEl.dataset.armed) {
+        this.skipEl.dataset.armed = '1';
+        this.skipEl.textContent = 'Tap again to skip';
+        setTimeout(() => {
+          if (this.skipEl.dataset.armed) {
+            delete this.skipEl.dataset.armed;
+            this.skipEl.textContent = 'Skip tutorial';
+          }
+        }, 3500);
+        return;
+      }
+      onSkip?.();
+    };
+  }
+
   private chapterEl: HTMLElement | null = null;
   /**
    * A title card, square on and centred: the chapter, the mission, who called it in. It fades
@@ -631,6 +681,13 @@ export class Hud {
     // never let the radio fall far behind what is happening
     while (this.queue.length > 2) this.queue.shift();
     if (this.radioT <= 0) this.nextRadio();
+  }
+
+  /** Drop the line that is up and any waiting (a story that has just been called off). */
+  cutRadio() {
+    this.queue.length = 0;
+    this.radioT = 0;
+    this.radioEl.classList.remove('on');
   }
 
   private nextRadio(): boolean {

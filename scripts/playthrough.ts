@@ -263,11 +263,57 @@ const s0 = await until(G, (s) => s.state === 'play', 15000);
 check('core_gameplay', 'Title', 'Start your patrol begins play in the lodge', s0.ok, { mode: s0.v.mode, funds: s0.v.funds });
 // Light graphics through the real pause menu (it is a software renderer here)
 await tap('Escape');
+check('controls', 'Pause', 'Esc opens the pause menu', !!(await G()).panel);
+await click('.pausemenu [data-a=settings]', 'Pause', 'open Settings from the pause menu');
 await click('.seg[data-k=quality] [data-v=low]', 'Settings', 'choose Light graphics');
-await click('[data-a=back]', 'Settings', 'back to patrol');
-check('controls', 'Settings', 'pause menu opens with Esc and closes with Back to patrol', !(await G()).panel);
-const radio = await until(() => page.locator('.radio').first().textContent().catch(() => ''), (t) => !!t && /mission table/i.test(t), 15000);
-check('player_experience', 'Title', 'the first radio call says where to start (the mission table)', radio.ok, (radio.v ?? '').slice(0, 90));
+await click('[data-a=back]', 'Settings', 'Done: back to the pause menu');
+await click('.pausemenu [data-a=back]', 'Pause', 'Resume');
+check('controls', 'Pause', 'Settings returns to the pause menu and Resume closes it', !(await G()).panel);
+
+// ================================================================== First Patrol (the guided intro)
+{
+  const id = 'intro';
+  const T = mission(id).title;
+  const t0 = Date.now();
+  const s1 = await until(G, (s) => s.mission?.id === id, 8000);
+  check('player_experience', T, 'a fresh save starts the guided first patrol, not a menu', s1.ok, s1.v.mission);
+  const coachUp = await until(() => page.locator('.coach:not(.hidden) .tag').first().textContent().catch(() => ''), (t) => !!t, 8000);
+  check('player_experience', T, 'a coaching tag points at the control to use', coachUp.ok, coachUp.v);
+  check('player_experience', T, 'the tutorial can be skipped', await page.locator('.skiptut:not(.hidden)').isVisible());
+  const before = await G();
+  await act('Pet Koda', T);
+  check('core_gameplay', T, 'step 1: pet Koda', (await stepIs(id, 1)).ok);
+  await travel(SPOTS.sled.x - 2, SPOTS.sled.z, Math.PI / 2);
+  await act('Ride the sled', T);
+  check('core_gameplay', T, 'step 2: get on the sled in the garage', (await stepIs(id, 2)).ok);
+  const def = mission(id);
+  const trk = def.steps[3] as { start: { x: number; z: number }; trail: { x: number; z: number }[]; at: { x: number; z: number } };
+  await travel(trk.start.x, trk.start.z + 8, Math.PI);
+  check('core_gameplay', T, 'step 3: ride to the terrain park', (await stepIs(id, 3)).ok);
+  await tap('KeyX');
+  await travel(trk.start.x + 1, trk.start.z + 1, 0);
+  await act('Give Koda the scent', T, 0.8);
+  await shot('intro-track');
+  await followKoda(id, T, trk.at, trk.trail);
+  await travel(def.subject!.x + 1.2, def.subject!.z + 1.2, 0, false);
+  await act('First aid', T, 2.5);
+  check('core_gameplay', T, 'step 5: hold First aid', (await stepIs(id, 5)).ok);
+  await P((p, a) => p.sledTo(a.x, a.z), { x: def.subject!.x + 3, z: def.subject!.z + 2 });
+  await travel(def.subject!.x + 4.5, def.subject!.z + 2, 0, false);
+  await act('Ride the sled', T);
+  await act('Help Mia on', T, 1.2);
+  check('core_gameplay', T, 'step 6: bring the sled over and help Mia on', (await stepIs(id, 6)).ok);
+  const clinic = def.steps[6] as { at: { x: number; z: number } };
+  await travel(clinic.at.x - 4, clinic.at.z, 0);
+  check('core_gameplay', T, 'step 7: take Mia to the clinic', (await stepIs(id, 7)).ok);
+  await tap('KeyX');
+  await travel(clinic.at.x + 0.5, clinic.at.z, 0, false);
+  await act('Hand over', T, 0.6);
+  await finish(id, before, t0);
+  check('player_experience', T, 'the tutorial is over and the skip button gone', !(await page.locator('.skiptut:not(.hidden)').isVisible()) && !(await page.locator('.coach:not(.hidden)').isVisible()));
+  const radio = await until(() => page.locator('.radio').first().textContent().catch(() => ''), (t) => !!t && /mission table/i.test(t), 15000);
+  check('player_experience', T, 'after the first patrol, the radio says where the next job is (the mission table)', radio.ok, (radio.v ?? '').slice(0, 90));
+}
 
 // ================================================================== Morning Rounds
 {

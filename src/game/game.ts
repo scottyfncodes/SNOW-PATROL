@@ -3,6 +3,7 @@ import { ContactShadows } from '../render/contactShadow';
 import { AudioEngine } from '../audio/audio';
 import { Input } from '../core/input';
 import { BUZZ, buzz, hitStopScale, HIT_TOTAL } from './feel';
+import { coach, learned, type CoachId, type CoachState } from './coach';
 import type { GameSnapshot } from './snapshot';
 import { TitleScreen } from '../ui/title';
 import { RoadNet, trimWay, wayTo, type Way } from '../world/routing';
@@ -159,6 +160,8 @@ export class Game {
   private watchSkip = false;
   /** the action button as last shown (for the read-only snapshot) */
   private lastAct: GameSnapshot['action'] = null;
+  /** the id of the job behind the action button (the coach needs to know which one is up) */
+  private lastActId: string | null = null;
   /** sled climb assist: how long it has been holding you, and when it last said so */
   private heldT = 0;
   private heldHintAt = -99;
@@ -482,6 +485,10 @@ export class Game {
   private adoptTitle(t: TitleScreen) {
     this.state = 'title';
     this.hud.show(false);
+    t.onSettings = () => {
+      this.audio.ui('open');
+      this.panels.settings(this.p.settings, (s) => this.applySettings(s), () => this.panels.close());
+    };
     t.onGo = (fresh: boolean) => {
       this.audio.unlock();
       this.applySettings(this.p.settings);
@@ -542,12 +549,110 @@ export class Game {
       const sp = simulateRelease(this.terrain, p.active.charges.length ? p.active.charges : [...STORY_LOADED], 120, this.bowlLoaded());
       this.pack = sp;
     }
-    if (p.fresh) {
+    if (p.fresh && p.tutorial === 'intro') {
+      // the first patrol: a call straight away, no menus; the coach teaches the controls as they are needed
+      p.fresh = false;
+      this.startIntro();
+    } else if (p.fresh) {
       p.fresh = false;
       this.hud.radio('Dispatch', 'Morning, Kessel Patrol. Forty centimetres up high overnight. There is a call on your mission table.', 6);
       this.hud.radio('Dispatch', 'Koda is already at the door.', 3.5);
     } else this.hud.radio('Dispatch', `Welcome back. ${p.active ? `Still on ${mission(p.active.id).title}.` : 'Nothing urgent.'}`, 4);
+    this.hud.skipTutorial(this.introOn, () => this.skipIntro());
     this.save();
+  }
+
+  // ------------------------------------------------------------------ the first patrol
+
+  /** the first patrol is running (the guided rescue a new patrol starts with) */
+  private get introOn() {
+    return this.p.tutorial === 'intro' && this.p.active?.id === 'intro';
+  }
+
+  private startIntro() {
+    const def = mission('intro');
+    this.p.active = newRun('intro');
+    this.coachSeen.clear();
+    this.coachWalked = 0;
+    this.coachLooked = false;
+    this.hud.chapter('Your first day', def.title, `${FAMILY_LABEL[def.family]} · called in by ${def.from}`, def.family);
+    this.hud.radio(def.from, `Kessel Patrol, it's the ski school. ${def.alert}`, 6);
+    this.hud.radio('Dispatch', 'Koda heard that. He is ready when you are, Vince.', 3.5);
+    this.syncMissionVisuals();
+  }
+
+  /** Skip the first patrol: straight to the mission table, and it never comes back. */
+  private skipIntro() {
+    if (this.p.active?.id === 'intro') this.p.active = null;
+    this.p.tutorial = 'skipped';
+    this.hud.skipTutorial(false);
+    this.hud.coach(null);
+    this.markers.setPaws([], 0);
+    if (this.dog.mode === 'track') this.dog.mode = 'follow';
+    this.dog.trail = [];
+    this.hud.cutRadio();
+    this.hud.radio('Dispatch', 'Ski school found Mia by the lift. Panic over. There is a call on your mission table, Vince.', 5);
+    this.syncMissionVisuals();
+    this.save();
+  }
+
+  private callerKid: boolean | null = null;
+  private coachSeen = new Set<CoachId>();
+  private coachShown = new Map<CoachId, { step: number; t: number }>();
+  private coachClock = 0;
+  private coachWalked = 0;
+  private coachLooked = false;
+  private coachStep = -1;
+  private coachStepT = 0;
+  private coachTracking = false;
+  private coachRideT = 0;
+  private coachLast = { x: 0, z: 0 };
+
+  /** The coach's prompt for this frame (coach.ts): learned prompts and ones whose step has passed never return. */
+  private updateCoach(dt: number) {
+    if (!this.introOn) {
+      this.hud.coach(null);
+      return;
+    }
+    const r = this.p.active!;
+    const s = currentStep(r);
+    if (r.step !== this.coachStep) {
+      // a prompt shown on a step that has now passed has done its job
+      // (one that only flashed up as the step ended, like 'ride' in the frame you climb on, has not)
+      for (const [id, at] of this.coachShown) if (at.step < r.step && this.coachClock - at.t > 1.5) this.coachSeen.add(id);
+      for (const [id, at] of this.coachShown) if (at.step < r.step && !this.coachSeen.has(id)) this.coachShown.delete(id);
+      this.coachStep = r.step;
+      this.coachStepT = 0;
+    }
+    // Koda taking the scent starts the step's second half: its clock starts again
+    if (r.tracking !== this.coachTracking) {
+      this.coachTracking = r.tracking;
+      this.coachStepT = 0;
+    }
+    this.coachStepT += dt;
+    this.coachClock += dt;
+    const pos = this.pos2();
+    if (this.mode === 'foot') this.coachWalked += Math.min(2, Math.hypot(pos.x - this.coachLast.x, pos.z - this.coachLast.z));
+    this.coachLast = pos;
+    this.coachRideT = this.mode === 'sled' ? this.coachRideT + dt : 0;
+    const st: CoachState = {
+      device: this.input.touch ? 'touch' : 'keys',
+      step: s?.kind ?? '',
+      stepId: s?.kind === 'interact' ? s.id : undefined,
+      walked: this.coachWalked,
+      looked: this.coachLooked,
+      stepT: this.coachStepT,
+      action: this.lastActId,
+      mode: this.mode,
+      rideT: this.coachRideT,
+      speed: this.speedNow(),
+      tracking: r.tracking,
+      holding: this.holdT > 0 && this.holdId !== 'pet-pose',
+    };
+    for (const id of ['move', 'look', 'ride', 'follow-road', 'follow'] as CoachId[]) if (!this.coachSeen.has(id) && learned(id, st)) this.coachSeen.add(id);
+    const pr = coach(st, this.coachSeen);
+    if (pr && !this.coachShown.has(pr.id)) this.coachShown.set(pr.id, { step: r.step, t: this.coachClock });
+    this.hud.coach(pr, st.device === 'touch');
   }
 
   // ------------------------------------------------------------------ vehicles
@@ -856,14 +961,21 @@ export class Game {
     const r = this.p.active;
     const def = r ? mission(r.id) : null;
     const call = r && parseCall(r.id);
-    const sub = call ? def?.subject : undefined;
+    const sub = call || r?.id === 'intro' ? def?.subject : undefined;
     if (sub && sub.kind === 'skier') {
       if (!this.caller) {
         this.caller = new PatrollerMesh(true);
-        this.caller.setLook(0x2f7fb8, 0xf2c230, 'hat-beanie', 0xd8382a, 0xf3efe6, 0x7fd3e8, 0xf2c230);
         this.rig.scene.add(this.caller.group);
       }
       const c = this.caller;
+      // Mia is nine, in a red ski-school jacket (her beanie is the one by the park fence); a call's guest is an adult in blue
+      const kid = r!.id === 'intro';
+      if (this.callerKid !== kid) {
+        this.callerKid = kid;
+        if (kid) c.setLook(0xd8382a, 0xf3efe6, 'hat-helmet', 0xf3efe6, 0x2f4a5c, 0x7fd3e8, 0x2f7fb8);
+        else c.setLook(0x2f7fb8, 0xf2c230, 'hat-beanie', 0xd8382a, 0xf3efe6, 0x7fd3e8, 0xf2c230);
+        c.group.scale.setScalar(kid ? 0.72 : 1);
+      }
       const s = currentStep(r!);
       // on the toboggan, on the sled rack, or waiting where they are
       if (r!.passenger && this.mode === 'sled') {
@@ -1513,6 +1625,7 @@ export class Game {
     this.input.spaceJumps = this.mode === 'skis' && !this.ride;
     const { look } = this.input.frame();
     this.cam.look(look.x, look.y, p.settings.look, p.settings.invertY);
+    if (Math.abs(look.x) + Math.abs(look.y) > 2) this.coachLooked = true;
     if (this.input.pressed('Escape') || this.input.pressed('KeyP')) return this.openPause();
     if (this.input.pressed('KeyM') || this.input.pressed('Tab')) return this.openMap();
     if (this.input.pressed('KeyQ')) {
@@ -1596,7 +1709,7 @@ export class Game {
       this.particles.powder(im.x, im.y, im.z, 4 + Math.round(im.hard * 6), 2.2, 1.6 * im.hard + 0.5, 0, 0, 1.1);
       if (d < 14) this.cam.kick(0.08 * im.hard * (1 - d / 14));
     }
-    this.markers.update(dt);
+    this.markers.update(dt, this.rig.camera.position);
     this.placeActors(dt, false);
     this.smoke(dt);
     this.particles.update(dt, this.rig.fog, this.pixelScale());
@@ -1960,7 +2073,13 @@ export class Game {
             this.audio.warning();
             this.hud.radio('Avalanche service', 'Charges set. Get clear of the slope: up on the ridge is safe. Then fire.', 5);
           }
-          if (s.kind === 'carry') this.hud.radio('Nils', "Thank you. I really didn't fancy another night out here.", 4);
+          if (s.kind === 'carry') {
+            // the carry begins: the one you have just warmed up says so, in their own words (Nils's line is recorded)
+            const who = mission(r.id).subject?.name;
+            if (r.id === 'skier') this.hud.radio('Nils', "Thank you. I really didn't fancy another night out here.", 4);
+            else if (r.id === 'intro') this.hud.radio('Mia', 'Is that your snowmobile? Can I really ride on it?', 3.5);
+            else if (who) this.hud.radio(who, 'Thank you. I could not feel my feet any more.', 3.5);
+          }
           // the first ride: the compass points straight over the mountain, the road goes round it
           if (r.id === 'rounds' && s.kind === 'goto' && firstRun(this.p) && !this.p.settings.routeLine)
             this.hud.radio('Dispatch', 'Stay on the pass road: follow the dots and the orange poles. Route line in the pause menu keeps the dots on every call.', 6);
@@ -2056,7 +2175,17 @@ export class Game {
     if (def.id === 'bowl-recon') extra = `${slopeList(this.p.marked)} ${this.p.marked.length === 1 ? 'is' : 'are'} loaded: flagged on the mountain and the map. The control job is on the mission table.`;
     this.save();
     this.input.release();
-    this.panels.debrief(def.title, def.done, r.funds, r.rep, r.rankAfter > r.rankBefore ? RANKS[r.rankAfter].name : null, after, extra, () => {});
+    if (def.id === 'intro') {
+      // the first patrol is over: the coach and the skip button go, for good, and the season starts
+      this.p.tutorial = 'done';
+      this.hud.coach(null);
+      this.hud.skipTutorial(false);
+      extra = 'Every job on the mountain works like this one: the call, the ride, Koda, the people. The mission table in the lodge holds the rest of the season.';
+      this.save();
+    }
+    this.panels.debrief(def.title, def.done, r.funds, r.rep, r.rankAfter > r.rankBefore ? RANKS[r.rankAfter].name : null, after, extra, () => {
+      if (def.id === 'intro') this.hud.radio('Dispatch', 'When you are ready: the Grauhorn weather station went quiet overnight. It is on your mission table.', 5);
+    });
   }
 
   private updateMission(dt: number) {
@@ -2269,6 +2398,11 @@ export class Game {
     if (id === 'pepper-home') this.hud.radio('Greta', 'Pepper! You silly thing. Come here, you are frozen.', 3);
     if (id === 'dig') this.hud.radio('Van driver', "That's it, she's free! Thank you. I'd still be sat here at midnight.", 3.5);
     if (id === 'pepper') this.audio.whine();
+    if (r.id === 'intro' && id === 'c-aid') {
+      this.hud.radio('Mia', "I followed a hare and then I couldn't see the park. Is that your dog? He found me!", 4.5);
+      this.audio.whine();
+    }
+    if (r.id === 'intro' && id === 'c-handover') this.hud.radio('Mia', 'Bye, Koda!', 2.5);
     const ev = interact(r, id);
     this.handle(ev);
     this.syncMissionVisuals();
@@ -2290,6 +2424,7 @@ export class Game {
     if (!a) {
       this.hud.setAction(null);
       this.lastAct = null;
+      this.lastActId = null;
       if (this.holdId !== 'pet-pose') {
         this.holdId = '';
         this.holdT = 0;
@@ -2299,6 +2434,7 @@ export class Game {
     const held = this.input.held('action');
     const pressed = this.input.actionPressed();
     const enabled = a.enabled !== false;
+    this.lastActId = a.id;
     if (pressed && !enabled) this.audio.deny();
     if (a.hold <= 0) {
       if (pressed && enabled) a.run();
@@ -2793,7 +2929,9 @@ export class Game {
     } else if (r && s?.kind === 'scan' && this.mode === 'heli' && !this.heli.landed && heliAgl(this.heli, this.terrain) > 200) {
       this.hud.setScan('Too high to read the snow', 0);
     } else this.hud.setScan(null, 0);
-    this.hud.hint(!this.input.touch ? false : p.played < 25 && this.mode === 'foot');
+    // the old two-line touch hint gives way to the coach on the first patrol
+    this.hud.hint(!this.input.touch || this.introOn ? false : p.played < 25 && this.mode === 'foot');
+    this.updateCoach(Math.max(dt, this.realDt));
     this.hud.update(Math.max(dt, this.realDt));
   }
 
@@ -2998,6 +3136,7 @@ export class Game {
         }
         this.showTitle();
       },
+      this.introOn ? () => this.skipIntro() : undefined,
     );
   }
 

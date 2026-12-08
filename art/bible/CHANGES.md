@@ -1,3 +1,12 @@
+# Captures re-taken for the paid-game polish, phase 2: the first ten minutes (2026-12-08)
+
+A new patrol now opens on a guided rescue with coaching tags: cream paper luggage tags in Jost with a small
+pointer, beside the control they are about, and a dashed ghost of the stick on a phone. A quiet aubergine
+*Skip tutorial* pill sits under the objective (phone) or under the clock (wide). The pause menu is a short
+column of storybook buttons (Resume in red first), with Settings and How to play as their own cards behind a
+back arrow; the title gains a Settings link. The bible's captures skip the guided patrol so they show
+ordinary play. No palette, type, token, model or shader of the world changed; `tokens.json` is unchanged.
+
 # Captures re-taken for the paid-game polish, phase 1: audio (2026-12-08)
 
 The pause menu leads with a Sound group: Master, Music and Effects sliders (a cream rule on the card, the

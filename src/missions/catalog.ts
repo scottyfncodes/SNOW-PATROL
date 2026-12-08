@@ -147,6 +147,46 @@ const PEPPER_TRAIL = [
   { x: -342, z: 390 },
 ];
 
+/**
+ * The first patrol: Mia, nine, slipped away from the ski school at the terrain park into the trees.
+ * A short ride from the station, Koda on her scent, first aid, the sled to the clinic: every control
+ * the game uses, taught in the order a rescue needs them (src/game/coach.ts adds the prompts).
+ */
+export const MIA = { x: 322, z: 206 };
+export const MIA_BEANIE: Target = { x: 381, z: 178, label: "Mia's beanie" };
+const MIA_TRAIL = [
+  { x: 376, z: 182 },
+  { x: 368, z: 187 },
+  { x: 359, z: 192 },
+  { x: 349, z: 197 },
+  { x: 340, z: 201 },
+  { x: 331, z: 204 },
+  { x: 325, z: 206 },
+];
+export const INTRO: MissionDef = {
+  id: 'intro',
+  family: 'rescue',
+  title: 'First Patrol',
+  from: 'Tannberg ski school',
+  alert: 'One of our kids slipped away from the terrain park. Mia, nine, red jacket. She went into the trees.',
+  brief: 'Mia, nine, left her ski school group at the terrain park and went into the trees after a hare. Her beanie is by the park fence. Take the sled over, give Koda the scent and bring her to the clinic.',
+  reward: { funds: 90, rep: 60 },
+  requires: [],
+  where: MIA_BEANIE,
+  subject: { kind: 'skier', x: MIA.x, z: MIA.z, name: 'Mia' },
+  steps: [
+    { kind: 'interact', id: 'pet', at: 'dog', text: 'Say good morning to Koda', action: 'Pet Koda', hold: 0 },
+    { kind: 'mount', vehicle: 'sled', text: 'Out to the garage and get on the sled' },
+    { kind: 'goto', at: MIA_BEANIE, radius: 14, text: 'Ride to the terrain park, north of the station' },
+    { kind: 'track', start: MIA_BEANIE, trail: MIA_TRAIL, at: { x: MIA.x, z: MIA.z, label: 'Mia' }, text: 'Give Koda the scent from the beanie, then follow him' },
+    { kind: 'interact', id: 'c-aid', at: { x: MIA.x, z: MIA.z, label: 'Mia' }, radius: 4, text: 'Warm Mia up and check her over', action: 'First aid', hold: 2.5, onFoot: true },
+    { kind: 'carry', text: 'Bring the sled over and help Mia on' },
+    { kind: 'goto', at: CLINIC_T, radius: 12, text: 'Take Mia to the clinic in Hollin', by: ['sled'] },
+    { kind: 'interact', id: 'c-handover', at: CLINIC_T, radius: 6, text: 'Hand Mia over at the clinic', action: 'Hand over', hold: 0.6, onFoot: true },
+  ],
+  done: "Mia's warm and telling everyone about the dog. That's the job, Vince. Welcome to the patrol.",
+};
+
 export const MISSIONS: MissionDef[] = [
   {
     id: 'rounds',
@@ -355,7 +395,8 @@ export function registerMissions(r: (id: string) => MissionDef | undefined) {
   resolvers.push(r);
 }
 export const mission = (id: string): MissionDef => {
-  const m = MISSIONS.find((k) => k.id === id) ?? built.get(id);
+  // the first patrol is not on the mission table: the game hands it to a new patrol, once
+  const m = MISSIONS.find((k) => k.id === id) ?? (id === INTRO.id ? INTRO : undefined) ?? built.get(id);
   if (m) return m;
   for (const r of resolvers) {
     const d = r(id);
