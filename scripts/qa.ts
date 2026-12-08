@@ -145,7 +145,8 @@ async function stagedShots(url: string, size: string): Promise<{ shots: Record<s
 }
 
 /** Compare two screenshots in the browser (no image library needed): the share of pixels that changed
- * visibly, the head image's contrast (a blank render has almost none) and a diff image. */
+ * visibly, in the HUD band at the top and in the world below it, the head image's contrast (a blank
+ * render has almost none) and a diff image. */
 async function compare(page: Page, a: Buffer, b: Buffer | null) {
   return page.evaluate(
     async ([ha, hb]) => {
@@ -177,7 +178,7 @@ async function compare(page: Page, a: Buffer, b: Buffer | null) {
       }
       const n = A.length / 4;
       const contrast = Math.sqrt(Math.max(0, sum2 / n - (sum / n) ** 2));
-      if (!hb) return { contrast, changed: null, diff: null };
+      if (!hb) return { contrast, changed: null, hud: null, diff: null };
       const ib = await load(hb);
       const Bd = px(ib).data;
       const c = document.createElement('canvas');
@@ -186,11 +187,15 @@ async function compare(page: Page, a: Buffer, b: Buffer | null) {
       const g = c.getContext('2d')!;
       const D = g.createImageData(w, h);
       let changed = 0;
+      let top = 0;
+      // the HUD's bars and radio lines sit in the top fifth of a phone and the top tenth of a desktop
+      const band = Math.round(h * (w < h ? 0.2 : 0.1)) * w * 4;
       for (let i = 0; i < A.length; i += 4) {
         const d = Math.max(Math.abs(A[i] - Bd[i]), Math.abs(A[i + 1] - Bd[i + 1]), Math.abs(A[i + 2] - Bd[i + 2]));
         const l = (A[i] + A[i + 1] + A[i + 2]) / 12;
         if (d > 32) {
           changed++;
+          if (i < band) top++;
           D.data[i] = 230;
           D.data[i + 1] = 40;
           D.data[i + 2] = 60;
@@ -200,7 +205,7 @@ async function compare(page: Page, a: Buffer, b: Buffer | null) {
         D.data[i + 3] = 255;
       }
       g.putImageData(D, 0, 0);
-      return { contrast, changed: changed / n, diff: c.toDataURL('image/png') };
+      return { contrast, changed: changed / n, hud: top / n, diff: c.toDataURL('image/png') };
     },
     [`data:image/png;base64,${a.toString('base64')}`, b ? `data:image/png;base64,${b.toString('base64')}` : null] as [string, string | null],
   );
@@ -285,12 +290,25 @@ if (only.has('shots')) {
   await cmpCtx.addInitScript(NAME_SHIM);
   const cmp = await cmpCtx.newPage();
   await cmp.goto('about:blank');
-  md.push('### Views', '', 'Changed: share of pixels that differ visibly from main (rotor blades, snowfall and particles alone move up to about 5%; above 6% is a real change).', '', '| View | Size | Changed vs main | Contrast |', '|---|---|---|---|');
+  md.push(
+    '### Views',
+    '',
+    'Changed: share of pixels that differ visibly from main (rotor blades, snowfall and particles alone move up to about 5%; above 6% is a real change). ' +
+      'A view above 6% is shot again on both builds: a change that does not repeat is marked **unsettled** (timing in the run, not the build). ' +
+      'HUD: how much of the change is in the top band, where the bars and radio lines are.',
+    '',
+    '| View | Size | Changed vs main | of which HUD | Contrast |',
+    '|---|---|---|---|---|',
+  );
   const res: Record<string, unknown> = {};
+  const REAL = 0.06;
+  const pct = (v: number) => `${(v * 100).toFixed(1)}%`;
   for (const size of Object.keys(SIZES)) {
     const h = await stagedShots(head, size);
     for (const e of h.errors) fail(`views ${size}: ${e}`);
     const b = base ? await stagedShots(base, size) : null;
+    // a second pass on both builds, only if a view looks changed
+    let again: { h: typeof h; b: typeof b } | null = null;
     for (const name of VIEWS) {
       const hs = h.shots[name];
       if (!hs) {
@@ -305,8 +323,23 @@ if (only.has('shots')) {
       // a working view of the valley has strong contrast (sky, snow, shadow, figures); a blank or
       // single-colour canvas has almost none
       if (c.contrast < 6) fail(`view ${name} (${size}) renders blank (contrast ${c.contrast.toFixed(1)})`);
-      res[`${name}-${size}`] = { changed: c.changed, contrast: +c.contrast.toFixed(1) };
-      md.push(`| ${name} | ${size} | ${c.changed === null ? 'new' : `${(c.changed * 100).toFixed(1)}%`} | ${c.contrast.toFixed(0)} |`);
+      let note = c.changed === null ? 'new' : pct(c.changed);
+      let changed = c.changed;
+      let settled: boolean | null = null;
+      if (c.changed !== null && c.changed > REAL && base) {
+        again ??= { h: await stagedShots(head, size), b: await stagedShots(base, size) };
+        const h2 = again.h.shots[name];
+        const b2 = again.b?.shots[name];
+        if (h2 && b2) {
+          const c2 = await compare(cmp, h2, b2);
+          if (c2.diff) writeFileSync(`${out}/shots/${name}-${size}-diff-again.png`, Buffer.from(c2.diff.split(',')[1], 'base64'));
+          settled = c2.changed! > REAL;
+          changed = Math.min(c.changed, c2.changed!);
+          note = settled ? `${pct(c.changed)}, again ${pct(c2.changed!)}` : `${pct(c.changed)} → ${pct(c2.changed!)} on a second shot (**unsettled**)`;
+        }
+      }
+      res[`${name}-${size}`] = { changed, first: c.changed, hud: c.hud, settled, contrast: +c.contrast.toFixed(1) };
+      md.push(`| ${name} | ${size} | ${note} | ${c.hud === null ? '–' : pct(c.hud)} | ${c.contrast.toFixed(0)} |`);
     }
   }
   json.shots = res;
