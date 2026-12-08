@@ -87,6 +87,9 @@ async function boot() {
   await game.warm();
   progress(1, 'Ready');
   game.start(title);
+  // ?bench: the fixed benchmark route instead of the title (scripts and a phone in hand use the same one)
+  const bench = new URLSearchParams(location.search).has('bench');
+  if (bench) game.benchmark(title);
   (window as unknown as { patrol: unknown }).patrol = game.debug();
   exposeSnapshot(window, () => game.publicState());
   // two frames of the valley first, then the backdrop fades and the lodge shows behind the title
@@ -95,7 +98,7 @@ async function boot() {
   loading.classList.add('gone');
   document.body.classList.add('booted');
   setTimeout(() => (loading.style.display = 'none'), 700);
-  if (queued !== null) title.onGo(queued);
+  if (queued !== null && !bench) title.onGo(queued);
 }
 
 window.addEventListener('error', (e) => console.error('SNOW PATROL error', e.message));

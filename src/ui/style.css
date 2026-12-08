@@ -2112,6 +2112,10 @@ input.vol:focus-visible {
   white-space: pre;
   pointer-events: none;
 }
+/* a menu or card is open: the readout steps aside rather than sit over its buttons */
+body:has(.panel-wrap) .stats {
+  display: none;
+}
 
 /* ---------------- minimal HUD ----------------
    More of the valley, less card: one slim instrument row (time and temperature, the danger level as
@@ -3101,6 +3105,24 @@ input.vol:focus-visible {
   display: flex;
   gap: 10px;
   flex-wrap: wrap;
+}
+/* the ?bench results: numbers in the data face, right-aligned so the columns compare at a glance */
+.panel table.bench-table td,
+.panel table.bench-table th {
+  padding: 4px 3px;
+  text-align: right;
+  font: 500 12px/1.3 var(--mono);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.panel table.bench-table td:first-child {
+  text-align: left;
+  font: 500 12px/1.3 var(--sans);
+  white-space: normal;
+}
+.panel .bench-dev {
+  font: 400 11px/1.4 var(--mono);
+  overflow-wrap: anywhere;
 }
 .aimpanel .label,
 .beaconpanel .label {

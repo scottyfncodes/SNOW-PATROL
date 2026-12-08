@@ -176,6 +176,8 @@ The title card goes up as soon as the fonts are in, and the valley is built behi
 
 Terrain in 64 chunks culled to the view; trees instanced in 25 cells with a lighter tree on phones and about half the density; every static building merged into a few meshes per material (about halving the draw calls at the station); shadows only in a box around you; pooled particles and track ribbons with a fixed budget; the renderer drops its resolution when frames run long and raises it again when there is headroom. Graphics can be forced to Light or Full in the pause menu.
 
+To measure a device, open the game with `?bench`: one fixed minute through the heaviest places (the HQ yard on foot, Main Street and the Tannberg run by sled, the Weisskopf by helicopter, a release of Kessel Bowl), driven by the clock so every device sees the same thing, ending on a results card (frame rate, p50/p95/p99/worst frame time, missed frames, draw calls per leg, the device and the build) with a Copy button. It never reads or writes your save. `?stats` turns on a live readout (and `?stats=0` turns it off). The protocol for a real iPhone is in `docs/paid-polish/PHASE3-STAGE0-BASELINE.md`.
+
 ## Architecture
 
 Plain TypeScript, Vite and Three.js, no backend. The rules are pure and tested; the game wires them to the scene and the screens.

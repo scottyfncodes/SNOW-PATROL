@@ -3,6 +3,7 @@ import { ContactShadows } from '../render/contactShadow';
 import { AudioEngine } from '../audio/audio';
 import { Input } from '../core/input';
 import { BUZZ, buzz, hitStopScale, HIT_TOTAL } from './feel';
+import { BENCH_FIRE_AT, BENCH_LEGS, BENCH_SECONDS, benchPose, summarise, worstFrames, type BenchSeg, type FrameSample } from './bench';
 import { coach, learned, type CoachId, type CoachState } from './coach';
 import type { GameSnapshot } from './snapshot';
 import { TitleScreen } from '../ui/title';
@@ -76,7 +77,7 @@ import { plantForest, TreeGrid, type Tree } from '../world/forest';
 import { CHARGE_SPOTS, elevation } from '../world/places';
 import { buildColliders, HQ, inGarage, inLodge, LODGE, SPOTS, UPGRADES, type UpgradeId } from '../world/station';
 import { getTerrain, SURFACE_LABEL, type Terrain } from '../world/terrain';
-import { avalancheDanger, clock, conditions, DANGER_LABEL, nextDay, SKY_LABEL, tickWeather, type Conditions } from '../world/weather';
+import { avalancheDanger, clock, conditions, DANGER_LABEL, newWeather, nextDay, SKY_LABEL, tickWeather, type Conditions } from '../world/weather';
 import { FollowCamera } from './camera';
 
 type Mode = 'foot' | 'sled' | 'heli' | 'skis';
@@ -139,7 +140,7 @@ export class Game {
   private audio: AudioEngine;
   private cam!: FollowCamera;
   private p!: Profile;
-  private store = storage();
+  private store: Store | null = storage();
   private topo!: HTMLCanvasElement;
   /** when the valley was last drawn behind an open panel */
   private lastBehind = 0;
@@ -155,6 +156,10 @@ export class Game {
   private holdT = 0;
   private saveT = 0;
   private watching = 0;
+  /** QA: the last hit-stop, frame by frame: the frame's step (wall seconds, capped at 0.05) and the world seconds it advanced */
+  private feelTrace: { frame: number; world: number }[] = [];
+  /** the ?bench run: null in play */
+  private bench: { t0: number; seg: BenchSeg | null; fired: boolean; done: boolean; interrupted: boolean; samples: FrameSample[] } | null = null;
   /** real seconds since the last hit-stop began (past HIT_TOTAL: none running) */
   private hitStopT = HIT_TOTAL;
   private watchSkip = false;
@@ -1555,7 +1560,9 @@ export class Game {
     }
     if (this.hitStopT < HIT_TOTAL) {
       this.hitStopT += dt;
+      const frame = dt;
       dt *= hitStopScale(this.hitStopT);
+      if (this.feelTrace.length < 120) this.feelTrace.push({ frame, world: dt });
     }
     this.time += dt;
     shared.time.value = this.time;
@@ -1567,6 +1574,7 @@ export class Game {
     // scale is left alone rather than dropped for frames that were never rendered.
     // On a device where a frame is expensive it is drawn less often still (up to a second apart), so
     // the main thread stays free for the fingers on the panel.
+    if (this.bench && this.bench.t0 > 0 && !this.bench.done && this.panels.open) this.bench.interrupted = true;
     if (this.state !== 'title' && this.panels.open && now - this.lastBehind < Math.min(1000, Math.max(120, this.renderMs * 10))) {
       this.stats?.frame(frameMs, { renderer: this.rig.renderer, tier: this.rig.quality.tier, scale: this.rig.renderScale });
       this.input.endFrame();
@@ -1579,6 +1587,7 @@ export class Game {
     this.rig.render();
     this.renderMs += (performance.now() - r0 - this.renderMs) * 0.2;
     this.stats?.frame(frameMs, { renderer: this.rig.renderer, tier: this.rig.quality.tier, scale: this.rig.renderScale });
+    this.benchSample(now, frameMs);
     this.input.endFrame();
   }
 
@@ -1624,8 +1633,40 @@ export class Game {
     // on skis Space is the jump; anywhere else it acts
     this.input.spaceJumps = this.mode === 'skis' && !this.ride;
     const { look } = this.input.frame();
-    this.cam.look(look.x, look.y, p.settings.look, p.settings.invertY);
-    if (Math.abs(look.x) + Math.abs(look.y) > 2) this.coachLooked = true;
+    if (this.bench) this.benchDrive();
+    else {
+      this.cam.look(look.x, look.y, p.settings.look, p.settings.invertY);
+      if (Math.abs(look.x) + Math.abs(look.y) > 2) this.coachLooked = true;
+    }
+    if (!this.bench) this.playKeys();
+    if (this.panels.open) return;
+
+    // weather and the clock
+    tickWeather(p.weather, dt);
+    this.cond = conditions(p.weather);
+    p.played += dt;
+
+    this.moveActors(dt);
+    this.updateDog(dt);
+    if (!this.bench) this.updateMission(dt);
+    this.updateAvalanche(dt);
+    this.updateInteractions(dt);
+    if (!this.bench) {
+      this.updateBadges();
+      this.updateEvents(dt);
+    }
+    {
+      const mv = this.input.move;
+      const mash = this.input.pressed('btn:action') || this.input.pressed('KeyE') || this.input.pressed('Space');
+      this.ops.update(dt, this.realDt, { x: this.ops.aim ? mv.x : 0, y: this.ops.aim ? mv.y : 0, mash });
+      this.updateKodaLife(dt);
+      if (!this.bench) this.updatePatrolDay(dt);
+    }
+    this.playView(dt);
+  }
+
+  /** The keys that open menus or change what you are doing (not during the benchmark). */
+  private playKeys() {
     if (this.input.pressed('Escape') || this.input.pressed('KeyP')) return this.openPause();
     if (this.input.pressed('KeyM') || this.input.pressed('Tab')) return this.openMap();
     if (this.input.pressed('KeyQ')) {
@@ -1636,27 +1677,12 @@ export class Game {
     if (this.input.pressed('KeyB')) this.bark();
     // at a gun: Q cycles the charge, X steps away
     if (this.ops.aim && this.input.pressed('KeyQ')) this.ops.cycleCharge();
+  }
 
-    // weather and the clock
-    tickWeather(p.weather, dt);
-    this.cond = conditions(p.weather);
+  /** After the simulation: indoors or out, the camera, the light and the HUD. */
+  private playView(dt: number) {
+    const p = this.p;
     const c = this.cond;
-    p.played += dt;
-
-    this.moveActors(dt);
-    this.updateDog(dt);
-    this.updateMission(dt);
-    this.updateAvalanche(dt);
-    this.updateInteractions(dt);
-    this.updateBadges();
-    this.updateEvents(dt);
-    {
-      const mv = this.input.move;
-      const mash = this.input.pressed('btn:action') || this.input.pressed('KeyE') || this.input.pressed('Space');
-      this.ops.update(dt, this.realDt, { x: this.ops.aim ? mv.x : 0, y: this.ops.aim ? mv.y : 0, mash });
-      this.updateKodaLife(dt);
-      this.updatePatrolDay(dt);
-    }
 
     // indoors?
     const fp = this.pos2();
@@ -2106,20 +2132,9 @@ export class Game {
           this.hud.toast(`Charge set: ${CHARGE_SPOTS.find((c) => c.id === e.spot)!.label}`, 'good');
           if (currentStep(r)?.kind === 'charges' && (currentStep(r) as { choose?: boolean }).choose && r.charges.length === 1) this.hud.radio('Avalanche service', 'Charge the slopes you think are loaded, then get clear and fire.', 4);
           break;
-        case 'fire': {
-          this.pack.fire(e.charges);
-          this.watching = 1;
-          this.watchSkip = false;
-          for (const ev2 of this.pack.events) if (ev2.type === 'boom') this.particles.blast(ev2.x, this.terrain.height(ev2.x, ev2.z), ev2.z);
-          const d = Math.hypot(this.pos2().x - CHARGE_SPOTS[0].x, this.pos2().z - CHARGE_SPOTS[0].z);
-          this.audio.boom(d);
-          this.cam.kick(0.8);
-          this.hitStopT = 0;
-          buzz(this.p.settings.vibrate, BUZZ.blast);
-          this.pack.events.length = 0;
-          this.hud.radio('Avalanche service', 'Fire in the hole.', 2.5);
+        case 'fire':
+          this.fireCharges(e.charges);
           break;
-        }
         case 'track':
           this.audio.whine();
           this.hud.radio('Vince', 'Koda, find him. Find!', 2.5);
@@ -2228,6 +2243,22 @@ export class Game {
     const r = this.p.active;
     const show = this.p.marked.length > 0 && !(isControl(r?.id) && r!.fired);
     this.markers.setFlags(show ? this.p.marked.map((id) => ({ id, x: CHARGE_SPOTS.find((c) => c.id === id)!.x, z: CHARGE_SPOTS.find((c) => c.id === id)!.z, charged: !!r?.charges.includes(id) })) : []);
+  }
+
+  /** The charges go off: the slab, the flash, the boom, the hit-stop and the buzz. */
+  private fireCharges(charges: readonly string[]) {
+    this.pack.fire(charges);
+    this.watching = 1;
+    this.watchSkip = false;
+    for (const ev2 of this.pack.events) if (ev2.type === 'boom') this.particles.blast(ev2.x, this.terrain.height(ev2.x, ev2.z), ev2.z);
+    const d = Math.hypot(this.pos2().x - CHARGE_SPOTS[0].x, this.pos2().z - CHARGE_SPOTS[0].z);
+    this.audio.boom(d);
+    this.cam.kick(0.8);
+    this.hitStopT = 0;
+    this.feelTrace = [];
+    buzz(this.p.settings.vibrate, BUZZ.blast);
+    this.pack.events.length = 0;
+    this.hud.radio('Avalanche service', 'Fire in the hole.', 2.5);
   }
 
   private updateAvalanche(dt: number) {
@@ -3178,6 +3209,192 @@ export class Game {
     this.panels.morning(p.weather.day, this.cond, avalancheDanger(p.weather, this.cond), bonus, reloaded ? `Kessel Bowl has reloaded overnight (${Math.round(p.weather.freshSnow)} cm, ${p.loadWind} wind). The avalanche service has two calls on the mission table.` : '');
   }
 
+  // ------------------------------------------------------------------ the benchmark (?bench)
+
+  /**
+   * Open the benchmark instead of the title: a fresh patrol held in memory (the player's own save is
+   * never read for play nor written), a clear morning, and a card that starts the run on a tap, so the
+   * sound is unlocked and the phone is in the player's hand when the clock starts.
+   */
+  benchmark(title?: TitleScreen) {
+    title?.remove();
+    this.store = null;
+    this.resetProfile();
+    this.p.tutorial = 'skipped';
+    this.p.fresh = false;
+    this.p.weather = { ...newWeather(), minute: 10 * 60, kind: 'bluebird' };
+    this.bench = { t0: 0, seg: null, fired: false, done: false, interrupted: false, samples: [] };
+    const body = this.panels.sheet('Benchmark', 'min(460px, 100%)');
+    body.innerHTML =
+      `<p>One fixed minute through the valley, the same on every device: ${BENCH_LEGS.map((l) => l.name).join('; ')}.</p>` +
+      `<p class="aside">Your patrol's save is not touched. For a fair number: Low Power Mode off, other tabs closed, the phone not hot, and leave it running until the results appear.</p>` +
+      `<button class="btn red" data-a="go">Start the run</button>`;
+    // closing either card leaves the benchmark for the game itself
+    const leave = () => (location.href = location.pathname);
+    this.panels.onClose = leave;
+    (body.querySelector('[data-a=go]') as HTMLElement).onclick = () => {
+      this.audio.unlock();
+      this.applySettings(this.p.settings);
+      this.panels.onClose = null;
+      this.panels.close();
+      this.state = 'play';
+      this.hud.show(true);
+      this.bench!.t0 = performance.now();
+    };
+  }
+
+  /** Put the patrol where the route is this second (before the simulation runs, so it carries on from there). */
+  private benchDrive() {
+    const b = this.bench!;
+    const t = (performance.now() - b.t0) / 1000;
+    if (t >= BENCH_SECONDS) {
+      this.endBench();
+      return;
+    }
+    const pose = benchPose(t);
+    this.p.weather.minute = 10 * 60;
+    const fx = -Math.sin(pose.yaw);
+    const fz = -Math.cos(pose.yaw);
+    if (pose.seg !== b.seg) {
+      b.seg = pose.seg;
+      if (pose.mode === 'foot') {
+        this.mode = 'foot';
+        this.heli.running = false;
+        this.cam.setMode('foot');
+        this.dog.mode = 'follow';
+        this.dog.x = pose.x + 1.5;
+        this.dog.z = pose.z + 1;
+        if (pose.seg === 'avalanche') {
+          // the helicopter set down on the ridge beside you
+          this.heli.x = pose.x - 12;
+          this.heli.z = pose.z + 8;
+          this.heli.y = this.terrain.height(this.heli.x, this.heli.z);
+          this.heli.vx = this.heli.vy = this.heli.vz = 0;
+          this.heli.landed = true;
+          this.heli.rotor = 0;
+          // looking down the bowl
+          pose.yaw = Math.PI;
+        }
+      } else if (pose.mode === 'sled') {
+        this.mountSled(true);
+      } else {
+        this.heli.y = this.terrain.height(pose.x, pose.z) + pose.agl;
+        this.mountHeli(true);
+        this.heli.rotor = 1;
+      }
+      this.cam.snapBehind(pose.yaw);
+    }
+    if (pose.mode === 'foot') {
+      const w = this.walker;
+      w.x = pose.x;
+      w.z = pose.z;
+      w.y = this.terrain.height(pose.x, pose.z);
+      if (pose.seg !== 'avalanche') w.yaw = pose.yaw;
+      w.vx = fx * pose.speed;
+      w.vz = fz * pose.speed;
+    } else if (pose.mode === 'sled') {
+      const g = this.sled;
+      g.x = pose.x;
+      g.z = pose.z;
+      g.y = this.terrain.height(pose.x, pose.z);
+      g.yaw = pose.yaw;
+      g.vx = fx * pose.speed;
+      g.vz = fz * pose.speed;
+      g.vy = 0;
+      g.power = 0.7;
+    } else {
+      const h = this.heli;
+      // clear the highest ground under the track and 80 m ahead of it
+      const ground = Math.max(this.terrain.height(pose.x, pose.z), this.terrain.height(pose.x + fx * 80, pose.z + fz * 80));
+      h.x = pose.x;
+      h.z = pose.z;
+      h.y += (ground + pose.agl - h.y) * Math.min(1, this.realDt * 1.5);
+      h.yaw = pose.yaw;
+      h.vx = fx * pose.speed;
+      h.vz = fz * pose.speed;
+      h.vy = 0;
+      h.landed = false;
+      h.running = true;
+      h.rotor = 1;
+    }
+    if (!b.fired && t >= BENCH_FIRE_AT) {
+      b.fired = true;
+      this.fireCharges(STORY_LOADED);
+    }
+  }
+
+  /** Record a drawn frame of the run (the first one after the tap is the card's, so it is left out). */
+  private benchSample(now: number, ms: number) {
+    const b = this.bench;
+    if (!b || !b.t0 || b.done || now - ms < b.t0) return;
+    const r = this.rig.renderer.info.render;
+    b.samples.push({ t: (now - b.t0) / 1000, ms, calls: r.calls, tris: r.triangles, scale: this.rig.renderScale });
+  }
+
+  /** What this run was measured on, for the results card. */
+  private benchDevice() {
+    const gl = this.rig.renderer.getContext();
+    let gpu = '';
+    try {
+      const ext = gl.getExtension('WEBGL_debug_renderer_info');
+      gpu = String(ext ? gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER));
+    } catch {
+      gpu = 'unknown';
+    }
+    const c = this.rig.renderer.domElement;
+    return {
+      build: __BUILD__,
+      date: new Date().toISOString().slice(0, 16).replace('T', ' '),
+      ua: navigator.userAgent,
+      gpu,
+      screen: `${screen.width}x${screen.height} @${window.devicePixelRatio}x`,
+      viewport: `${window.innerWidth}x${window.innerHeight}`,
+      canvas: `${c.width}x${c.height}`,
+      quality: `${this.p.settings.quality} (${this.rig.quality.tier} tier, pixel ratio ${this.rig.quality.pixelRatio})`,
+    };
+  }
+
+  private endBench() {
+    const b = this.bench!;
+    if (b.done) return;
+    b.done = true;
+    // the live readout would sit over the card
+    this.stats?.el.remove();
+    this.stats = null;
+    const all = summarise(b.samples);
+    const legs = BENCH_LEGS.map((l) => ({ name: l.short, ...summarise(b.samples.filter((f) => f.t >= l.from && f.t < l.to)) }));
+    const worst = worstFrames(b.samples);
+    const dev = this.benchDevice();
+    const result = { kind: 'rockslide-bench', version: 1, device: dev, interrupted: b.interrupted, overall: all, legs, worst };
+    (window as unknown as { __bench: unknown }).__bench = result;
+    const f1 = (n: number) => n.toFixed(1);
+    const pc = (n: number) => `${Math.round(n * 100)}%`;
+    const row = (name: string, s: typeof all) =>
+      `<tr><td>${name}</td><td>${f1(s.fps)}</td><td>${f1(s.p50)}</td><td>${f1(s.p95)}</td><td>${f1(s.p99)}</td><td>${f1(s.worst)}</td><td>${pc(s.over60)}</td><td>${Math.round(s.calls)}</td></tr>`;
+    const body = this.panels.sheet('Benchmark results', 'min(640px, 100%)');
+    body.classList.add('bench');
+    body.innerHTML =
+      `${b.interrupted ? '<p class="note">A menu was opened during the run, so these numbers are not comparable. Run it again.</p>' : ''}` +
+      `<table class="score bench-table"><tr><th></th><th>fps</th><th>p50</th><th>p95</th><th>p99</th><th>worst</th><th>&gt;16.7</th><th>calls</th></tr>` +
+      row('Whole run', all) +
+      legs.map((l) => row(l.name, l)).join('') +
+      `</table>` +
+      `<p class="aside">Frame times in ms. ${all.frames} frames. &gt;16.7: share of frames that missed 60 fps; ${pc(all.over30)} missed 30 fps. Lowest render scale ${all.minScale.toFixed(1)}. ${Math.round(all.tris / 1000)}k triangles a frame.</p>` +
+      `<p class="aside">Longest frames: ${worst.map((w) => `${f1(w.ms)} ms at ${f1(w.t)} s (${w.seg})`).join(', ')}.</p>` +
+      `<p class="aside bench-dev">Build ${dev.build} · ${dev.date} · ${dev.gpu} · screen ${dev.screen} · canvas ${dev.canvas} · ${dev.quality}<br>${dev.ua}</p>` +
+      `<div class="row"><button class="btn" data-a="copy">Copy results</button><button class="btn" data-a="again">Run again</button><button class="btn red" data-a="play">Play</button></div>`;
+    const copy = body.querySelector('[data-a=copy]') as HTMLElement;
+    copy.onclick = () => {
+      void navigator.clipboard?.writeText(JSON.stringify(result, null, 1)).then(
+        () => (copy.textContent = 'Copied'),
+        () => (copy.textContent = 'Copy failed'),
+      );
+    };
+    (body.querySelector('[data-a=again]') as HTMLElement).onclick = () => location.reload();
+    (body.querySelector('[data-a=play]') as HTMLElement).onclick = () => (location.href = location.pathname);
+    this.panels.onClose = () => (location.href = location.pathname);
+  }
+
   // ------------------------------------------------------------------ saving
 
   private save() {
@@ -3435,6 +3652,8 @@ export class Game {
       profile: () => this.p,
       /** reduced motion (QA): whether the camera honours it, and how much shake is left */
       motion: () => ({ reduced: this.cam.reduced, shake: this.cam.shakeScale }),
+      /** the last hit-stop as the game ran it, frame by frame: each frame's step and the world seconds it advanced */
+      feel: () => this.feelTrace.map((f) => ({ ...f })),
       /** the Kessel kit (QA): how much is placed, in how many draw calls, and the pieces nearest a point */
       /** which code-built meshes the MeshCraft models replaced */
       models: () => ({ ...this.modelled }),

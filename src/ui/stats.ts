@@ -1,9 +1,10 @@
 import type { WebGLRenderer } from 'three';
+import { quantile } from '../game/bench';
 
 /**
- * A small performance readout for checking the game on a real device: frame rate, frame time (median
- * and 90th percentile over the last two seconds), draw calls, triangles, the quality tier and the
- * render scale. The scale matters: when frames run slow the game lowers its resolution (Rig.adapt)
+ * A small performance readout for checking the game on a real device: frame rate, frame time over the
+ * last two seconds (median, 95th and 99th percentile and the longest frame), draw calls, triangles, the
+ * quality tier, the render scale, the canvas size and the device's pixel ratio. The scale matters: when frames run slow the game lowers its resolution (Rig.adapt)
  * rather than its frame rate, so a struggling phone shows up there first.
  *
  * Off unless asked for. Open the game with `?stats` once to turn it on (it stays on, in this browser),
@@ -53,14 +54,14 @@ export class StatsOverlay {
     this.wait -= ms;
     if (this.wait > 0) return;
     this.wait = 500;
-    const t = Array.from(this.times.subarray(0, this.n)).sort((a, b) => a - b);
-    const med = t[Math.floor(t.length * 0.5)];
-    const p90 = t[Math.min(t.length - 1, Math.floor(t.length * 0.9))];
+    const t = this.times.slice(0, this.n).sort();
+    const med = quantile(t, 0.5);
     const r = src.renderer.info.render;
     const c = src.renderer.domElement;
     this.el.textContent =
-      `${Math.round(1000 / med)} fps  ${med.toFixed(1)} ms  p90 ${p90.toFixed(1)}\n` +
+      `${Math.round(1000 / med)} fps  p50 ${med.toFixed(1)}  p95 ${quantile(t, 0.95).toFixed(1)}\n` +
+      `p99 ${quantile(t, 0.99).toFixed(1)}  worst ${t[t.length - 1].toFixed(1)} ms\n` +
       `${r.calls} calls  ${(r.triangles / 1000).toFixed(0)}k tris\n` +
-      `${src.tier}  scale ${src.scale.toFixed(1)}  ${c.width}x${c.height}`;
+      `${src.tier}  scale ${src.scale.toFixed(1)}  ${c.width}x${c.height}  @${window.devicePixelRatio}x`;
   }
 }
