@@ -34,8 +34,8 @@ export class Input {
   private btn = new Map<Btn, boolean>();
   private pressedSet = new Set<string>();
   private mouseDown = false;
-  /** last time any touch happened: hides keyboard hints on phones */
-  touch = false;
+  /** a touch has happened (or the device's main pointer is a finger): hides keyboard hints on phones */
+  touch = typeof matchMedia === 'function' && matchMedia('(hover: none) and (pointer: coarse)').matches;
   enabled = true;
   /** on skis Space is the jump (E and Enter still act); everywhere else it is the action key */
   spaceJumps = false;

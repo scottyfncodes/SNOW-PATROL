@@ -76,6 +76,8 @@ async function at(page, name, kind, s, note, wait = 2600) {
   await unhide(page);
   await page.click('[data-a=new]');
   await page.waitForTimeout(1800);
+  // the bible shows ordinary play: past the guided first patrol (its coaching is not part of the look)
+  await page.evaluate(() => window.patrol.game.skipIntro());
   await page.addStyleTag({ content: '.dispatch{display:none!important}' });
   const G = (f, a) => page.evaluate(f, a);
 
@@ -209,6 +211,8 @@ async function at(page, name, kind, s, note, wait = 2600) {
   await unhide(page);
   await page.click('[data-a=new]');
   await page.waitForTimeout(1800);
+  // the bible shows ordinary play: past the guided first patrol (its coaching is not part of the look)
+  await page.evaluate(() => window.patrol.game.skipIntro());
   await page.addStyleTag({ content: '.dispatch{display:none!important}' });
   await at(page, 'phone-hud', 'ui', { x: 415, z: 304, yaw: 0.35, minute: 9 * 60 + 30 }, 'HUD on a phone: stick, look, the action button and chips');
   await page.evaluate(() => { window.patrol.profile().completed.rounds = 1; window.patrol.game.openBoard('calls'); });

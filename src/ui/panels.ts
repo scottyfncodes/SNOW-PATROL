@@ -304,9 +304,50 @@ export class Panels {
   /** Hears the volume sliders move (the game plays a detent tick and applies the mix live). */
   onSlide: ((s: Settings) => void) | null = null;
 
-  pause(s: Settings, apply: (s: Settings) => void, onTitle: () => void, onReset: () => void) {
+  /**
+   * The pause menu: Resume first and biggest, then Settings, How to play, and the ways out. Settings and
+   * How to play open as their own cards with a way back here.
+   */
+  pause(s: Settings, apply: (s: Settings) => void, onTitle: () => void, onReset: () => void, onSkip?: () => void) {
     const { body, panel } = this.shell('Paused');
+    panel.style.width = 'min(400px, 100%)';
+    panel.classList.add('pausepanel');
+    body.innerHTML = `<div class="pausemenu"><button class="btn red" data-a="back">Resume</button><button class="btn" data-a="settings">Settings</button><button class="btn" data-a="help">How to play</button>${onSkip ? '<button class="btn" data-a="skip">Skip the tutorial</button>' : ''}<div class="pm-rule"></div><button class="btn ghost" data-a="title">Save and quit to title</button><button class="btn ghost" data-a="reset">Start over</button></div>`;
+    const again = () => this.pause(s, apply, onTitle, onReset, onSkip);
+    const skip = body.querySelector('[data-a=skip]') as HTMLElement | null;
+    if (skip && onSkip)
+      skip.onclick = () => {
+        this.close();
+        onSkip();
+      };
+    (body.querySelector('[data-a=back]') as HTMLElement).onclick = () => this.close();
+    (body.querySelector('[data-a=settings]') as HTMLElement).onclick = () =>
+      this.settings(
+        s,
+        (n) => {
+          s = n;
+          apply(n);
+        },
+        again,
+      );
+    (body.querySelector('[data-a=help]') as HTMLElement).onclick = () => this.help(again);
+    (body.querySelector('[data-a=title]') as HTMLElement).onclick = () => onTitle();
+    const reset = body.querySelector('[data-a=reset]') as HTMLElement;
+    reset.onclick = () => {
+      if (reset.dataset.armed) onReset();
+      else {
+        reset.dataset.armed = '1';
+        reset.textContent = 'Tap again to erase your save';
+      }
+    };
+    (body.querySelector('[data-a=back]') as HTMLElement).focus({ preventScroll: true });
+  }
+
+  /** The settings card, from the pause menu or the title: `back` returns to where it was opened from. */
+  settings(s: Settings, apply: (s: Settings) => void, back: () => void) {
+    const { body, panel, header } = this.shell('Settings');
     panel.style.width = 'min(520px, 100%)';
+    this.backButton(header, back);
     const seg = (key: string, opts: [string, string][], cur: string) => `<div class="seg" role="group" aria-label="${SET_LABEL[key] ?? key}" data-k="${key}">${opts.map(([v, l]) => `<button class="${v === cur ? 'on' : ''}" aria-pressed="${v === cur}" data-v="${v}">${l}</button>`).join('')}</div>`;
     body.innerHTML = `
       <div class="label set-h first">Sound</div>
@@ -323,8 +364,7 @@ export class Panels {
       <div class="setrow"><span>Helicopter hover and landing<small>Holds you steady when the stick is centred and sets you down gently</small></span>${seg('heliAssist', [['1', 'On'], ['0', 'Off']], s.heliAssist ? '1' : '0')}</div>
       <div class="setrow"><span>Sled hill hold<small>Stops the sled sliding back on slopes too steep to climb</small></span>${seg('sledAssist', [['1', 'On'], ['0', 'Off']], s.sledAssist ? '1' : '0')}</div>
       <div class="setrow"><span>Route line<small>Dots on the snow along the roads to your objective</small></span>${seg('routeLine', [['1', 'On'], ['0', 'Off']], s.routeLine ? '1' : '0')}</div>
-      <div class="label" style="margin-top:12px">Keys: WASD move, Shift run, E act, F fire, R and C climb and descend, J and L turn the camera, M map, Esc pause</div>
-      <div class="pause-back"><button class="btn" data-a="back">Back to patrol</button></div><div class="pause-more"><button class="btn ghost" data-a="title">Save and quit to title</button><button class="btn ghost" data-a="reset">Start over</button></div>`;
+      <div class="pause-back"><button class="btn" data-a="back">Done</button></div>`;
     body.querySelectorAll('.seg').forEach((g) => {
       g.querySelectorAll('button').forEach((b) => {
         b.onclick = () => {
@@ -335,7 +375,9 @@ export class Panels {
           else if (k === 'look') next.look = Number(v);
           else if (k === 'quality') next.quality = v as Settings['quality'];
           apply(next);
-          this.pause(next, apply, onTitle, onReset);
+          const top = body.scrollTop;
+          this.settings(next, apply, back);
+          (this.wrap?.querySelector('.body') as HTMLElement | null)?.scrollTo(0, top);
         };
       });
     });
@@ -357,16 +399,27 @@ export class Panels {
         apply(s);
       };
     });
-    (body.querySelector('[data-a=back]') as HTMLElement).onclick = () => this.close();
-    (body.querySelector('[data-a=title]') as HTMLElement).onclick = () => onTitle();
-    const reset = body.querySelector('[data-a=reset]') as HTMLElement;
-    reset.onclick = () => {
-      if (reset.dataset.armed) onReset();
-      else {
-        reset.dataset.armed = '1';
-        reset.textContent = 'Tap again to erase your save';
-      }
-    };
+    (body.querySelector('[data-a=back]') as HTMLElement).onclick = () => back();
+  }
+
+  /** How to play: the controls for each way of getting about, for touch and for keys. */
+  help(back: () => void) {
+    const { body, panel, header } = this.shell('How to play');
+    panel.style.width = 'min(620px, 100%)';
+    this.backButton(header, back);
+    const rows = HELP.map(([what, touch, keys]) => `<tr><th scope="row">${what}</th><td>${touch}</td><td>${keys}</td></tr>`).join('');
+    body.innerHTML = `<table class="helptable"><thead><tr><th></th><th scope="col">Touch</th><th scope="col">Keys and mouse</th></tr></thead><tbody>${rows}</tbody></table><p class="aside">Every job starts on the mission table in the lodge, or on the radio. Koda goes where you go: give him a scent and he leads.</p><div class="pause-back"><button class="btn" data-a="back">Back</button></div>`;
+    (body.querySelector('[data-a=back]') as HTMLElement).onclick = () => back();
+  }
+
+  /** A back arrow in a card's header, before the title. */
+  private backButton(header: HTMLElement, back: () => void) {
+    const b = document.createElement('button');
+    b.className = 'x back';
+    b.setAttribute('aria-label', 'Back');
+    b.textContent = '‹';
+    b.onclick = back;
+    header.prepend(b);
   }
 
   debrief(title: string, line: string, funds: number, rep: number, rankUp: string | null, unlocked: string[], extra: string, onDone: () => void) {
@@ -404,6 +457,19 @@ function goalLine(p: Profile): string {
   const pct = Math.round(Math.max(0, Math.min(1, g.progress)) * 100);
   return `<div class="goal"><div class="label">Next rank</div><div class="gl">${g.next} in ${g.need} reputation</div><div class="bar" role="progressbar" aria-label="Reputation towards ${g.next}" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${pct}"><i style="width:${pct}%"></i></div></div>`;
 }
+
+/** How to play: what, on touch, on keys. */
+const HELP: [string, string, string][] = [
+  ['Walk and run', 'Drag on the left side', 'W A S D, Shift to run'],
+  ['Look around', 'Drag on the right side', 'Drag the mouse, or J, L, I and K'],
+  ['Act', 'The big round button (hold it for work)', 'E or Enter (hold for work)'],
+  ['Sled', 'Up to go, down to brake, sideways to steer', 'W, S, A and D'],
+  ['Helicopter', 'Stick to fly, Climb and Descend buttons', 'W A S D to fly, R or Shift to climb, C or Ctrl to descend'],
+  ['Skis', 'Hold JUMP to crouch, let go to pop; TRICK in the air', 'Hold Space, let go; T in the air'],
+  ['Koda', 'The Koda button: stay or come; Bark', 'G: stay or come, B to bark'],
+  ['Get on or off', 'The big button by a vehicle; Get off; Skis', 'E by a vehicle, X to get off, Q for skis'],
+  ['Map and pause', 'The minimap, and the pause button', 'M or Tab, and Esc'],
+];
 
 /** What each pause setting is called, for the toggle groups' accessible names. */
 /** A volume slider row: 0 to 100 in steps of 5, its number beside it. */

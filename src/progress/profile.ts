@@ -101,6 +101,8 @@ export interface Profile {
   played: number;
   /** a new save that has not seen the opening yet */
   fresh: boolean;
+  /** the first patrol (a guided rescue): still to come, finished, or skipped. Shown once, ever. */
+  tutorial: 'intro' | 'done' | 'skipped';
   savedAt: number;
 }
 
@@ -144,6 +146,7 @@ export function newProfile(): Profile {
     bestDay: 0,
     played: 0,
     fresh: true,
+    tutorial: 'intro',
     savedAt: 0,
   };
 }
@@ -178,6 +181,9 @@ export function migrate(raw: unknown): Profile {
   const from = Number.isFinite(p.version) ? p.version : 1;
   p.equip = { ...base.equip, ...(p.equip ?? {}) };
   p.settings = migrateSettings(p.settings, base.settings);
+  // a save from before the first patrol existed has played past it
+  const tut = (raw as Partial<Profile>).tutorial;
+  p.tutorial = tut === 'intro' || tut === 'done' || tut === 'skipped' ? tut : 'done';
   p.weather = { ...base.weather, ...(p.weather ?? {}) };
   p.player = { ...base.player, ...(p.player ?? {}) };
   p.sled = { ...base.sled, ...(p.sled ?? {}) };
@@ -279,6 +285,12 @@ export function adjustSafety(p: Profile, delta: number): number {
 export const hasUpgrade = (p: Profile, u: UpgradeId) => p.upgrades.includes(u);
 export const done = (p: Profile, id: string) => (p.completed[id] ?? 0) > 0;
 
+/**
+ * The step a mission starts on. Morning Rounds opens with "say good morning to Koda", which the first
+ * patrol has just taught: after it, the rounds start at the sled.
+ */
+export const firstStep = (p: Profile, id: string) => (id === 'rounds' && done(p, 'intro') ? 1 : 0);
+
 /** Still learning the ropes: Morning Rounds, the first call, has never been finished. */
 export const firstRun = (p: Profile) => !done(p, 'rounds');
 
@@ -287,7 +299,7 @@ export const firstRun = (p: Profile) => !done(p, 'rounds');
  * road (Morning Rounds, before it has ever been finished). The compass points straight at the weather
  * station, and the straight line crosses slopes the sled cannot climb, so the first time the road is shown.
  */
-export const routeGuided = (p: Profile) => p.settings.routeLine || (p.active?.id === 'rounds' && firstRun(p));
+export const routeGuided = (p: Profile) => p.settings.routeLine || p.active?.id === 'intro' || (p.active?.id === 'rounds' && firstRun(p));
 
 /** Missions on the board right now: unlocked story missions not yet done, and waiting events. */
 export function available(p: Profile): string[] {

@@ -212,11 +212,15 @@ export class Markers {
     this.paws.instanceMatrix.needsUpdate = true;
   }
 
-  update(dt: number) {
+  update(dt: number, eye?: { x: number; z: number }) {
     this.t += dt;
     const s = 1 + Math.sin(this.t * 3) * 0.08;
     this.beaconRing.scale.setScalar(s);
-    this.beaconMat.opacity = 0.2 + Math.sin(this.t * 2) * 0.06;
+    // the column is a landmark from afar; arriving, the camera passes right by it, where it would wash the
+    // whole view: it fades out inside 40 m and is gone inside 12 m (the ring on the snow stays)
+    const p = this.beacon.position;
+    const near = eye ? Math.min(1, Math.max(0, (Math.hypot(eye.x - p.x, eye.z - p.z) - 12) / 28)) : 1;
+    this.beaconMat.opacity = (0.2 + Math.sin(this.t * 2) * 0.06) * near;
     this.ringMat.opacity = 0.6 + Math.sin(this.t * 5) * 0.25;
     this.routeMat.opacity = 0.78 + Math.sin(this.t * 2.4) * 0.1;
     for (const [, p] of this.pins) p.g.rotation.y += dt * 0.6;

@@ -1,5 +1,5 @@
 import { fbm2, mulberry32 } from '../sim/noise';
-import { MISSIONS } from '../missions/catalog';
+import { INTRO, MISSIONS } from '../missions/catalog';
 import { BADGES } from '../progress/catalog';
 import { CHARGE_SPOTS, LAKE, pad } from './places';
 import { SPOTS } from './station';
@@ -66,6 +66,7 @@ function keepClearPoints(): { x: number; z: number }[] {
     for (const v of Object.values(r)) walk(v, depth + 1);
   };
   walk(MISSIONS, 0);
+  walk(INTRO, 0);
   for (const b of BADGES) pts.push(b);
   for (const c of CHARGE_SPOTS) pts.push(c);
   for (const s of Object.values(SPOTS)) pts.push(s);
