@@ -123,7 +123,9 @@ async function stagedShots(url: string, size: string): Promise<{ shots: Record<s
     P.closePanel();
   });
   const shots: Record<string, Buffer | null> = {};
+  const tag = url === head ? 'head' : 'base';
   for (const name of VIEWS) {
+    const w0 = Date.now();
     const ok = await page.evaluate((n) => {
       const P = (window as unknown as { patrol: { closePanel(): void; setTime(m: number): void; stage?: (n: string) => boolean } }).patrol;
       P.closePanel();
@@ -139,6 +141,8 @@ async function stagedShots(url: string, size: string): Promise<{ shots: Record<s
     const t0 = await page.evaluate(() => (window as unknown as { patrol: { game: { time: number } } }).patrol.game.time);
     await page.waitForFunction((t) => (window as unknown as { patrol: { game: { time: number } } }).patrol.game.time - t >= 4, t0, { timeout: 120000, polling: 100 });
     shots[name] = await page.screenshot();
+    // progress, so a slow run and a stuck one look different in a CI log
+    console.log('view', tag, size, name, `${((Date.now() - w0) / 1000).toFixed(1)} s`);
   }
   await ctx.close();
   return { shots, errors };
