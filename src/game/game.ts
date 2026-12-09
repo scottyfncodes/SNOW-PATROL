@@ -36,7 +36,7 @@ import { FAMILY_LABEL, isControl, mission, MISSIONS, slopeList, type MissionDef,
 import { currentStep, fire, fireState, interact, interactables, navTarget, newRun, stepContacts, tickRun, type RunEvent } from '../missions/runner';
 import { BADGES, item, RANKS, type Group } from '../progress/catalog';
 import { available, browserStore, build, buy, checkBowl, complete, CONTROL_PAY, done, equip, findBadge, firstRun, firstStep, hasUpgrade, loadProfile, newProfile, rank, routeGuided, saveProfile, tickEvents, mixOf, type Profile, type Settings, type Store } from '../progress/profile';
-import { PatrollerMesh, type Pose } from '../render/characterMesh';
+import { PatrollerMesh, WAVE, type Pose } from '../render/characterMesh';
 import { ForestView } from '../render/forestView';
 import { FX_KIND, GroundDrift, Particles, Snowfall, SnowVeil, snowLoop, Tracks, veilAmount } from '../render/fx';
 
@@ -2619,6 +2619,8 @@ export class Game {
         this.sledMesh.body.localToWorld(side);
         const from = this.patientPos ?? { x: side.x, z: side.z };
         this.patientExit = { t: 0, from: { ...from }, door: doorOf(CLINIC, 6), mesh };
+        // a wave back at Koda on the way in
+        mesh.wave = WAVE;
         this.dog.happy = EXIT_SECONDS;
       }
     }

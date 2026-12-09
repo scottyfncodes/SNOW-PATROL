@@ -11,6 +11,8 @@ const SKIN = 0xf2c9a8;
 const TAU = Math.PI * 2;
 const clamp = (x: number, a: number, b: number) => Math.max(a, Math.min(b, x));
 const mix = (a: number, b: number, t: number) => a + (b - a) * t;
+/** How long a goodbye wave lasts, seconds. */
+export const WAVE = 1.6;
 
 /**
  * An underdamped spring for the loose things (scarf tails, the pom-pom, the pack, the body's
@@ -241,6 +243,8 @@ export class PatrollerMesh {
   private blinkT = 2;
   private glanceT = 3;
   private glance = 0;
+  /** Seconds left of a goodbye wave (the right arm, over whatever the legs are doing). */
+  wave = 0;
   private fidget: Fidget = 'none';
   private fidgetT = 0;
   private fidgetLen = 0;
@@ -728,23 +732,31 @@ export class PatrollerMesh {
 
   /**
    * A patrol wool blanket round the shoulders: the one you warmed up wears it from the first aid to the
-   * clinic door. Cream wool with the patrol's red stripes (so it reads on a red jacket or a blue one).
+   * clinic door. Forest-service green wool with cream bands at the hem, wider than the shoulders and
+   * hanging past the elbows, open at the front so the jacket (red or blue) and the hands still show:
+   * it reads as something wrapped round them, not part of the coat.
    */
   setBlanket(on: boolean) {
     if (on && !this.blanket) {
       const g = new THREE.Group();
-      const wool = facet(PAL.white);
-      const stripe = facet(PAL.red);
-      const drape = cyl(0.3, 0.25, 0.34, 8, wool, 0, 0.2, 0.01);
-      drape.scale.z = 0.86;
-      const cap = gem(0.3, wool, 0, 0.36, 0.02, 1);
-      cap.scale.set(1.05, 0.42, 0.86);
-      g.add(drape, cap);
-      for (const y of [0.075, 0.12]) {
-        const band = cyl(0.262, 0.262, 0.022, 8, stripe, 0, y, 0.01);
-        band.scale.z = 0.86;
-        g.add(band);
-      }
+      // the open pieces show their inside through the front gap: their own two-sided materials
+      const wool = facetPaint(PAL.green);
+      const band = facetPaint(PAL.white);
+      wool.side = band.side = THREE.DoubleSide;
+      // the wrap: an open cone from the shoulders to the hips, the gap at the front (-z)
+      const sweep = Math.PI * 1.5;
+      const start = Math.PI + (Math.PI * 2 - sweep) / 2;
+      const wrap = (rt: number, rb: number, h: number, y: number, m: THREE.Material) => {
+        const mesh = new THREE.Mesh(new THREE.CylinderGeometry(rt, rb, h, 9, 1, true, start, sweep), m);
+        mesh.position.y = y;
+        mesh.scale.z = 0.84;
+        return mesh;
+      };
+      const drape = wrap(0.36, 0.42, 0.42, 0.13, wool);
+      // over the shoulders, so the yoke disappears under it
+      const cap = gem(0.33, wool, 0, 0.33, 0.02, 1);
+      cap.scale.set(1.12, 0.42, 0.86);
+      g.add(drape, cap, wrap(0.413, 0.42, 0.03, -0.035, band), wrap(0.405, 0.41, 0.018, 0.02, band));
       g.name = 'blanket';
       this.blanket = g;
     }
@@ -1314,6 +1326,15 @@ export class PatrollerMesh {
           headX -= 0.06 * e;
         }
       }
+    }
+
+    // ---- a goodbye wave: the right hand up by the face, the forearm rocking, over any gait
+    if (this.wave > 0) {
+      this.wave = Math.max(0, this.wave - dt);
+      const e = Math.min(1, this.wave / 0.35, (WAVE - this.wave) / 0.25);
+      const rock = Math.sin((WAVE - this.wave) * TAU * 2.2);
+      arm.R = { arm: mix(arm.R.arm, 2.45, e), roll: mix(arm.R.roll, 0.5 + rock * 0.28, e), elbow: mix(arm.R.elbow, 0.75, e) };
+      headY = mix(headY, -0.35, e);
     }
 
     // ---- springs: quick when walking (so the feet stay true), soft when changing pose
