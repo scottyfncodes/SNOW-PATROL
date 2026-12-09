@@ -351,6 +351,12 @@ check('controls', 'Pause', 'Settings returns to the pause menu and Resume closes
   const shown = await until(() => page.evaluate(() => !!document.querySelector('.place.on')), (v) => v, 3000);
   const gone = await until(() => page.evaluate(() => !!document.querySelector('.place.on')), (v) => !v, 15000);
   check('player_experience', T, 'a ride moment (the Kessel Bowl landmark) shows its caption on the sled, then clears', !!cued && shown.ok && gone.ok);
+  // and it gives the screen up at once when the game needs it (here a warning comes up mid-caption)
+  await P((p) => p.cue('kessel-bowl'));
+  const up = await until(() => page.evaluate(() => !!document.querySelector('.place.on')), (v) => v, 3000);
+  await P((p) => p.game.hud.toast('Check your speed', 'warn', 1.5));
+  const yielded = await until(() => page.evaluate(() => !!document.querySelector('.place.on')), (v) => !v, 1500, 50);
+  check('player_experience', T, 'a ride moment never shares the screen with a warning: the caption goes as the warning comes up', up.ok && yielded.ok);
   const wx = pad('station');
   await travel(wx.x + 8, wx.z + 8, 0);
   check('core_gameplay', T, 'step 3: ride up the pass road to the weather station', (await stepIs(id, 3)).ok);
@@ -814,6 +820,8 @@ check('progression', 'Campaign', 'reputation raises the rank (Recruit at the sta
 const badObj = objectives.filter((o) => !o.game || !(o.hud === o.game || new RegExp(`^${o.game.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')} \\(\\d+ (of \\d+|set)\\)$`).test(o.hud)));
 check('player_experience', 'Campaign', "every mission step's objective is on the HUD, word for word (plus its count on counted steps)", objectives.length > 20 && badObj.length === 0, { stepsChecked: objectives.length, mismatches: badObj.slice(0, 3) });
 const rides = (await P((p) => p.journey().log)) as { kind: string; busy: boolean }[];
+// (the campaign teleports between jobs, so few rides here are long enough for a moment; the director's
+// own rules are covered every road, both ways, in tests/journey.test.ts)
 check('player_experience', 'Campaign', 'no ride moment started while the game was asking something of you', rides.every((b) => !b.busy), { moments: rides.length, kinds: [...new Set(rides.map((b) => b.kind))] });
 check('technical', 'Campaign', 'no page errors or console errors during the whole playthrough', pageErrors.length === 0, pageErrors.slice(0, 5));
 await shot('end');
