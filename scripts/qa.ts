@@ -116,7 +116,13 @@ async function stagedShots(url: string, size: string): Promise<{ shots: Record<s
   const { ctx, page, errors } = await open(url, size);
   await page.waitForTimeout(1500);
   await page.click('[data-a=new]');
-  await page.waitForTimeout(2000);
+  // wait until the new patrol has actually started (its first patrol is running), not for a wall-clock
+  // pause: on a slow runner the start can land after the skip below and put the clock back to 8:00
+  await page.waitForFunction(() => (window as unknown as { patrol: { game: { p?: { active?: { id: string } | null } } } }).patrol.game.p?.active?.id === 'intro', null, {
+    timeout: 120000,
+    polling: 100,
+  });
+  await page.waitForTimeout(500);
   await page.evaluate(() => {
     const P = (window as unknown as { patrol: { game: { skipIntro?: () => void }; closePanel(): void } }).patrol;
     P.game.skipIntro?.();
