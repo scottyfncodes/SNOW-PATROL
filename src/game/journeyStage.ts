@@ -399,9 +399,10 @@ export class JourneyStage {
     put(new Elk(true).group, -3.4);
     put(new Hare().group, -1.3);
     put(new Elk(false).group, 3.1);
+    // ravens ride elk: one perched on the bull's back, wings folded
     const raven = new Raven();
-    raven.step(0.6);
-    put(raven.group, 1.3, 2.7);
+    raven.perch();
+    put(raven.group, -3.4, 1.6);
   }
 
   /** Everything off the stage (a new patrol, leaving the sled for good). */

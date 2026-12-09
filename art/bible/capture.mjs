@@ -127,8 +127,8 @@ async function at(page, name, kind, s, note, wait = 2600) {
   }
   // the valley's animals from the rides between jobs (staged in engine: the game's own models, in a row with Vince for scale)
   if (want('env-wildlife')) {
-    await stage(page, { x: vx, z: vz, yaw: 0, cam: Math.PI, pitch: 0.1, dist: 9.5, minute: 11 * 60 });
-    await G(([vx, vz]) => { window.patrol.dogTo(vx + 30, vz + 30); window.patrol.lineup(vx, vz - 0.6, 0); }, [vx, vz]);
+    await stage(page, { x: vx, z: vz, yaw: 0, cam: Math.PI, pitch: 0.05, dist: 6.6, minute: 11 * 60 });
+    await G(([vx, vz]) => { const pr = window.patrol.game.props; for (const m of [pr.greta, pr.nils, pr.driver]) m.group.visible = false; window.patrol.dogTo(vx + 30, vz + 30); window.patrol.lineup(vx, vz - 0.6, 0); }, [vx, vz]);
     await page.waitForTimeout(2500);
     await shot(page, 'env-wildlife', 'env', 'The valley animals, staged in engine: a bull elk, a snowshoe hare, a raven, a cow elk, with Vince for scale');
     await G(() => window.patrol.game.moments.clear());

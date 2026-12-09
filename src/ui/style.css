@@ -3551,7 +3551,7 @@ body:has(.panel-wrap) .stats {
   left: 50%;
   top: max(24%, calc(196px + var(--safe-t)));
   transform: translate(-50%, 8px);
-  max-width: min(420px, 82vw);
+  max-width: min(470px, 86vw);
   padding: 9px 18px 10px;
   text-align: center;
   opacity: 0;

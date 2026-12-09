@@ -65,7 +65,7 @@ export class Elk {
         b.add(beam);
       }
     }
-    const tail = gem(0.07, pale, 0, 1.3, -0.95, 0);
+    const tail = gem(0.08, pale, 0, 1.3, -0.84, 0);
     b.add(tail);
     this.body = bake(b, true);
     this.group.add(this.body);
@@ -125,6 +125,15 @@ export class Raven {
       pivot.add(bake(w, true));
       this.group.add(pivot);
       this.wings.push(pivot);
+    }
+  }
+
+  /** Sitting: the wings folded back along the body. */
+  perch() {
+    for (const [i, w] of this.wings.entries()) {
+      const s = i === 0 ? -1 : 1;
+      w.rotation.set(0, s * 1.35, s * -0.12);
+      w.scale.set(0.75, 1, 1);
     }
   }
 
