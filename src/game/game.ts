@@ -4,7 +4,7 @@ import { AudioEngine } from '../audio/audio';
 import { Input } from '../core/input';
 import { BUZZ, buzz, HitStop, LANDING } from './feel';
 import { FIND_EYE, FIND_GRACE, FIND_SECONDS, findShot, type FindShot } from './findBeat';
-import { doorOf, EXIT_SECONDS, faceYaw, FOLLOW_MAX, placePatient, wearsBlanket, type Spot } from './rescueBeat';
+import { CARD_BEAT, doorOf, EXIT_SECONDS, faceYaw, FOLLOW_MAX, placePatient, wearsBlanket, type Spot } from './rescueBeat';
 import { BENCH_FIRE_AT, BENCH_LEGS, BENCH_SECONDS, benchPose, summarise, worstFrames, type BenchSeg, type FrameSample } from './bench';
 import { coach, learned, type CoachId, type CoachState } from './coach';
 import type { GameSnapshot } from './snapshot';
@@ -166,6 +166,7 @@ export class Game {
   private watching = 0;
   /** QA: the last hit-stop, frame by frame: the frame's wall seconds and the world seconds it advanced */
   private feelTrace: { wall: number; world: number }[] = [];
+  private feelTail = 0;
   /** the find (Koda reaching the one he tracked): the shot and how long it has held; null otherwise */
   private find: { t: number; shot: FindShot; who: { x: number; z: number }; held: boolean } | null = null;
   /** the one you brought in, walking from the sled into the clinic after the hand-over */
@@ -176,7 +177,9 @@ export class Game {
   /** where the action being held is (Vince faces it while he works) */
   private workAt: { x: number; z: number } | null = null;
   /** something that waits a moment of play (the debrief, while the one you brought in walks inside) */
-  private later: { t: number; run: () => void } | null = null;
+  /** Something to run once the patient is through the door (the mission card), on the world's clock:
+   * `t` counts only after the walk-in has finished; `cap` ends the wait regardless. */
+  private later: { t: number; cap: number; run: () => void } | null = null;
   /** the ?bench run: null in play */
   private bench: { t0: number; seg: BenchSeg | null; fired: boolean; done: boolean; interrupted: boolean; samples: FrameSample[] } | null = null;
   /** the hit-stop on the biggest moments (the blast), on wall time */
@@ -1648,6 +1651,12 @@ export class Game {
     if (this.hitStop.running) {
       dt *= this.hitStop.step(this.realDt);
       if (this.feelTrace.length < 120) this.feelTrace.push({ wall: this.realDt, world: dt });
+      this.feelTail = 6;
+    } else if (this.feelTail > 0) {
+      // a few frames after the stop, so the record shows the recovery even where the whole stop fits
+      // in one or two slow frames
+      this.feelTail--;
+      if (this.feelTrace.length < 120) this.feelTrace.push({ wall: this.realDt, world: dt });
     }
     this.time += dt;
     shared.time.value = this.time;
@@ -1731,8 +1740,11 @@ export class Game {
       if (this.find.t > FIND_SECONDS || (this.find.t > FIND_GRACE && touched)) this.endFind();
     }
     if (this.later && !this.panels.open) {
-      this.later.t -= this.realDt;
-      if (this.later.t <= 0) {
+      // the world's clock, like the walk itself: on a slow frame rate a wall-clock timer ran ahead and
+      // opened the card (pausing the world) with the patient still in the street
+      this.later.cap -= dt;
+      if (!this.patientExit) this.later.t -= dt;
+      if (this.later.t <= 0 || this.later.cap <= 0) {
         const run = this.later.run;
         this.later = null;
         run();
@@ -2334,7 +2346,7 @@ export class Game {
         this.hud.radio('Dispatch', 'No rush. It is on your mission table in the lodge.', 4);
       });
     });
-    if (this.patientExit) this.later = { t: EXIT_SECONDS, run: open };
+    if (this.patientExit) this.later = { t: CARD_BEAT, cap: EXIT_SECONDS + 1.5, run: open };
     else open();
   }
 

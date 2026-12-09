@@ -30,6 +30,8 @@ export const TURN_TO = 14;
 /** walking pace to the sled and to the door (m/s), and how long the walk into the building takes at most */
 export const PATIENT_WALK = 1.3;
 export const EXIT_SECONDS = 2.6;
+/** The pause after the patient is through the door before the mission card opens, seconds. */
+export const CARD_BEAT = 0.4;
 /** where they walk beside Vince at the hand-over: to his right and a step behind (m) */
 export const FOLLOW_SIDE = 0.9;
 export const FOLLOW_BACK = 0.5;

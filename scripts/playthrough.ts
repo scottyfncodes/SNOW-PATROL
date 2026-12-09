@@ -314,7 +314,7 @@ check('controls', 'Pause', 'Settings returns to the pause menu and Resume closes
   await sleep(600);
   await shot('intro-handover');
   const walking = await P((p) => ({ mia: !!p.game.caller?.group.visible, card: !!p.game.panels.open }));
-  const inside = await until(G, (s) => !!s.panel, 8000);
+  const inside = await until(G, (s) => !!s.panel, 25000);
   check('player_experience', T, 'after the hand-over Mia walks into the clinic, then the debrief opens', walking.mia && !walking.card && inside.ok, walking);
   await finish(id, before, t0);
   check('player_experience', T, 'the tutorial is over and the skip button gone', !(await page.locator('.skiptut:not(.hidden)').isVisible()) && !(await page.locator('.coach:not(.hidden)').isVisible()));
@@ -570,7 +570,7 @@ check('controls', 'Pause', 'Settings returns to the pause menu and Resume closes
   await sleep(600);
   await shot('skier-handover');
   const walking = await P((p) => ({ nils: !!p.game.props.nils.group.visible, card: !!p.game.panels.open }));
-  const inside = await until(G, (s) => !!s.panel, 8000);
+  const inside = await until(G, (s) => !!s.panel, 25000);
   check('player_experience', T, 'after the hand-over Nils walks into the clinic, then the debrief opens', walking.nils && !walking.card && inside.ok, walking);
   await finish(id, before, t0);
 }
