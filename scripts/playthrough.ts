@@ -566,12 +566,12 @@ check('controls', 'Pause', 'Settings returns to the pause menu and Resume closes
   await tap('KeyX');
   await travel(clinic.x + 0.5, clinic.z, 0, false);
   await act('Hand over', T, 0.6);
-  // Mia walks from the sled into the clinic before the card opens
+  // Nils walks from the sled into the clinic before the card opens
   await sleep(600);
-  await shot('intro-handover');
-  const walking = await P((p) => ({ mia: !!p.game.caller?.group.visible, card: !!p.game.panels.open }));
+  await shot('skier-handover');
+  const walking = await P((p) => ({ nils: !!p.game.props.nils.group.visible, card: !!p.game.panels.open }));
   const inside = await until(G, (s) => !!s.panel, 8000);
-  check('player_experience', T, 'after the hand-over Mia walks into the clinic, then the debrief opens', walking.mia && !walking.card && inside.ok, walking);
+  check('player_experience', T, 'after the hand-over Nils walks into the clinic, then the debrief opens', walking.nils && !walking.card && inside.ok, walking);
   await finish(id, before, t0);
 }
 
@@ -639,12 +639,6 @@ check('controls', 'Pause', 'Settings returns to the pause menu and Resume closes
   check('core_gameplay', T, 'step 4: bring Pepper home to the Kettle', (await stepIs(id, 4)).ok);
   await travel(gretaP.x + 1, gretaP.z + 1, 0, false);
   await act('Hand over', T, 0.6);
-  // Mia walks from the sled into the clinic before the card opens
-  await sleep(600);
-  await shot('intro-handover');
-  const walking = await P((p) => ({ mia: !!p.game.caller?.group.visible, card: !!p.game.panels.open }));
-  const inside = await until(G, (s) => !!s.panel, 8000);
-  check('player_experience', T, 'after the hand-over Mia walks into the clinic, then the debrief opens', walking.mia && !walking.card && inside.ok, walking);
   await finish(id, before, t0);
 }
 
