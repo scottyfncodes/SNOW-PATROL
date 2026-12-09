@@ -36,14 +36,14 @@ Tested (`tests/bench.test.ts`, 9 tests):
 - the sled stays on Main Street, the plaza and the run, clear of every building;
 - the statistics (quantiles, missed-frame shares, worst frames) are exact.
 
-## Who runs it: CI, on every pull request (`.github/workflows/qa.yml`)
+## Who runs it: CI, on every push to any branch (`.github/workflows/qa.yml`)
 
-Nobody has to run anything by hand. Every pull request gets three jobs:
+Nobody has to run anything by hand. Every push gets three jobs (a pull request from a fork runs them on its pull request instead; one from this repository is covered by its branch's push and is not run twice):
 
 | Job | Browser | What it does |
 |---|---|---|
 | `play` | Chromium, phone viewport | The whole campaign end to end (`scripts/playthrough.ts`, 116 checks), then the release check on five iPhone sizes (`scripts/verify.mjs`). A failure is run again: one that then passes is reported as **flaky** and still fails the job. |
-| `compare` | Chromium, phone and desktop | `scripts/qa.ts` against the branch the pull request goes into, on the same runner: load times and JS heap, nine staged views pixel-diffed (with a blank-render check), and `?bench` three times on each build, interleaved. A timing change counts only when it is larger than the spread between repeated runs. |
+| `compare` | Chromium, phone and desktop | `scripts/qa.ts` against the build it would replace (main for a branch, the commit before for a push to main), on the same runner: load times and JS heap, nine staged views pixel-diffed (with a blank-render check; a view above 6% is shot again on both builds and a change that does not repeat is reported as unsettled), and `?bench` three times on each build, interleaved. A timing change counts only when it is larger than the spread between repeated runs. |
 | `webkit` | WebKit (the Safari engine), iPhone viewport | Load, every staged view, and one benchmark run, for what only Safari's engine gets wrong. |
 
 Results appear in each job's summary on the Actions tab, and the images and reports are attached as artifacts.

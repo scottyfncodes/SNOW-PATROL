@@ -1,5 +1,6 @@
-# Autonomous QA on every pull request: the game is played, measured and looked at in real browsers, and the
-# pull request is compared with the branch it goes into. Results land in each job's summary (the Actions tab)
+# Autonomous QA on every push, to any branch: the game is played, measured and looked at in real browsers,
+# and the build is compared with the one it would replace (a branch with main, or the branch a pull request
+# goes into; a push to main with the commit before it). Results land in each job's summary (the Actions tab)
 # and as artifacts: screenshots, diffs, the playthrough report, the benchmark numbers.
 #
 # Nothing here is a physical device. Chromium renders with SwiftShader on the CPU; WebKit is the Safari
@@ -7,6 +8,9 @@
 name: qa
 
 on:
+  push:
+  # pull requests from forks (their pushes do not run here); a pull request from this repository is
+  # already covered by the push to its branch, so its pull_request event is skipped rather than run twice
   pull_request:
   workflow_dispatch:
 
@@ -23,6 +27,7 @@ jobs:
   # the second time is still a failure, reported as flaky, because a flaky check is a bug to fix.
   play:
     runs-on: ubuntu-latest
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
@@ -66,6 +71,7 @@ jobs:
   # (pixel-diffed), and the ?bench route three times each, interleaved.
   compare:
     runs-on: ubuntu-latest
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
@@ -78,9 +84,14 @@ jobs:
       - run: npm ci
       - run: npx playwright install --with-deps chromium
       - run: npm run build
-      - name: Build the base branch
+      - name: Build the base
+        env:
+          # a pull request: the branch it goes into; a push to main: the commit before it; any other push
+          # (or a manual run): main
+          BASE: ${{ github.base_ref && format('origin/{0}', github.base_ref) || (github.ref == 'refs/heads/main' && github.event.before && !startsWith(github.event.before, '0000000')) && github.event.before || 'origin/main' }}
         run: |
-          git worktree add ../base "origin/${{ github.base_ref || 'main' }}"
+          echo "Comparing with $BASE ($(git rev-parse --short "$BASE"))" | tee -a "$GITHUB_STEP_SUMMARY"
+          git worktree add ../base "$BASE"
           cd ../base && npm ci && npm run build
       - name: Serve both
         run: |
@@ -99,6 +110,7 @@ jobs:
   # (CSS, WebGL and JavaScript differences). Not an iPhone: a desktop VM.
   webkit:
     runs-on: macos-latest
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
