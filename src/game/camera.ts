@@ -167,7 +167,7 @@ export class FollowCamera {
     // over a crest the ground ahead falls away: never aim below the character's own feet
     this.aim.y = Math.max(this.target.y - p.lift, Math.min(this.target.y, this.terrain.height(this.aim.x, this.aim.z) + p.lift));
     this.raised += (this.raise - this.raised) * Math.min(1, dt * 2.5);
-    this.aim.y += this.raised * dist * 0.55;
+    this.aim.y += this.raised * dist * 0.3;
     this.cam.lookAt(this.aim);
   }
 

@@ -1,6 +1,6 @@
 {
  "url": "http://localhost:4173/",
- "taken": "2026-12-09T05:52:39.457Z",
+ "taken": "2026-12-09T15:25:58.535Z",
  "shots": [
   {
    "name": "ui-title",
@@ -243,15 +243,15 @@
    "viewport": "390x844"
   },
   {
-   "name": "ui-hud-sled",
-   "kind": "ui",
-   "note": "HUD on the snowmobile, a landmark named as you pass it",
-   "viewport": "1440x900"
-  },
-  {
    "name": "env-wildlife",
    "kind": "env",
    "note": "The valley animals, staged in engine: a bull elk, a snowshoe hare, a raven, a cow elk, with Vince for scale",
+   "viewport": "1440x900"
+  },
+  {
+   "name": "ui-hud-sled",
+   "kind": "ui",
+   "note": "HUD on the snowmobile, a landmark named as you pass it",
    "viewport": "1440x900"
   }
  ],

@@ -45,8 +45,8 @@ export interface Landmark {
 export const LANDMARKS: Landmark[] = [
   { id: 'kessel-bowl', route: 'pass', name: 'Kessel Bowl', line: 'The slope the pass road lives under.', x: -158, z: -92, r: 34, look: { x: -120, z: -400 } },
   { id: 'tannberg', route: 'resort', name: 'Tannberg', line: 'The ski mountain. Hollin and the patrol live at its foot.', x: 240, z: 400, r: 34, look: { x: 590, z: -330 } },
-  { id: 'kessel-ridge', route: 'bowltrack', name: 'Kessel Ridge', line: 'The start zones, right below the track.', x: -300, z: -440, r: 30, look: { x: -120, z: -390 } },
-  { id: 'hornli', route: 'cabintrack', name: 'The Hornli', line: 'Fernhut Cabin sits in its shadow.', x: 715, z: 25, r: 30, look: { x: 860, z: -320 } },
+  { id: 'kessel-ridge', route: 'bowltrack', name: 'Kessel Ridge', line: 'The start zones, right below the track.', x: -232, z: -464, r: 24, look: { x: -45, z: -418 } },
+  { id: 'hornli', route: 'cabintrack', name: 'The Hornli', line: 'Fernhut Cabin sits in its shadow.', x: 748, z: -32, r: 22, look: { x: 860, z: -320 } },
   { id: 'tannberg-run', route: 'piste', name: 'Tannberg Run', line: 'The whole valley below you, Hollin at the bottom.', x: 565, z: -250, r: 36, look: { x: 480, z: 330 } },
   { id: 'mirror-lake', route: 'lake', name: 'Mirror Lake', line: 'Frozen hard since December.', x: -268, z: 452, r: 30, look: { x: -430, z: 470 } },
 ];
