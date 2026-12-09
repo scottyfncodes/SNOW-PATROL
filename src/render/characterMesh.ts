@@ -724,6 +724,36 @@ export class PatrollerMesh {
     for (const sd of [this.L, this.R]) sd.shoulder.scale.setScalar((on ? CHILD.arm : 1) / (trunk * waist));
   }
 
+  private blanket: THREE.Group | null = null;
+
+  /**
+   * A patrol wool blanket round the shoulders: the one you warmed up wears it from the first aid to the
+   * clinic door. Cream wool with the patrol's red stripes (so it reads on a red jacket or a blue one).
+   */
+  setBlanket(on: boolean) {
+    if (on && !this.blanket) {
+      const g = new THREE.Group();
+      const wool = facet(PAL.white);
+      const stripe = facet(PAL.red);
+      const drape = cyl(0.3, 0.25, 0.34, 8, wool, 0, 0.2, 0.01);
+      drape.scale.z = 0.86;
+      const cap = gem(0.3, wool, 0, 0.36, 0.02, 1);
+      cap.scale.set(1.05, 0.42, 0.86);
+      g.add(drape, cap);
+      for (const y of [0.075, 0.12]) {
+        const band = cyl(0.262, 0.262, 0.022, 8, stripe, 0, y, 0.01);
+        band.scale.z = 0.86;
+        g.add(band);
+      }
+      g.name = 'blanket';
+      this.blanket = g;
+    }
+    if (!this.blanket) return;
+    // on the chest (a loaded model replaces the chest: follow it)
+    if (on && this.blanket.parent !== this.chest) this.chest.add(this.blanket);
+    this.blanket.visible = on;
+  }
+
   setLook(jacket: number, trim: number, hatId: string, hatMain: number, hatSecond: number, lens: number, skis: number) {
     repaint(this.jacket, jacket);
     repaint(this.trim, trim);

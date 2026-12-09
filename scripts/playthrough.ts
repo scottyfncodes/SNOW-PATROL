@@ -298,6 +298,7 @@ check('controls', 'Pause', 'Settings returns to the pause menu and Resume closes
   await travel(def.subject!.x + 1.2, def.subject!.z + 1.2, 0, false);
   await act('First aid', T, 2.5);
   check('core_gameplay', T, 'step 5: hold First aid', (await stepIs(id, 5)).ok);
+  await shot('intro-warmed');
   await P((p, a) => p.sledTo(a.x, a.z), { x: def.subject!.x + 3, z: def.subject!.z + 2 });
   await travel(def.subject!.x + 4.5, def.subject!.z + 2, 0, false);
   await act('Ride the sled', T);
@@ -309,6 +310,12 @@ check('controls', 'Pause', 'Settings returns to the pause menu and Resume closes
   await tap('KeyX');
   await travel(clinic.at.x + 0.5, clinic.at.z, 0, false);
   await act('Hand over', T, 0.6);
+  // Mia walks from the sled into the clinic before the card opens
+  await sleep(600);
+  await shot('intro-handover');
+  const walking = await P((p) => ({ mia: !!p.game.caller?.group.visible, card: !!p.game.panels.open }));
+  const inside = await until(G, (s) => !!s.panel, 8000);
+  check('player_experience', T, 'after the hand-over Mia walks into the clinic, then the debrief opens', walking.mia && !walking.card && inside.ok, walking);
   await finish(id, before, t0);
   check('player_experience', T, 'the tutorial is over and the skip button gone', !(await page.locator('.skiptut:not(.hidden)').isVisible()) && !(await page.locator('.coach:not(.hidden)').isVisible()));
   const call = await until(() => page.locator('[data-a=go]').first().isVisible().catch(() => false), (v) => v, 15000);
@@ -559,6 +566,12 @@ check('controls', 'Pause', 'Settings returns to the pause menu and Resume closes
   await tap('KeyX');
   await travel(clinic.x + 0.5, clinic.z, 0, false);
   await act('Hand over', T, 0.6);
+  // Mia walks from the sled into the clinic before the card opens
+  await sleep(600);
+  await shot('intro-handover');
+  const walking = await P((p) => ({ mia: !!p.game.caller?.group.visible, card: !!p.game.panels.open }));
+  const inside = await until(G, (s) => !!s.panel, 8000);
+  check('player_experience', T, 'after the hand-over Mia walks into the clinic, then the debrief opens', walking.mia && !walking.card && inside.ok, walking);
   await finish(id, before, t0);
 }
 
@@ -626,6 +639,12 @@ check('controls', 'Pause', 'Settings returns to the pause menu and Resume closes
   check('core_gameplay', T, 'step 4: bring Pepper home to the Kettle', (await stepIs(id, 4)).ok);
   await travel(gretaP.x + 1, gretaP.z + 1, 0, false);
   await act('Hand over', T, 0.6);
+  // Mia walks from the sled into the clinic before the card opens
+  await sleep(600);
+  await shot('intro-handover');
+  const walking = await P((p) => ({ mia: !!p.game.caller?.group.visible, card: !!p.game.panels.open }));
+  const inside = await until(G, (s) => !!s.panel, 8000);
+  check('player_experience', T, 'after the hand-over Mia walks into the clinic, then the debrief opens', walking.mia && !walking.card && inside.ok, walking);
   await finish(id, before, t0);
 }
 
