@@ -31,7 +31,9 @@ for (const [name, width, height] of SIZES) {
   const page = await ctx.newPage();
   const logs = [];
   page.on('pageerror', (e) => logs.push(`pageerror: ${e.message}`));
-  page.on('console', (m) => (m.type() === 'warning' || m.type() === 'error') && logs.push(`${m.type()}: ${m.text()}`));
+  // Headless Chromium composites WebGL in software and logs "GPU stall due to ReadPixels" for any WebGL
+  // page (a canvas that only clears itself logs the same four lines): the test browser's, not the game's.
+  page.on('console', (m) => (m.type() === 'warning' || m.type() === 'error') && !/GPU stall due to ReadPixels/.test(m.text()) && logs.push(`${m.type()}: ${m.text()}`));
   await page.goto(url);
   await page.waitForFunction(() => window.patrol, null, { timeout: 180000 });
   await page.evaluate(() => localStorage.clear());
@@ -182,9 +184,12 @@ for (const [name, width, height] of SIZES) {
   r.restart = await P(() => {
     const g = window.patrol.game;
     const s = window.patrol.state();
-    return { mode: s.mode, active: s.active, watching: g.watching, holdT: g.holdT, talking: g.hud.talking && !document.querySelector('.radio').textContent.includes('Dispatch'), funds: g.p.funds, camMode: g.cam.mode };
+    return { mode: s.mode, active: s.active, watching: g.watching, holdT: g.holdT, stale: document.querySelector('.radio').textContent.includes('stale line') || g.hud.queue?.some?.((q) => q.text?.includes('stale line')), funds: g.p.funds, camMode: g.cam.mode };
   });
-  check(r.restart.mode === 'foot' && !r.restart.active && r.restart.watching === 0 && r.restart.holdT === 0 && !r.restart.talking, `${name}: start over left state behind ${JSON.stringify(r.restart)}`);
+  // a new patrol starts the First Patrol (the guided rescue) from its first step, with the ski school's call
+  // on the radio; nothing from before carries over: no avalanche camera, no half-held job, no old radio line
+  const fresh = !r.restart.active || (r.restart.active.id === 'intro' && r.restart.active.step === 0 && !r.restart.active.fired && r.restart.active.time < 3);
+  check(r.restart.mode === 'foot' && fresh && r.restart.watching === 0 && r.restart.holdT === 0 && !r.restart.stale && r.restart.funds === 60, `${name}: start over left state behind ${JSON.stringify(r.restart)}`);
   // continue restores where you were
   await P(() => window.patrol.teleport(395, 286, 0.3));
   await P(() => window.patrol.save());

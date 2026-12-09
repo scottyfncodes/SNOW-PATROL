@@ -1,0 +1,135 @@
+# Autonomous QA on every push, to any branch: the game is played, measured and looked at in real browsers,
+# and the build is compared with the one it would replace (a branch with main, or the branch a pull request
+# goes into; a push to main with the commit before it). Results land in each job's summary (the Actions tab)
+# and as artifacts: screenshots, diffs, the playthrough report, the benchmark numbers.
+#
+# Nothing here is a physical device. Chromium renders with SwiftShader on the CPU; WebKit is the Safari
+# engine in a macOS VM. Both use a phone's viewport and touch. Every report says which it was.
+name: qa
+
+on:
+  push:
+  # pull requests from forks (their pushes do not run here); a pull request from this repository is
+  # already covered by the push to its branch, so its pull_request event is skipped rather than run twice
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: qa-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # Every story mission end to end, with real key and touch input (scripts/playthrough.ts), then the
+  # release check on five iPhone sizes (scripts/verify.mjs). A failure is run once more: one that passes
+  # the second time is still a failure, reported as flaky, because a flaky check is a bug to fix.
+  play:
+    runs-on: ubuntu-latest
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository
+    # one playthrough takes about 20 minutes on a hosted runner (CPU rendering); a failure runs it twice
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - run: npm run build
+      - name: Serve the build
+        run: |
+          npx vite preview --port 4173 --strictPort &
+          until curl -sf http://localhost:4173/ >/dev/null; do sleep 1; done
+      - name: Playthrough
+        run: |
+          if npx tsx scripts/playthrough.ts http://localhost:4173/ qa-out/playthrough; then exit 0; fi
+          echo "::warning::playthrough failed; running it again to tell a real failure from a flaky one"
+          if npx tsx scripts/playthrough.ts http://localhost:4173/ qa-out/playthrough-retry; then
+            echo "::error::FLAKY: the playthrough failed, then passed on a second run (see both reports)"
+          fi
+          exit 1
+      - name: Release check, five iPhone sizes
+        if: always()
+        run: node scripts/verify.mjs http://localhost:4173/
+      - name: Summary
+        if: always()
+        run: |
+          for f in qa-out/playthrough/playthrough.md qa-out/playthrough-retry/playthrough.md; do
+            [ -f "$f" ] && { sed -n '1,23p' "$f"; echo; grep -E "FAIL" "$f" | head -30; echo; } >> "$GITHUB_STEP_SUMMARY"
+          done
+          true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: playthrough
+          path: qa-out
+          retention-days: 14
+
+  # The pull request against the branch it goes into, same runner, same browser: loading, the staged views
+  # (pixel-diffed), and the ?bench route three times each, interleaved.
+  compare:
+    runs-on: ubuntu-latest
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - run: npm run build
+      - name: Build the base
+        env:
+          # a pull request: the branch it goes into; a push to main: the commit before it; any other push
+          # (or a manual run): main
+          BASE: ${{ github.base_ref && format('origin/{0}', github.base_ref) || (github.ref == 'refs/heads/main' && github.event.before && !startsWith(github.event.before, '0000000')) && github.event.before || 'origin/main' }}
+        run: |
+          echo "Comparing with $BASE ($(git rev-parse --short "$BASE"))" | tee -a "$GITHUB_STEP_SUMMARY"
+          git worktree add ../base "$BASE"
+          cd ../base && npm ci && npm run build
+      - name: Serve both
+        run: |
+          npx vite preview --port 4173 --strictPort &
+          (cd ../base && npx vite preview --port 4174 --strictPort) &
+          until curl -sf http://localhost:4173/ >/dev/null && curl -sf http://localhost:4174/ >/dev/null; do sleep 1; done
+      - run: npx tsx scripts/qa.ts --head http://localhost:4173/ --base http://localhost:4174/ --out qa-out --runs 3
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: compare
+          path: qa-out
+          retention-days: 14
+
+  # The Safari engine: loading, every staged view and one benchmark run, for what only WebKit gets wrong
+  # (CSS, WebGL and JavaScript differences). Not an iPhone: a desktop VM.
+  webkit:
+    runs-on: macos-latest
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npx playwright install webkit
+      - run: npm run build
+      - name: Serve the build
+        run: |
+          npx vite preview --port 4173 --strictPort &
+          until curl -sf http://localhost:4173/ >/dev/null; do sleep 1; done
+      - run: npx tsx scripts/qa.ts --engine webkit --head http://localhost:4173/ --out qa-out --runs 1
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: webkit
+          path: qa-out
+          retention-days: 14

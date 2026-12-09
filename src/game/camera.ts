@@ -12,7 +12,7 @@ export type CamMode = 'foot' | 'sled' | 'skis' | 'heli' | 'indoor' | 'watch';
 // camera no longer needs to back so far away to see round you. It sits closer (portrait 0.3 -> 0.1 on
 // foot), aims less far past you (`aheadPortrait`), and so frames you a little above the lower third,
 // about a fifth of the screen tall, with Koda at your heel and the ground ahead still in view.
-const PROFILE: Record<CamMode, { dist: number; pitch: number; lift: number; follow: number; ahead: number; portrait: number; aheadPortrait?: number }> = {
+export const PROFILE: Record<CamMode, { dist: number; pitch: number; lift: number; follow: number; ahead: number; portrait: number; aheadPortrait?: number }> = {
   foot: { dist: 5.6, pitch: 0.3, lift: 1.5, follow: 0.6, ahead: 0.32, portrait: 0.1, aheadPortrait: 0.24 },
   sled: { dist: 8.6, pitch: 0.26, lift: 1.6, follow: 3.2, ahead: 0.5, portrait: 0.16, aheadPortrait: 0.42 },
   skis: { dist: 7.2, pitch: 0.3, lift: 1.4, follow: 2.6, ahead: 0.5, portrait: 0.14, aheadPortrait: 0.42 },

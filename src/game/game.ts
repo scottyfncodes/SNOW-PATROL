@@ -2,12 +2,15 @@ import * as THREE from 'three';
 import { ContactShadows } from '../render/contactShadow';
 import { AudioEngine } from '../audio/audio';
 import { Input } from '../core/input';
-import { BUZZ, buzz, hitStopScale, HIT_TOTAL } from './feel';
+import { BUZZ, buzz, HitStop, LANDING } from './feel';
+import { FIND_EYE, FIND_GRACE, FIND_SECONDS, findShot, type FindShot } from './findBeat';
+import { CARD_BEAT, doorOf, EXIT_SECONDS, faceYaw, FOLLOW_MAX, placePatient, wearsBlanket, type Spot } from './rescueBeat';
+import { BENCH_FIRE_AT, BENCH_LEGS, BENCH_SECONDS, benchPose, summarise, worstFrames, type BenchSeg, type FrameSample } from './bench';
 import { coach, learned, type CoachId, type CoachState } from './coach';
 import type { GameSnapshot } from './snapshot';
 import { TitleScreen } from '../ui/title';
 import { RoadNet, trimWay, wayTo, type Way } from '../world/routing';
-import { cleanLanding, forwardSpeed, glideSpeed, newGlider, SKIS, SLED, stepGlider, type Glider } from '../actors/glide';
+import { cleanLanding, forwardSpeed, glideSpeed, newGlider, SKIS, SLED, sledThrottle, stepGlider, type Glider } from '../actors/glide';
 import { HELI, heliAgl, newHeli, stepHeli, type Heli } from '../actors/heli';
 import { newTricks, stepTricks, TRICK, type TrickState } from '../actors/tricks';
 import { crouchOf, newJump, stepJump, type JumpState } from '../actors/jump';
@@ -33,7 +36,7 @@ import { FAMILY_LABEL, isControl, mission, MISSIONS, slopeList, type MissionDef,
 import { currentStep, fire, fireState, interact, interactables, navTarget, newRun, stepContacts, tickRun, type RunEvent } from '../missions/runner';
 import { BADGES, item, RANKS, type Group } from '../progress/catalog';
 import { available, browserStore, build, buy, checkBowl, complete, CONTROL_PAY, done, equip, findBadge, firstRun, firstStep, hasUpgrade, loadProfile, newProfile, rank, routeGuided, saveProfile, tickEvents, mixOf, type Profile, type Settings, type Store } from '../progress/profile';
-import { PatrollerMesh, type Pose } from '../render/characterMesh';
+import { PatrollerMesh, WAVE, type Pose } from '../render/characterMesh';
 import { ForestView } from '../render/forestView';
 import { FX_KIND, GroundDrift, Particles, Snowfall, SnowVeil, snowLoop, Tracks, veilAmount } from '../render/fx';
 
@@ -60,6 +63,10 @@ const BUNKER_DOOR = { x: BUNKER.x - 5, z: BUNKER.z };
 const DRILL = { x: 412, z: 384 };
 const GRETA_AT = GRETA;
 
+const CLINIC = VILLAGE.find((v) => v.kind === 'clinic')!;
+/** the first-aid step of a job (-1 if it has none) */
+const aidIndex = (id: string) => mission(id).steps.findIndex((k) => k.kind === 'interact' && k.action === 'First aid');
+
 const KETTLE_SILL = (() => {
   const k = VILLAGE.find((v) => v.kind === 'lodge')!;
   return { x: k.x - 3.7, z: k.z - 2.5 };
@@ -76,13 +83,15 @@ import { plantForest, TreeGrid, type Tree } from '../world/forest';
 import { CHARGE_SPOTS, elevation } from '../world/places';
 import { buildColliders, HQ, inGarage, inLodge, LODGE, SPOTS, UPGRADES, type UpgradeId } from '../world/station';
 import { getTerrain, SURFACE_LABEL, type Terrain } from '../world/terrain';
-import { avalancheDanger, clock, conditions, DANGER_LABEL, nextDay, SKY_LABEL, tickWeather, type Conditions } from '../world/weather';
-import { FollowCamera } from './camera';
+import { avalancheDanger, clock, conditions, DANGER_LABEL, newWeather, nextDay, SKY_LABEL, tickWeather, type Conditions } from '../world/weather';
+import { FollowCamera, PROFILE } from './camera';
 
 type Mode = 'foot' | 'sled' | 'heli' | 'skis';
 
 interface Act {
   id: string;
+  /** what the work is on: Vince turns to it while he holds */
+  at?: { x: number; z: number };
   label: string;
   hold: number;
   red?: boolean;
@@ -139,7 +148,7 @@ export class Game {
   private audio: AudioEngine;
   private cam!: FollowCamera;
   private p!: Profile;
-  private store = storage();
+  private store: Store | null = storage();
   private topo!: HTMLCanvasElement;
   /** when the valley was last drawn behind an open panel */
   private lastBehind = 0;
@@ -155,8 +164,26 @@ export class Game {
   private holdT = 0;
   private saveT = 0;
   private watching = 0;
-  /** real seconds since the last hit-stop began (past HIT_TOTAL: none running) */
-  private hitStopT = HIT_TOTAL;
+  /** QA: the last hit-stop, frame by frame: the frame's wall seconds and the world seconds it advanced */
+  private feelTrace: { wall: number; world: number }[] = [];
+  private feelTail = 0;
+  /** the find (Koda reaching the one he tracked): the shot and how long it has held; null otherwise */
+  private find: { t: number; shot: FindShot; who: { x: number; z: number }; held: boolean } | null = null;
+  /** the one you brought in, walking from the sled into the clinic after the hand-over */
+  private patientExit: { t: number; from: Spot; door: Spot; mesh: PatrollerMesh } | null = null;
+  private patientStride = 0;
+  /** where the one you brought in is, once off the sled at the clinic */
+  private patientPos: Spot | null = null;
+  /** where the action being held is (Vince faces it while he works) */
+  private workAt: { x: number; z: number } | null = null;
+  /** something that waits a moment of play (the debrief, while the one you brought in walks inside) */
+  /** Something to run once the patient is through the door (the mission card), on the world's clock:
+   * `t` counts only after the walk-in has finished; `cap` ends the wait regardless. */
+  private later: { t: number; cap: number; run: () => void } | null = null;
+  /** the ?bench run: null in play */
+  private bench: { t0: number; seg: BenchSeg | null; fired: boolean; done: boolean; interrupted: boolean; samples: FrameSample[] } | null = null;
+  /** the hit-stop on the biggest moments (the blast), on wall time */
+  private hitStop = new HitStop();
   private watchSkip = false;
   /** the action button as last shown (for the read-only snapshot) */
   private lastAct: GameSnapshot['action'] = null;
@@ -174,9 +201,9 @@ export class Game {
   private seat = new THREE.Vector3();
   private tmp = new THREE.Vector3();
   private tmp2 = new THREE.Vector3();
+  private tmp3 = new THREE.Vector3();
   private smokeT = 0;
   private rng = Math.random;
-  private passengerVisible = false;
   private alertShown: string | null = null;
   private fps = 60;
   private kitLoaded: string[] = [];
@@ -418,14 +445,8 @@ export class Game {
     const step = r?.step ?? -1;
     // the barrier
     this.props.setGate(isControl(id) && step >= 1 && step <= 6);
-    // Nils
-    const nilsHere = id === 'skier' && !r!.passenger && step <= 3;
-    this.props.nils.group.visible = nilsHere || (id === 'skier' && r!.passenger);
-    if (nilsHere) {
-      const s = mission('skier').subject!;
-      this.props.nils.group.position.set(s.x, this.terrain.height(s.x, s.z), s.z);
-      this.props.nils.group.rotation.y = 0.5;
-    }
+    // Nils (placed each frame by placePatient while his job is on)
+    if (id !== 'skier' && this.patientExit?.mesh !== this.props.nils) this.props.nils.group.visible = false;
     this.props.glove.visible = id === 'skier' && step <= 1;
     // Pepper
     const pepper = mission('pepper').subject!;
@@ -515,10 +536,14 @@ export class Game {
     // unanswered call, queued radio, Koda's scent trail, pins and old tracks in the snow
     this.watching = 0;
     this.watchSkip = false;
+    this.find = null;
+    this.cam.hold = null;
     this.holdId = '';
     this.holdT = 0;
     this.alertShown = null;
-    this.passengerVisible = false;
+    this.patientExit = null;
+    this.patientPos = null;
+    this.later = null;
     this.hud.reset();
     this.markers.setPaws([], 0);
     this.markers.setPins([]);
@@ -974,26 +999,13 @@ export class Game {
         this.callerKid = kid;
         if (kid) c.setLook(0xd8382a, 0xf3efe6, 'hat-helmet', 0xf3efe6, 0x2f4a5c, 0x7fd3e8, 0x2f7fb8);
         else c.setLook(0x2f7fb8, 0xf2c230, 'hat-beanie', 0xd8382a, 0xf3efe6, 0x7fd3e8, 0xf2c230);
+        c.setChild(kid);
         c.group.scale.setScalar(kid ? 0.72 : 1);
       }
-      const s = currentStep(r!);
-      // on the toboggan, on the sled rack, or waiting where they are
-      if (r!.passenger && this.mode === 'sled') {
-        const seat = this.tmp2.copy(this.sledMesh.rack);
-        seat.z -= 0.35;
-        this.sledMesh.body.localToWorld(seat);
-        c.group.position.copy(seat).y -= 0.62;
-        c.group.quaternion.copy(this.sledMesh.group.quaternion);
-        c.animate('ride', 0, 0, 0, dt);
-        c.group.visible = true;
-      } else if (s?.kind === 'tow' || (s?.kind === 'interact' && s.id === 'c-handover')) {
-        c.group.visible = false;
-      } else if (s && (s.kind === 'goto' || s.kind === 'interact' || s.kind === 'mount' || s.kind === 'hover' || s.kind === 'track' || s.kind === 'carry')) {
-        c.group.visible = true;
-        c.group.position.set(sub.x, this.terrain.height(sub.x, sub.z), sub.z);
-        c.animate(s.kind === 'interact' ? 'work' : 'idle', 0, 0, 0, dt);
-      } else c.group.visible = false;
-    } else if (this.caller) this.caller.group.visible = false;
+      this.placePatient(c, sub, dt);
+    } else if (this.caller && !(this.patientExit?.mesh === this.caller)) this.caller.group.visible = false;
+    // walking into the clinic after the hand-over (the job is already done)
+    if (this.patientExit) this.placePatient(this.patientExit.mesh, null, dt);
     // the lost dog
     if (sub && sub.kind === 'cat' && call?.type === 'lostdog') {
       if (!this.pup) {
@@ -1026,6 +1038,89 @@ export class Game {
       this.toboggan.rotation.set(0, k.yaw, this.towT > 0 ? 1.4 : 0);
       this.toboggan.visible = true;
     } else if (this.toboggan) this.toboggan.visible = false;
+  }
+
+  /**
+   * The one you rescue (Mia, Nils, a call's skier): waiting and turning to you, kneeling for first aid,
+   * walking to the sled while you help them on, on the seat (riding or parked), and after the hand-over
+   * walking from the sled into the clinic. `sub` null: the walk into the clinic, after the job is done.
+   */
+  private placePatient(m: PatrollerMesh, sub: { x: number; z: number } | null, dt: number) {
+    const r = this.p.active;
+    const st = r ? currentStep(r) : null;
+    // the sled's seat, and the point beside it where they stop before climbing on
+    const seat = this.tmp2.copy(this.sledMesh.rack);
+    seat.z -= 0.35;
+    const side = this.tmp3.copy(seat);
+    side.x += 0.8;
+    this.sledMesh.body.localToWorld(seat);
+    this.sledMesh.body.localToWorld(side);
+    const ex = this.patientExit;
+    if (ex) ex.t += dt;
+    const boardHold = st?.kind === 'carry' && this.holdId === 'board' ? this.holdT / 1.2 : 0;
+    const pos = this.pos2();
+    const state = {
+      step: st ? { kind: st.kind, id: st.kind === 'interact' ? st.id : undefined } : null,
+      passenger: !!r?.passenger && !ex,
+      found: sub ?? { x: 0, z: 0 },
+      player: { x: pos.x, z: pos.z, yaw: this.walker.yaw },
+      riding: this.mode === 'sled',
+      hurt: !!r && r.step <= mission(r.id).steps.findIndex((k) => k.kind === 'interact' && /splint/i.test(k.text)),
+      warmed: !!r && aidIndex(r.id) >= 0 && r.step > aidIndex(r.id),
+      boarding: boardHold,
+      seatSide: { x: side.x, z: side.z },
+      exit: ex && ex.mesh === m ? ex : null,
+    };
+    const place = placePatient(state);
+    m.setBlanket(wearsBlanket(state));
+    if (place.at === 'hidden') {
+      m.group.visible = false;
+      this.patientPos = null;
+      if (ex && ex.mesh === m) this.patientExit = null;
+      return;
+    }
+    m.group.visible = true;
+    if (place.at === 'follow') {
+      // off the seat and keeping up with Vince
+      const p = (this.patientPos ??= { x: side.x, z: side.z });
+      const dx = place.x - p.x;
+      const dz = place.z - p.z;
+      const d = Math.hypot(dx, dz);
+      const speed = d > 0.05 ? Math.min(FOLLOW_MAX, d * 3) : 0;
+      if (d > 1e-3) {
+        const step = Math.min(d, speed * dt);
+        p.x += (dx / d) * step;
+        p.z += (dz / d) * step;
+      }
+      m.group.position.set(p.x, this.terrain.height(p.x, p.z), p.z);
+      m.group.rotation.set(0, m.group.rotation.y, 0);
+      const want = speed > 0.4 ? faceYaw(0, 0, dx, dz) : this.walker.yaw;
+      let a = want - m.group.rotation.y;
+      while (a > Math.PI) a -= Math.PI * 2;
+      while (a < -Math.PI) a += Math.PI * 2;
+      m.group.rotation.y += a * Math.min(1, dt * 6);
+      this.patientStride += speed * dt;
+      m.animate(speed > 2.4 ? 'run' : speed > 0.3 ? 'walk' : 'idle', this.patientStride, speed, 0, dt);
+      return;
+    }
+    if (place.at === 'seat') {
+      this.patientPos = null;
+      m.group.position.copy(seat).y -= 0.62;
+      m.group.quaternion.copy(this.sledMesh.group.quaternion);
+      m.animate('ride', 0, 0, 0, dt);
+      return;
+    }
+    m.group.position.set(place.x, this.terrain.height(place.x, place.z), place.z);
+    // upright again off the sled, then turn smoothly to the way they face
+    m.group.rotation.set(0, m.group.rotation.y, 0);
+    if (place.yaw !== null) {
+      let a = place.yaw - m.group.rotation.y;
+      while (a > Math.PI) a -= Math.PI * 2;
+      while (a < -Math.PI) a += Math.PI * 2;
+      m.group.rotation.y += a * Math.min(1, dt * 5);
+    }
+    this.patientStride += place.speed * dt;
+    m.animate(place.pose, this.patientStride, place.speed, 0, dt);
   }
 
   /** Towing the toboggan on skis: too fast, too much air or a skid sideways and it goes over. */
@@ -1553,9 +1648,15 @@ export class Game {
       this.slowT -= this.realDt;
       dt *= 0.33;
     }
-    if (this.hitStopT < HIT_TOTAL) {
-      this.hitStopT += dt;
-      dt *= hitStopScale(this.hitStopT);
+    if (this.hitStop.running) {
+      dt *= this.hitStop.step(this.realDt);
+      if (this.feelTrace.length < 120) this.feelTrace.push({ wall: this.realDt, world: dt });
+      this.feelTail = 6;
+    } else if (this.feelTail > 0) {
+      // a few frames after the stop, so the record shows the recovery even where the whole stop fits
+      // in one or two slow frames
+      this.feelTail--;
+      if (this.feelTrace.length < 120) this.feelTrace.push({ wall: this.realDt, world: dt });
     }
     this.time += dt;
     shared.time.value = this.time;
@@ -1567,6 +1668,7 @@ export class Game {
     // scale is left alone rather than dropped for frames that were never rendered.
     // On a device where a frame is expensive it is drawn less often still (up to a second apart), so
     // the main thread stays free for the fingers on the panel.
+    if (this.bench && this.bench.t0 > 0 && !this.bench.done && this.panels.open) this.bench.interrupted = true;
     if (this.state !== 'title' && this.panels.open && now - this.lastBehind < Math.min(1000, Math.max(120, this.renderMs * 10))) {
       this.stats?.frame(frameMs, { renderer: this.rig.renderer, tier: this.rig.quality.tier, scale: this.rig.renderScale });
       this.input.endFrame();
@@ -1579,6 +1681,7 @@ export class Game {
     this.rig.render();
     this.renderMs += (performance.now() - r0 - this.renderMs) * 0.2;
     this.stats?.frame(frameMs, { renderer: this.rig.renderer, tier: this.rig.quality.tier, scale: this.rig.renderScale });
+    this.benchSample(now, frameMs);
     this.input.endFrame();
   }
 
@@ -1624,8 +1727,58 @@ export class Game {
     // on skis Space is the jump; anywhere else it acts
     this.input.spaceJumps = this.mode === 'skis' && !this.ride;
     const { look } = this.input.frame();
-    this.cam.look(look.x, look.y, p.settings.look, p.settings.invertY);
-    if (Math.abs(look.x) + Math.abs(look.y) > 2) this.coachLooked = true;
+    if (this.bench) this.benchDrive();
+    else {
+      this.cam.look(look.x, look.y, p.settings.look, p.settings.invertY);
+      if (Math.abs(look.x) + Math.abs(look.y) > 2) this.coachLooked = true;
+    }
+    if (this.find) {
+      // the find holds for a few seconds; moving, looking or acting takes the camera back
+      this.find.t += this.realDt;
+      const mv = this.input.move;
+      const touched = Math.hypot(mv.x, mv.y) > 0.3 || Math.abs(look.x) + Math.abs(look.y) > 2 || this.input.pressed('btn:action') || this.input.pressed('KeyE') || this.input.pressed('Space');
+      if (this.find.t > FIND_SECONDS || (this.find.t > FIND_GRACE && touched)) this.endFind();
+    }
+    if (this.later && !this.panels.open) {
+      // the world's clock, like the walk itself: on a slow frame rate a wall-clock timer ran ahead and
+      // opened the card (pausing the world) with the patient still in the street
+      this.later.cap -= dt;
+      if (!this.patientExit) this.later.t -= dt;
+      if (this.later.t <= 0 || this.later.cap <= 0) {
+        const run = this.later.run;
+        this.later = null;
+        run();
+      }
+    }
+    if (!this.bench) this.playKeys();
+    if (this.panels.open) return;
+
+    // weather and the clock
+    tickWeather(p.weather, dt);
+    this.cond = conditions(p.weather);
+    p.played += dt;
+
+    this.moveActors(dt);
+    this.updateDog(dt);
+    if (!this.bench) this.updateMission(dt);
+    this.updateAvalanche(dt);
+    this.updateInteractions(dt);
+    if (!this.bench) {
+      this.updateBadges();
+      this.updateEvents(dt);
+    }
+    {
+      const mv = this.input.move;
+      const mash = this.input.pressed('btn:action') || this.input.pressed('KeyE') || this.input.pressed('Space');
+      this.ops.update(dt, this.realDt, { x: this.ops.aim ? mv.x : 0, y: this.ops.aim ? mv.y : 0, mash });
+      this.updateKodaLife(dt);
+      if (!this.bench) this.updatePatrolDay(dt);
+    }
+    this.playView(dt);
+  }
+
+  /** The keys that open menus or change what you are doing (not during the benchmark). */
+  private playKeys() {
     if (this.input.pressed('Escape') || this.input.pressed('KeyP')) return this.openPause();
     if (this.input.pressed('KeyM') || this.input.pressed('Tab')) return this.openMap();
     if (this.input.pressed('KeyQ')) {
@@ -1636,27 +1789,12 @@ export class Game {
     if (this.input.pressed('KeyB')) this.bark();
     // at a gun: Q cycles the charge, X steps away
     if (this.ops.aim && this.input.pressed('KeyQ')) this.ops.cycleCharge();
+  }
 
-    // weather and the clock
-    tickWeather(p.weather, dt);
-    this.cond = conditions(p.weather);
+  /** After the simulation: indoors or out, the camera, the light and the HUD. */
+  private playView(dt: number) {
+    const p = this.p;
     const c = this.cond;
-    p.played += dt;
-
-    this.moveActors(dt);
-    this.updateDog(dt);
-    this.updateMission(dt);
-    this.updateAvalanche(dt);
-    this.updateInteractions(dt);
-    this.updateBadges();
-    this.updateEvents(dt);
-    {
-      const mv = this.input.move;
-      const mash = this.input.pressed('btn:action') || this.input.pressed('KeyE') || this.input.pressed('Space');
-      this.ops.update(dt, this.realDt, { x: this.ops.aim ? mv.x : 0, y: this.ops.aim ? mv.y : 0, mash });
-      this.updateKodaLife(dt);
-      this.updatePatrolDay(dt);
-    }
 
     // indoors?
     const fp = this.pos2();
@@ -1691,6 +1829,20 @@ export class Game {
       this.cam.yaw = 1.3;
       this.cam.pitch = 0.2;
       this.cam.update(dt, t, 1.3, 0);
+    } else if (this.find) {
+      // Koda may wander off to Vince: keep the two of them in the frame, from the same side
+      const f = this.find.shot;
+      const w = this.find.who;
+      const now = findShot(this.dog.x, this.dog.z, w.x, w.z, w.x + Math.sin(f.yaw), w.z + Math.cos(f.yaw), undefined, this.halfView());
+      f.x = now.x;
+      f.z = now.z;
+      f.dist = now.dist;
+      this.cam.setMode('watch');
+      this.cam.yaw = f.yaw;
+      this.cam.pitch = f.pitch;
+      this.cam.hold = f.dist;
+      // the watch camera looks from its lift above the point: put the point so the eye is at Koda's height
+      this.cam.update(dt, this.tmp2.set(f.x, this.terrain.height(f.x, f.z) + FIND_EYE - PROFILE.watch.lift, f.z), f.yaw, 0);
     } else this.cam.update(dt, pos, this.headingNow(), this.speedNow());
 
     this.rig.setConditions(c, this.indoors);
@@ -1797,7 +1949,7 @@ export class Game {
       const leanIn = Math.abs(across) > 0.12 && mv.x * across < -0.25;
       if (leanIn) prof.grip = SLED.grip * 1.9;
       this.sledLeanIn = leanIn ? -Math.sign(across) : 0;
-      stepGlider(s, prof, free ? mv.x : 0, free ? mv.y : 0, dt, this.terrain, this.solid, this.grid, boost, this.p.settings.sledAssist);
+      stepGlider(s, prof, free ? mv.x : 0, free ? sledThrottle(mv.x, mv.y, forwardSpeed(s)) : 0, dt, this.terrain, this.solid, this.grid, boost, this.p.settings.sledAssist);
       if (s.landed > 1) this.sledMesh.land(s.landed);
       else if (s.bump > 2) this.sledMesh.land(s.bump * 0.5);
       // climb assist: held on a slope too steep for the track while you are on the throttle: say why
@@ -1832,7 +1984,10 @@ export class Game {
         this.particles.powder(s.x, s.y + 0.3, s.z, 14, 6, 3, s.vx * 0.3, s.vz * 0.3, 1.4, FX_KIND.powder);
         this.audio.landing(s.landed, 'sled');
         this.cam.kick(Math.min(1, s.landed / 10));
-        if (s.landed > 6) buzz(this.p.settings.vibrate, BUZZ.landing);
+        if (s.landed > 6) {
+          buzz(this.p.settings.vibrate, BUZZ.landing);
+          this.hitStop.start(LANDING);
+        }
       }
       // a clean landing on the sled: a shove of speed out of it
       if (cleanLanding(s) > 0) {
@@ -1904,7 +2059,12 @@ export class Game {
       if (s.landed > 3) {
         this.particles.powder(s.x, s.y + 0.2, s.z, 10, 4, 2.5, 0, 0, 1, FX_KIND.powder);
         this.audio.landing(s.landed, 'ski');
-        if (s.landed > 6) buzz(this.p.settings.vibrate, BUZZ.landing);
+        // the same weight on the legs as on the sled, a little lighter
+        this.cam.kick(Math.min(0.8, s.landed / 12));
+        if (s.landed > 6) {
+          buzz(this.p.settings.vibrate, BUZZ.landing);
+          this.hitStop.start(LANDING);
+        }
       }
       if (s.bump > 3) {
         this.audio.bump(s.bump);
@@ -2063,6 +2223,8 @@ export class Game {
         case 'step': {
           this.audio.chime();
           const s = def.steps[e.index];
+          const before = def.steps[e.index - 1];
+          if (before?.kind === 'track') this.startFind(r.id, def.subject ?? before.at);
           // the poachers set off the West Face as you arrive
           if (s.kind === 'rescue') {
             this.rescueBase = this.ops.burials;
@@ -2106,20 +2268,9 @@ export class Game {
           this.hud.toast(`Charge set: ${CHARGE_SPOTS.find((c) => c.id === e.spot)!.label}`, 'good');
           if (currentStep(r)?.kind === 'charges' && (currentStep(r) as { choose?: boolean }).choose && r.charges.length === 1) this.hud.radio('Avalanche service', 'Charge the slopes you think are loaded, then get clear and fire.', 4);
           break;
-        case 'fire': {
-          this.pack.fire(e.charges);
-          this.watching = 1;
-          this.watchSkip = false;
-          for (const ev2 of this.pack.events) if (ev2.type === 'boom') this.particles.blast(ev2.x, this.terrain.height(ev2.x, ev2.z), ev2.z);
-          const d = Math.hypot(this.pos2().x - CHARGE_SPOTS[0].x, this.pos2().z - CHARGE_SPOTS[0].z);
-          this.audio.boom(d);
-          this.cam.kick(0.8);
-          this.hitStopT = 0;
-          buzz(this.p.settings.vibrate, BUZZ.blast);
-          this.pack.events.length = 0;
-          this.hud.radio('Avalanche service', 'Fire in the hole.', 2.5);
+        case 'fire':
+          this.fireCharges(e.charges);
           break;
-        }
         case 'track':
           this.audio.whine();
           this.hud.radio('Vince', 'Koda, find him. Find!', 2.5);
@@ -2157,7 +2308,6 @@ export class Game {
       this.props.van.visible = false;
       this.props.driver.group.visible = false;
     }
-    if (def.id === 'skier') this.props.nils.group.visible = false;
     this.syncMissionVisuals();
     const after = available(this.p).filter((id) => !before.includes(id) && !mission(id).dynamic).map((id) => mission(id).title);
     let extra = '';
@@ -2184,7 +2334,8 @@ export class Game {
       extra = 'Every job on the mountain works like this one: the call, the ride, Koda, the people. The mission table in the lodge holds the rest of the season.';
       this.save();
     }
-    this.panels.debrief(def.title, def.done, r.funds, r.rep, r.rankAfter > r.rankBefore ? RANKS[r.rankAfter].name : null, after, extra, () => {
+    // the one you brought in walks into the clinic first; the card waits for them
+    const open = () => this.panels.debrief(def.title, def.done, r.funds, r.rep, r.rankAfter > r.rankBefore ? RANKS[r.rankAfter].name : null, after, extra, () => {
       if (def.id !== 'intro' || this.p.active) return;
       // the next job comes to you, by radio, where you stand (the sled is right here, the table is not)
       const next = mission('rounds');
@@ -2195,6 +2346,8 @@ export class Game {
         this.hud.radio('Dispatch', 'No rush. It is on your mission table in the lodge.', 4);
       });
     });
+    if (this.patientExit) this.later = { t: CARD_BEAT, cap: EXIT_SECONDS + 1.5, run: open };
+    else open();
   }
 
   private updateMission(dt: number) {
@@ -2228,6 +2381,60 @@ export class Game {
     const r = this.p.active;
     const show = this.p.marked.length > 0 && !(isControl(r?.id) && r!.fired);
     this.markers.setFlags(show ? this.p.marked.map((id) => ({ id, x: CHARGE_SPOTS.find((c) => c.id === id)!.x, z: CHARGE_SPOTS.find((c) => c.id === id)!.z, charged: !!r?.charges.includes(id) })) : []);
+  }
+
+  /** Koda has found the one he was tracking: the shot at his height, his delight, the first words. */
+  private startFind(id: string, who: { x: number; z: number }) {
+    const pos = this.pos2();
+    // the camera move is the part reduced motion leaves out; the sound and the words stay
+    const d = this.dog;
+    // he stays with the one he found, wiggling, facing them (a happy Koda on heel would trot off to Vince)
+    const held = d.mode === 'follow' || d.mode === 'track';
+    if (held) {
+      d.mode = 'stay';
+      d.yaw = Math.atan2(-(who.x - d.x), -(who.z - d.z));
+    }
+    d.happy = FIND_SECONDS;
+    if (!this.cam.reduced) this.find = { t: 0, shot: findShot(d.x, d.z, who.x, who.z, pos.x, pos.z, (x, z) => this.terrain.height(x, z), this.halfView()), who, held };
+    else if (held) d.mode = 'follow';
+    this.slowT = Math.max(this.slowT, 0.5);
+    this.audio.whine();
+    this.audio.bark(2);
+    buzz(this.p.settings.vibrate, BUZZ.done);
+    if (id === 'intro') {
+      this.hud.radio('Mia', 'A dog! Is he yours? He found me!', 3.5);
+      this.hud.radio('Vince', "That's Koda. He's the best there is. Let's get you warm, Mia.", 4);
+    } else this.hud.radio('Vince', 'Good find, Koda. Good boy.', 2.5);
+  }
+
+  /** the screen's horizontal half-angle (rad) */
+  private halfView(): number {
+    const c = this.rig.camera;
+    return Math.atan(Math.tan((c.fov * Math.PI) / 360) * c.aspect);
+  }
+
+  private endFind() {
+    if (this.find?.held && this.dog.mode === 'stay') this.dog.mode = 'follow';
+    this.find = null;
+    this.cam.hold = null;
+    this.cam.setMode(this.mode === 'foot' ? 'foot' : this.mode);
+    this.cam.snapBehind(this.headingNow());
+  }
+
+  /** The charges go off: the slab, the flash, the boom, the hit-stop and the buzz. */
+  private fireCharges(charges: readonly string[]) {
+    this.pack.fire(charges);
+    this.watching = 1;
+    this.watchSkip = false;
+    for (const ev2 of this.pack.events) if (ev2.type === 'boom') this.particles.blast(ev2.x, this.terrain.height(ev2.x, ev2.z), ev2.z);
+    const d = Math.hypot(this.pos2().x - CHARGE_SPOTS[0].x, this.pos2().z - CHARGE_SPOTS[0].z);
+    this.audio.boom(d);
+    this.cam.kick(0.8);
+    this.hitStop.start();
+    this.feelTrace = [];
+    buzz(this.p.settings.vibrate, BUZZ.blast);
+    this.pack.events.length = 0;
+    this.hud.radio('Avalanche service', 'Fire in the hole.', 2.5);
   }
 
   private updateAvalanche(dt: number) {
@@ -2340,6 +2547,7 @@ export class Game {
           label: it.action,
           hold: it.hold,
           work,
+          at: it.dog ? undefined : { x, z },
           red: it.id.startsWith('charge'),
           run: () => this.missionInteract(it.id),
         });
@@ -2409,10 +2617,25 @@ export class Game {
     if (id === 'dig') this.hud.radio('Van driver', "That's it, she's free! Thank you. I'd still be sat here at midnight.", 3.5);
     if (id === 'pepper') this.audio.whine();
     if (r.id === 'intro' && id === 'c-aid') {
-      this.hud.radio('Mia', "I followed a hare and then I couldn't see the park. Is that your dog? He found me!", 4.5);
+      this.hud.radio('Mia', "I followed a hare and then I couldn't see the park any more. My fingers hurt.", 4.5);
       this.audio.whine();
     }
     if (r.id === 'intro' && id === 'c-handover') this.hud.radio('Mia', 'Bye, Koda!', 2.5);
+    // brought in on the sled: they climb off and walk into the clinic while the job closes
+    if ((id === 'c-handover' || id === 'handover-nils') && r.passenger) {
+      const mesh = r.id === 'skier' ? this.props.nils : this.caller;
+      if (mesh) {
+        const side = this.tmp3.copy(this.sledMesh.rack);
+        side.z -= 0.35;
+        side.x += 0.8;
+        this.sledMesh.body.localToWorld(side);
+        const from = this.patientPos ?? { x: side.x, z: side.z };
+        this.patientExit = { t: 0, from: { ...from }, door: doorOf(CLINIC, 6), mesh };
+        // a wave back at Koda on the way in
+        mesh.wave = WAVE;
+        this.dog.happy = EXIT_SECONDS;
+      }
+    }
     const ev = interact(r, id);
     this.handle(ev);
     this.syncMissionVisuals();
@@ -2452,6 +2675,7 @@ export class Game {
       this.lastAct = { label: a.label, hold: 0, enabled };
       return;
     }
+    this.workAt = a.at ?? null;
     if (held && enabled) {
       if (this.holdId !== a.id) {
         this.holdId = a.id;
@@ -2586,10 +2810,12 @@ export class Game {
       pl.group.position.set(w.x, w.y + (indoors ? 0.32 : 0), w.z);
       pl.group.quaternion.setFromAxisAngle(UP, w.yaw);
       const carrying = !!this.p.active?.carrying;
-      pose = this.holdT > 0 && this.holdId && this.holdId !== 'pet-pose' ? 'work' : this.holdId === 'pet-pose' ? 'pet' : carrying ? 'carry' : w.speed > 4 ? 'run' : w.speed > 0.3 ? 'walk' : 'idle';
-      if (pose === 'pet' && w.speed < 0.3) {
-        // kneel facing Koda (who wiggles in to the hand), not wherever you happened to be looking
-        let a = Math.atan2(-(this.dog.x - w.x), -(this.dog.z - w.z)) - w.yaw;
+      pose = this.holdT > 0 && this.holdId && this.holdId !== 'pet-pose' && !this.holdId.includes('handover') ? 'work' : this.holdId === 'pet-pose' ? 'pet' : carrying ? 'carry' : w.speed > 4 ? 'run' : w.speed > 0.3 ? 'walk' : 'idle';
+      // kneel facing Koda (who wiggles in to the hand), or the one you are treating, the crate, the tree:
+      // not wherever you happened to be looking
+      const facing = pose === 'pet' ? this.dog : pose === 'work' && this.workAt ? this.workAt : null;
+      if (facing && w.speed < 0.3 && Math.hypot(facing.x - w.x, facing.z - w.z) > 0.3) {
+        let a = Math.atan2(-(facing.x - w.x), -(facing.z - w.z)) - w.yaw;
         while (a > Math.PI) a -= Math.PI * 2;
         while (a < -Math.PI) a += Math.PI * 2;
         w.yaw += a * Math.min(1, dt * 7);
@@ -2682,26 +2908,10 @@ export class Game {
       if (this.ride?.kind === 'chair') pl.animate('ride', 0, 0, 0, dt);
       else pl.animate('ski', s.x + s.z, this.ride ? 0 : glideSpeed(s), s.lean, dt);
     }
-    // Nils on the back of the sled
+    // Nils, from the find to the clinic door
     const r = this.p.active;
-    const nilsRiding = r?.id === 'skier' && r.passenger;
     this.placeCallPeople(dt);
-    if (nilsRiding) {
-      const seat = this.tmp2.copy(this.sledMesh.rack);
-      seat.z -= 0.35;
-      this.sledMesh.body.localToWorld(seat);
-      this.props.nils.group.position.copy(seat).y -= 0.62;
-      this.props.nils.group.quaternion.copy(this.sledMesh.group.quaternion);
-      this.props.nils.animate('ride', 0, 0, 0, dt);
-      this.props.nils.group.visible = true;
-      this.passengerVisible = true;
-    } else if (this.passengerVisible) {
-      this.passengerVisible = false;
-      this.syncMissionVisuals();
-    } else if (this.props.nils.group.visible) {
-      const step = r?.step ?? 0;
-      this.props.nils.animate(step >= 3 ? 'idle' : 'work', 0, 0, 0, dt);
-    }
+    if (r?.id === 'skier') this.placePatient(this.props.nils, mission('skier').subject!, dt);
     this.props.greta.animate('idle', 0, 0, 0, dt);
     if (this.props.driver.group.visible) this.props.driver.animate('idle', 0, 0, 0, dt);
     // Koda
@@ -3178,6 +3388,192 @@ export class Game {
     this.panels.morning(p.weather.day, this.cond, avalancheDanger(p.weather, this.cond), bonus, reloaded ? `Kessel Bowl has reloaded overnight (${Math.round(p.weather.freshSnow)} cm, ${p.loadWind} wind). The avalanche service has two calls on the mission table.` : '');
   }
 
+  // ------------------------------------------------------------------ the benchmark (?bench)
+
+  /**
+   * Open the benchmark instead of the title: a fresh patrol held in memory (the player's own save is
+   * never read for play nor written), a clear morning, and a card that starts the run on a tap, so the
+   * sound is unlocked and the phone is in the player's hand when the clock starts.
+   */
+  benchmark(title?: TitleScreen) {
+    title?.remove();
+    this.store = null;
+    this.resetProfile();
+    this.p.tutorial = 'skipped';
+    this.p.fresh = false;
+    this.p.weather = { ...newWeather(), minute: 10 * 60, kind: 'bluebird' };
+    this.bench = { t0: 0, seg: null, fired: false, done: false, interrupted: false, samples: [] };
+    const body = this.panels.sheet('Benchmark', 'min(460px, 100%)');
+    body.innerHTML =
+      `<p>One fixed minute through the valley, the same on every device: ${BENCH_LEGS.map((l) => l.name).join('; ')}.</p>` +
+      `<p class="aside">Your patrol's save is not touched. For a fair number: Low Power Mode off, other tabs closed, the phone not hot, and leave it running until the results appear.</p>` +
+      `<button class="btn red" data-a="go">Start the run</button>`;
+    // closing either card leaves the benchmark for the game itself
+    const leave = () => (location.href = location.pathname);
+    this.panels.onClose = leave;
+    (body.querySelector('[data-a=go]') as HTMLElement).onclick = () => {
+      this.audio.unlock();
+      this.applySettings(this.p.settings);
+      this.panels.onClose = null;
+      this.panels.close();
+      this.state = 'play';
+      this.hud.show(true);
+      this.bench!.t0 = performance.now();
+    };
+  }
+
+  /** Put the patrol where the route is this second (before the simulation runs, so it carries on from there). */
+  private benchDrive() {
+    const b = this.bench!;
+    const t = (performance.now() - b.t0) / 1000;
+    if (t >= BENCH_SECONDS) {
+      this.endBench();
+      return;
+    }
+    const pose = benchPose(t);
+    this.p.weather.minute = 10 * 60;
+    const fx = -Math.sin(pose.yaw);
+    const fz = -Math.cos(pose.yaw);
+    if (pose.seg !== b.seg) {
+      b.seg = pose.seg;
+      if (pose.mode === 'foot') {
+        this.mode = 'foot';
+        this.heli.running = false;
+        this.cam.setMode('foot');
+        this.dog.mode = 'follow';
+        this.dog.x = pose.x + 1.5;
+        this.dog.z = pose.z + 1;
+        if (pose.seg === 'avalanche') {
+          // the helicopter set down on the ridge beside you
+          this.heli.x = pose.x - 12;
+          this.heli.z = pose.z + 8;
+          this.heli.y = this.terrain.height(this.heli.x, this.heli.z);
+          this.heli.vx = this.heli.vy = this.heli.vz = 0;
+          this.heli.landed = true;
+          this.heli.rotor = 0;
+          // looking down the bowl
+          pose.yaw = Math.PI;
+        }
+      } else if (pose.mode === 'sled') {
+        this.mountSled(true);
+      } else {
+        this.heli.y = this.terrain.height(pose.x, pose.z) + pose.agl;
+        this.mountHeli(true);
+        this.heli.rotor = 1;
+      }
+      this.cam.snapBehind(pose.yaw);
+    }
+    if (pose.mode === 'foot') {
+      const w = this.walker;
+      w.x = pose.x;
+      w.z = pose.z;
+      w.y = this.terrain.height(pose.x, pose.z);
+      if (pose.seg !== 'avalanche') w.yaw = pose.yaw;
+      w.vx = fx * pose.speed;
+      w.vz = fz * pose.speed;
+    } else if (pose.mode === 'sled') {
+      const g = this.sled;
+      g.x = pose.x;
+      g.z = pose.z;
+      g.y = this.terrain.height(pose.x, pose.z);
+      g.yaw = pose.yaw;
+      g.vx = fx * pose.speed;
+      g.vz = fz * pose.speed;
+      g.vy = 0;
+      g.power = 0.7;
+    } else {
+      const h = this.heli;
+      // clear the highest ground under the track and 80 m ahead of it
+      const ground = Math.max(this.terrain.height(pose.x, pose.z), this.terrain.height(pose.x + fx * 80, pose.z + fz * 80));
+      h.x = pose.x;
+      h.z = pose.z;
+      h.y += (ground + pose.agl - h.y) * Math.min(1, this.realDt * 1.5);
+      h.yaw = pose.yaw;
+      h.vx = fx * pose.speed;
+      h.vz = fz * pose.speed;
+      h.vy = 0;
+      h.landed = false;
+      h.running = true;
+      h.rotor = 1;
+    }
+    if (!b.fired && t >= BENCH_FIRE_AT) {
+      b.fired = true;
+      this.fireCharges(STORY_LOADED);
+    }
+  }
+
+  /** Record a drawn frame of the run (the first one after the tap is the card's, so it is left out). */
+  private benchSample(now: number, ms: number) {
+    const b = this.bench;
+    if (!b || !b.t0 || b.done || now - ms < b.t0) return;
+    const r = this.rig.renderer.info.render;
+    b.samples.push({ t: (now - b.t0) / 1000, ms, calls: r.calls, tris: r.triangles, scale: this.rig.renderScale });
+  }
+
+  /** What this run was measured on, for the results card. */
+  private benchDevice() {
+    const gl = this.rig.renderer.getContext();
+    let gpu = '';
+    try {
+      const ext = gl.getExtension('WEBGL_debug_renderer_info');
+      gpu = String(ext ? gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER));
+    } catch {
+      gpu = 'unknown';
+    }
+    const c = this.rig.renderer.domElement;
+    return {
+      build: __BUILD__,
+      date: new Date().toISOString().slice(0, 16).replace('T', ' '),
+      ua: navigator.userAgent,
+      gpu,
+      screen: `${screen.width}x${screen.height} @${window.devicePixelRatio}x`,
+      viewport: `${window.innerWidth}x${window.innerHeight}`,
+      canvas: `${c.width}x${c.height}`,
+      quality: `${this.p.settings.quality} (${this.rig.quality.tier} tier, pixel ratio ${this.rig.quality.pixelRatio})`,
+    };
+  }
+
+  private endBench() {
+    const b = this.bench!;
+    if (b.done) return;
+    b.done = true;
+    // the live readout would sit over the card
+    this.stats?.el.remove();
+    this.stats = null;
+    const all = summarise(b.samples);
+    const legs = BENCH_LEGS.map((l) => ({ name: l.short, ...summarise(b.samples.filter((f) => f.t >= l.from && f.t < l.to)) }));
+    const worst = worstFrames(b.samples);
+    const dev = this.benchDevice();
+    const result = { kind: 'rockslide-bench', version: 1, device: dev, interrupted: b.interrupted, overall: all, legs, worst };
+    (window as unknown as { __bench: unknown }).__bench = result;
+    const f1 = (n: number) => n.toFixed(1);
+    const pc = (n: number) => `${Math.round(n * 100)}%`;
+    const row = (name: string, s: typeof all) =>
+      `<tr><td>${name}</td><td>${f1(s.fps)}</td><td>${f1(s.p50)}</td><td>${f1(s.p95)}</td><td>${f1(s.p99)}</td><td>${f1(s.worst)}</td><td>${pc(s.over60)}</td><td>${Math.round(s.calls)}</td></tr>`;
+    const body = this.panels.sheet('Benchmark results', 'min(640px, 100%)');
+    body.classList.add('bench');
+    body.innerHTML =
+      `${b.interrupted ? '<p class="note">A menu was opened during the run, so these numbers are not comparable. Run it again.</p>' : ''}` +
+      `<table class="score bench-table"><tr><th></th><th>fps</th><th>p50</th><th>p95</th><th>p99</th><th>worst</th><th>&gt;16.7</th><th>calls</th></tr>` +
+      row('Whole run', all) +
+      legs.map((l) => row(l.name, l)).join('') +
+      `</table>` +
+      `<p class="aside">Frame times in ms. ${all.frames} frames. &gt;16.7: share of frames that missed 60 fps; ${pc(all.over30)} missed 30 fps. Lowest render scale ${all.minScale.toFixed(1)}. ${Math.round(all.tris / 1000)}k triangles a frame.</p>` +
+      `<p class="aside">Longest frames: ${worst.map((w) => `${f1(w.ms)} ms at ${f1(w.t)} s (${w.seg})`).join(', ')}.</p>` +
+      `<p class="aside bench-dev">Build ${dev.build} · ${dev.date} · ${dev.gpu} · screen ${dev.screen} · canvas ${dev.canvas} · ${dev.quality}<br>${dev.ua}</p>` +
+      `<div class="row"><button class="btn" data-a="copy">Copy results</button><button class="btn" data-a="again">Run again</button><button class="btn red" data-a="play">Play</button></div>`;
+    const copy = body.querySelector('[data-a=copy]') as HTMLElement;
+    copy.onclick = () => {
+      void navigator.clipboard?.writeText(JSON.stringify(result, null, 1)).then(
+        () => (copy.textContent = 'Copied'),
+        () => (copy.textContent = 'Copy failed'),
+      );
+    };
+    (body.querySelector('[data-a=again]') as HTMLElement).onclick = () => location.reload();
+    (body.querySelector('[data-a=play]') as HTMLElement).onclick = () => (location.href = location.pathname);
+    this.panels.onClose = () => (location.href = location.pathname);
+  }
+
   // ------------------------------------------------------------------ saving
 
   private save() {
@@ -3435,6 +3831,8 @@ export class Game {
       profile: () => this.p,
       /** reduced motion (QA): whether the camera honours it, and how much shake is left */
       motion: () => ({ reduced: this.cam.reduced, shake: this.cam.shakeScale }),
+      /** the last hit-stop as the game ran it, frame by frame: each frame's wall seconds and the world seconds it advanced */
+      feel: () => this.feelTrace.map((f) => ({ ...f })),
       /** the Kessel kit (QA): how much is placed, in how many draw calls, and the pieces nearest a point */
       /** which code-built meshes the MeshCraft models replaced */
       models: () => ({ ...this.modelled }),

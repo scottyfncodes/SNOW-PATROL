@@ -298,6 +298,7 @@ check('controls', 'Pause', 'Settings returns to the pause menu and Resume closes
   await travel(def.subject!.x + 1.2, def.subject!.z + 1.2, 0, false);
   await act('First aid', T, 2.5);
   check('core_gameplay', T, 'step 5: hold First aid', (await stepIs(id, 5)).ok);
+  await shot('intro-warmed');
   await P((p, a) => p.sledTo(a.x, a.z), { x: def.subject!.x + 3, z: def.subject!.z + 2 });
   await travel(def.subject!.x + 4.5, def.subject!.z + 2, 0, false);
   await act('Ride the sled', T);
@@ -309,6 +310,12 @@ check('controls', 'Pause', 'Settings returns to the pause menu and Resume closes
   await tap('KeyX');
   await travel(clinic.at.x + 0.5, clinic.at.z, 0, false);
   await act('Hand over', T, 0.6);
+  // Mia walks from the sled into the clinic before the card opens
+  await sleep(600);
+  await shot('intro-handover');
+  const walking = await P((p) => ({ mia: !!p.game.caller?.group.visible, card: !!p.game.panels.open }));
+  const inside = await until(G, (s) => !!s.panel, 25000);
+  check('player_experience', T, 'after the hand-over Mia walks into the clinic, then the debrief opens', walking.mia && !walking.card && inside.ok, walking);
   await finish(id, before, t0);
   check('player_experience', T, 'the tutorial is over and the skip button gone', !(await page.locator('.skiptut:not(.hidden)').isVisible()) && !(await page.locator('.coach:not(.hidden)').isVisible()));
   const call = await until(() => page.locator('[data-a=go]').first().isVisible().catch(() => false), (v) => v, 15000);
@@ -437,16 +444,14 @@ check('controls', 'Pause', 'Settings returns to the pause menu and Resume closes
   await page.keyboard.down('KeyE');
   const fired = await until(G, (s) => s.avalanche.fired, 20000, 50);
   await page.keyboard.up('KeyE');
-  const samples: number[] = [];
-  let prev = (await P((p) => p.state().active?.time ?? 0)) as number;
-  for (let k = 0; k < 8; k++) {
-    await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => r(0))));
-    const t = (await P((p) => p.state().active?.time ?? 0)) as number;
-    samples.push(+(t - prev).toFixed(4));
-    prev = t;
-  }
+  // The game's own record of the hit-stop, one entry per frame: how far the world clock moved in each.
+  // (Reading the mission clock from out here spans several frames per read on a slow renderer, which
+  // blurred the stop into its neighbours.) Wait for the whole stop to play out first.
+  await sleep(2500);
+  const trace = (await P((p) => p.feel())) as { wall: number; world: number }[];
+  const samples = trace.map((f) => +f.world.toFixed(4));
   check('core_gameplay', T, 'step 5: fire the charges from safe ground (hold Fire charges)', fireReady.ok && fired.ok, { fromRunTime: +runT.toFixed(1) });
-  check('game_feel', T, 'hit-stop: the world clock nearly stops on the blast, then recovers', samples.length > 3 && Math.min(...samples) < 0.012 && samples[samples.length - 1] > Math.min(...samples) * 2, { worldSecondsPerFrame: samples });
+  check('game_feel', T, 'hit-stop: the world clock nearly stops on the blast, then recovers', samples.length > 3 && Math.min(...samples) < 0.012 && samples[samples.length - 1] > Math.min(...samples) * 2, { worldSecondsPerFrame: samples, wallSecondsPerFrame: trace.map((f) => +f.wall.toFixed(4)) });
   const buzz = (await page.evaluate(() => (window as unknown as { __buzz: unknown[] }).__buzz)) as number[][];
   check('mobile', T, 'the blast asks the phone to vibrate (pattern 45/50/90 ms)', buzz.some((b) => JSON.stringify(b) === '[45,50,90]'), buzz);
   await sleep(1500);
@@ -561,6 +566,12 @@ check('controls', 'Pause', 'Settings returns to the pause menu and Resume closes
   await tap('KeyX');
   await travel(clinic.x + 0.5, clinic.z, 0, false);
   await act('Hand over', T, 0.6);
+  // Nils walks from the sled into the clinic before the card opens
+  await sleep(600);
+  await shot('skier-handover');
+  const walking = await P((p) => ({ nils: !!p.game.props.nils.group.visible, card: !!p.game.panels.open }));
+  const inside = await until(G, (s) => !!s.panel, 25000);
+  check('player_experience', T, 'after the hand-over Nils walks into the clinic, then the debrief opens', walking.nils && !walking.card && inside.ok, walking);
   await finish(id, before, t0);
 }
 
