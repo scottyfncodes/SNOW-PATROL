@@ -125,6 +125,14 @@ async function at(page, name, kind, s, note, wait = 2600) {
     await page.waitForTimeout(400);
     await shot(page, 'env-cast', 'env', 'Cast lineup, staged in engine: Greta, Koda, Vince, Nils, the van driver');
   }
+  // the valley's animals from the rides between jobs (staged in engine: the game's own models, in a row with Vince for scale)
+  if (want('env-wildlife')) {
+    await stage(page, { x: vx, z: vz, yaw: 0, cam: Math.PI, pitch: 0.1, dist: 9.5, minute: 11 * 60 });
+    await G(([vx, vz]) => { window.patrol.dogTo(vx + 30, vz + 30); window.patrol.lineup(vx, vz - 0.6, 0); }, [vx, vz]);
+    await page.waitForTimeout(2500);
+    await shot(page, 'env-wildlife', 'env', 'The valley animals, staged in engine: a bull elk, a snowshoe hare, a raven, a cow elk, with Vince for scale');
+    await G(() => window.patrol.game.moments.clear());
+  }
   await G(() => { const g = window.patrol.game; g.cam.__dist = null; });
 
   // --- interface: panels
@@ -168,7 +176,17 @@ async function at(page, name, kind, s, note, wait = 2600) {
   // --- vehicles
   if (want('ui-hud-sled') || want('env-sled')) {
     await G(() => window.patrol.game.mountSled(true));
-    await at(page, 'ui-hud-sled', 'ui', { x: 425, z: 350, yaw: 1.9, pitch: 0.22, minute: 10 * 60 }, 'HUD on the snowmobile');
+    if (want('ui-hud-sled')) {
+      // with a ride moment on: a landmark named as you pass it
+      const s = { x: 425, z: 350, yaw: 1.9, pitch: 0.22, minute: 10 * 60 };
+      await stage(page, s);
+      await page.waitForTimeout(2600);
+      await stage(page, s);
+      await G(() => window.patrol.cue('tannberg'));
+      await page.waitForTimeout(1600);
+      await shot(page, 'ui-hud-sled', 'ui', 'HUD on the snowmobile, a landmark named as you pass it');
+      await G(() => window.patrol.game.moments.clear());
+    }
     await at(page, 'env-sled', 'env', { x: 425, z: 350, yaw: 1.9, cam: 1.9 + 2.3, pitch: 0.16, dist: 5.4, minute: 10 * 60 }, 'The snowmobile with Koda on the rack');
     await G(() => { const g = window.patrol.game; g.cam.__dist = null; });
     await G(() => window.patrol.game.dismount());

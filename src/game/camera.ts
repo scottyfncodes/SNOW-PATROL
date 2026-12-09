@@ -82,12 +82,18 @@ export class FollowCamera {
   /**
    * Follow `pos`. `heading`: the way the character or vehicle faces; `speed` m/s.
    */
+  /**
+   * Turn the following camera this far from straight behind (radians, left +): a view on the way that
+   * is worth a glance (journey.ts). Follows only while nobody is steering the camera by hand.
+   */
+  lean = 0;
+
   update(dt: number, pos: THREE.Vector3, heading: number, speed: number) {
     const p = PROFILE[this.mode];
     this.idle += dt;
     // settle behind the heading when moving and not being steered by hand
     if (p.follow > 0 && this.idle > 1.6 && speed > 1.2) {
-      let d = heading - this.yaw;
+      let d = heading + this.lean - this.yaw;
       while (d > Math.PI) d -= Math.PI * 2;
       while (d < -Math.PI) d += Math.PI * 2;
       const k = Math.min(1, dt * p.follow * Math.min(1, speed / 8));

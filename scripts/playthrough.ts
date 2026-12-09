@@ -346,6 +346,11 @@ check('controls', 'Pause', 'Settings returns to the pause menu and Resume closes
   await page.keyboard.up('KeyW');
   counts.realInputs++;
   check('controls', T, 'the sled drives under real throttle (W)', moved.ok, { speedKmh: moved.v.speedKmh, movedM: +Math.hypot(moved.v.position.x - sx.x, moved.v.position.z - sx.z).toFixed(1) });
+  // a moment of the ride: a landmark's caption comes up on the sled, and goes when its time is up
+  const cued = await P((p) => p.cue('kessel-bowl'));
+  const shown = await until(() => page.evaluate(() => !!document.querySelector('.place.on')), (v) => v, 3000);
+  const gone = await until(() => page.evaluate(() => !!document.querySelector('.place.on')), (v) => !v, 15000);
+  check('player_experience', T, 'a ride moment (the Kessel Bowl landmark) shows its caption on the sled, then clears', !!cued && shown.ok && gone.ok);
   const wx = pad('station');
   await travel(wx.x + 8, wx.z + 8, 0);
   check('core_gameplay', T, 'step 3: ride up the pass road to the weather station', (await stepIs(id, 3)).ok);
@@ -808,6 +813,8 @@ check('progression', 'Campaign', 'reputation raises the rank (Recruit at the sta
 // the HUD adds a count to counted steps ("(0 of 4)" slopes scanned, charges set)
 const badObj = objectives.filter((o) => !o.game || !(o.hud === o.game || new RegExp(`^${o.game.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')} \\(\\d+ (of \\d+|set)\\)$`).test(o.hud)));
 check('player_experience', 'Campaign', "every mission step's objective is on the HUD, word for word (plus its count on counted steps)", objectives.length > 20 && badObj.length === 0, { stepsChecked: objectives.length, mismatches: badObj.slice(0, 3) });
+const rides = (await P((p) => p.journey().log)) as { kind: string; busy: boolean }[];
+check('player_experience', 'Campaign', 'no ride moment started while the game was asking something of you', rides.every((b) => !b.busy), { moments: rides.length, kinds: [...new Set(rides.map((b) => b.kind))] });
 check('technical', 'Campaign', 'no page errors or console errors during the whole playthrough', pageErrors.length === 0, pageErrors.slice(0, 5));
 await shot('end');
 await browser.close();

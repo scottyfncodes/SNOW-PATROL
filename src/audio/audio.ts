@@ -464,6 +464,96 @@ export class AudioEngine {
     this.burst({ dur: out ? 0.13 : 0.1, gain: level * (out ? 0.07 : 0.045), type: 'bandpass', freq: out ? 1250 : 1900, q: 1.6, attack: 0.03 });
   }
 
+  /**
+   * Koda howling back at the wind: a husky's "awoo", a voiced glide up, a long held wavering note and
+   * a fall, through an open-mouth formant. About two seconds.
+   */
+  howl(dist = 3) {
+    if (!this.on) return;
+    const ctx = this.ctx!;
+    const fo = falloff(dist, 8, 600);
+    if (fo.gain < 0.02) return;
+    const t = ctx.currentTime + fo.delay;
+    const f0 = 420 + Math.random() * 60;
+    const o = ctx.createOscillator();
+    o.type = 'sawtooth';
+    o.frequency.setValueAtTime(f0 * 0.7, t);
+    o.frequency.exponentialRampToValueAtTime(f0 * 1.25, t + 0.45);
+    o.frequency.linearRampToValueAtTime(f0 * 1.2, t + 1.5);
+    o.frequency.exponentialRampToValueAtTime(f0 * 0.8, t + 2.1);
+    // the waver of a held howl
+    const lfo = ctx.createOscillator();
+    lfo.frequency.value = 5.5;
+    const depth = ctx.createGain();
+    depth.gain.value = f0 * 0.02;
+    lfo.connect(depth).connect(o.frequency);
+    const f1 = ctx.createBiquadFilter();
+    f1.type = 'bandpass';
+    f1.frequency.value = 900;
+    f1.Q.value = 4;
+    const lp = ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.value = Math.min(2400, fo.lowpass);
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(0.2 * fo.gain, t + 0.35);
+    g.gain.setValueAtTime(0.2 * fo.gain, t + 1.6);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + 2.2);
+    o.connect(f1).connect(g).connect(lp).connect(this.sfx);
+    o.start(t);
+    lfo.start(t);
+    o.stop(t + 2.3);
+    lfo.stop(t + 2.3);
+    this.burst({ dur: 2, gain: 0.025 * fo.gain, type: 'bandpass', freq: 1600, q: 1, delay: fo.delay, attack: 0.3 });
+  }
+
+  /** A raven, `dist` metres off: a hoarse, falling "kraa", throaty and a little nasal. */
+  caw(dist = 15) {
+    if (!this.on) return;
+    const ctx = this.ctx!;
+    const fo = falloff(dist, 10, 500);
+    if (fo.gain < 0.02) return;
+    const t = ctx.currentTime + fo.delay;
+    const o = ctx.createOscillator();
+    o.type = 'sawtooth';
+    const f0 = 380 + Math.random() * 60;
+    o.frequency.setValueAtTime(f0 * 1.15, t);
+    o.frequency.exponentialRampToValueAtTime(f0 * 0.82, t + 0.32);
+    const f1 = ctx.createBiquadFilter();
+    f1.type = 'bandpass';
+    f1.frequency.value = 1300;
+    f1.Q.value = 3;
+    const lp = ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.value = fo.lowpass;
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(0.18 * fo.gain, t + 0.03);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + 0.34);
+    o.connect(f1).connect(g).connect(lp).connect(this.sfx);
+    o.start(t);
+    o.stop(t + 0.4);
+    // the rasp
+    this.burst({ dur: 0.3, gain: 0.06 * fo.gain, type: 'bandpass', freq: 2200, q: 2, delay: fo.delay, attack: 0.02 });
+  }
+
+  /** A gust: wind rising, hissing past and falling away, over about two seconds. */
+  gust(strength = 1) {
+    if (!this.on) return;
+    const k = Math.min(1, Math.max(0.3, strength));
+    this.burst({ dur: 2.2, gain: 0.16 * k, type: 'bandpass', freq: 500, freqEnd: 1400, q: 0.7, attack: 0.7 });
+    this.burst({ dur: 1.6, gain: 0.07 * k, type: 'highpass', freq: 3000, q: 0.5, delay: 0.4, attack: 0.5 });
+  }
+
+  /** Snow running somewhere across the valley, `dist` metres away: a low rumble that comes late. */
+  rumble(dist = 250) {
+    if (!this.on) return;
+    const fo = falloff(dist, 60, 2000);
+    const k = Math.max(0.2, fo.gain);
+    this.burst({ dur: 3.2, gain: 0.3 * k, type: 'lowpass', freq: 220, delay: fo.delay, attack: 0.6 });
+    this.burst({ dur: 2.4, gain: 0.08 * k, type: 'bandpass', freq: 600, q: 0.6, delay: fo.delay + 0.3, attack: 0.5 });
+  }
+
   /** A happy little husky whine. */
   whine() {
     if (!this.on) return;
