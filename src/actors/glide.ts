@@ -55,6 +55,16 @@ export interface GlideProfile {
    *   after the snow takes some of the kick).
    */
   weight?: { stick: number; travel: number; airG: number; settle: number; soak: number; pop: number };
+  /**
+   * Steering with weight (the sled). Unset: the turn follows the input at once (skis).
+   * - `steerIn`: how fast the bars come round towards the input (1/s): about a tenth of a second, so a
+   *   key tap does not snap the machine sideways
+   * - `steerOut`: how fast they come back to centre, or across to the other side (1/s): quicker, so
+   *   letting go or counter-steering never feels late
+   * - `latMax`: the most sideways pull the track and skis hold in a turn (m/s²): the faster you go, the
+   *   wider the turn, instead of the same tight circle at 80 km/h as at 30
+   */
+  handling?: { steerIn: number; steerOut: number; latMax: number };
 }
 
 /**
@@ -78,7 +88,20 @@ export const SLED: GlideProfile = {
   climb: 0,
   traction: 0.68,
   weight: { stick: 4, travel: 0.55, airG: 1.6, settle: 0.5, soak: 0.4, pop: 0.5 },
+  handling: { steerIn: 9, steerOut: 16, latMax: 25 },
 };
+
+/**
+ * One thumb steers and drives the sled: up to go, sideways to steer, back to brake. Pushing it hard over
+ * for a tight turn takes it off "up", which would cut the throttle and leave the sled coasting to a stop
+ * mid-corner. So once it is moving, steering keeps some throttle on: a turn carries you round it. Back
+ * on the stick still brakes, and from a standstill sideways alone does not set off.
+ */
+export const CARRY = { from: 3, share: 0.6 };
+export function sledThrottle(steer: number, throttle: number, fwd: number): number {
+  if (throttle < -0.2 || fwd < CARRY.from) return throttle;
+  return Math.max(throttle, Math.abs(steer) * CARRY.share);
+}
 
 /** how much of the track's bite each surface gives (packed snow is the reference) */
 export const SURFACE_BITE: Record<Surface, number> = { packed: 1, crust: 0.85, powder: 0.7, ice: 0.2 };
@@ -114,6 +137,8 @@ export interface Glider {
   flew: number;
   /** that touchdown's speed into the slope (m/s), whatever the machine; read only by the callout */
   into: number;
+  /** the steering as the machine has it (-1..1): the input, eased in (profiles with `handling`) */
+  steer: number;
 }
 
 const G = 9.81;
@@ -122,7 +147,7 @@ const LOOK = [0.1, 0.2, 0.3];
 const _trees: Tree[] = [];
 
 export const newGlider = (x: number, z: number, yaw: number, t: Terrain): Glider => ({
-  x, y: t.height(x, z), z, vx: 0, vy: 0, vz: 0, yaw, lean: 0, airborne: false, air: 0, landed: 0, bump: 0, surface: 'packed', power: 0, slip: 0, held: false, sinceLand: 99, flew: 0, into: 0,
+  x, y: t.height(x, z), z, vx: 0, vy: 0, vz: 0, yaw, lean: 0, airborne: false, air: 0, landed: 0, bump: 0, surface: 'packed', power: 0, slip: 0, held: false, sinceLand: 99, flew: 0, into: 0, steer: 0,
 });
 
 /**
@@ -159,11 +184,22 @@ export function stepGlider(g: Glider, p: GlideProfile, steer: number, throttle: 
   let fwd = g.vx * fx + g.vz * fz;
   const speed = Math.hypot(g.vx, g.vz);
 
+  // the bars come round over a moment (towards centre, or across, quicker than away from it)
+  const h = p.handling;
+  if (h) {
+    const out = Math.abs(steer) < Math.abs(g.steer) || steer * g.steer < 0;
+    g.steer += (steer - g.steer) * Math.min(1, dt * (out ? h.steerOut : h.steerIn));
+  } else g.steer = steer;
+  steer = g.steer;
+
   if (!g.airborne) {
     // steering: weak when crawling, best at a run, a little less at top speed
     const authority = Math.min(1, Math.abs(fwd) / 4 + 0.15) * (1 - Math.min(0.35, speed / 90));
     const dir = fwd < -0.5 ? -1 : 1;
-    g.yaw -= steer * p.turn * authority * dir * dt;
+    let rate = steer * p.turn * authority * dir;
+    // the faster, the wider: no tighter than the sideways pull the snow can hold (v x yaw rate)
+    if (h && speed > 1) rate = Math.max(-h.latMax / speed, Math.min(h.latMax / speed, rate));
+    g.yaw -= rate * dt;
 
     // gravity along the slope
     let gx = G * n.x * n.y;
