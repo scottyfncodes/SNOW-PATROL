@@ -6,13 +6,13 @@ import { JourneyStage, type StageContext, type StageHost } from '../src/game/jou
 // The staging side of the rides' moments: when the game needs the screen, the caption and the camera
 // give it back at once.
 
-function host() {
+function host(height: (x: number, z: number) => number = () => 0) {
   const calls: string[] = [];
   const cam = new THREE.PerspectiveCamera(55, 1, 0.25, 7000);
   const h: StageHost = {
     scene: new THREE.Scene(),
     camera: cam,
-    height: () => 0,
+    height,
     slope: () => 0,
     particles: { emit: () => {} } as unknown as StageHost['particles'],
     sound: { bark: () => {}, howl: () => {}, caw: () => {}, gust: () => {}, rumble: () => {} },
@@ -29,8 +29,33 @@ function host() {
 const ctx: StageContext = { wind: 0, night: 0, rescue: false, radioFree: true, kodaAboard: true, lowTier: true, reducedMotion: false, chatter: null };
 
 describe('journey stage', () => {
-  it('a landmark leans the camera toward the view, and lets go the moment the game needs the screen', () => {
+  it('a view below you (the valley from the top of the run) turns the camera but does not lift it to the sky', () => {
+    const { h } = host((x, z) => (z < -200 ? 400 : 100));
+    const stage = new JourneyStage(h);
+    const lm = LANDMARKS.find((l) => l.id === 'tannberg-run')!;
+    const r = { x: lm.x, y: 400, z: lm.z, heading: Math.PI, speed: 12 };
+    stage.start({ kind: 'landmark', landmark: lm }, r, ctx);
+    const out = stage.update(1.5, r, ctx);
+    expect(Math.abs(out.lean)).toBeGreaterThan(0.05);
+    expect(out.raise).toBe(0);
+  });
+
+  it('with reduced motion a landmark is named but the camera is left alone', () => {
     const { h, calls } = host();
+    const stage = new JourneyStage(h);
+    const lm = LANDMARKS[0];
+    const r = { x: lm.x, y: 0, z: lm.z, heading: 0, speed: 15 };
+    const still = { ...ctx, reducedMotion: true };
+    stage.start({ kind: 'landmark', landmark: lm }, r, still);
+    const out = stage.update(1.5, r, still);
+    expect(calls).toContain('place');
+    expect(out.lean).toBe(0);
+    expect(out.raise).toBe(0);
+  });
+
+  it('a landmark leans the camera toward the view, and lets go the moment the game needs the screen', () => {
+    // Kessel Bowl rises 300 m over the road
+    const { h, calls } = host((x, z) => (z < -300 ? 300 : 0));
     const stage = new JourneyStage(h);
     const lm = LANDMARKS.find((l) => l.id === 'kessel-bowl')!;
     const r = { x: lm.x, y: 0, z: lm.z, heading: 0, speed: 15 };
@@ -38,10 +63,13 @@ describe('journey stage', () => {
     expect(calls).toContain('place');
     let out = stage.update(1.5, r, ctx);
     expect(Math.abs(out.lean)).toBeGreaterThan(0.05);
+    // and lifts toward the skyline: the landmark is up there, not on the road
+    expect(out.raise).toBeGreaterThan(0.3);
     stage.hush();
     expect(calls).toContain('hush');
     out = stage.update(0.1, r, ctx);
     expect(out.lean).toBe(0);
+    expect(out.raise).toBe(0);
     expect(stage.busy).toBe(false);
   });
 

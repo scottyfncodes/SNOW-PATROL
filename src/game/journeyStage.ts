@@ -62,6 +62,8 @@ export interface StageContext {
 
 /** What the game should do with the camera and Koda this frame. */
 export interface StageOut {
+  /** lift the camera's aim toward the skyline, 0 to 1 */
+  raise: number;
   /** turn the chase camera this far toward something worth seeing (radians, left +) */
   lean: number;
   /** where Koda looks (world point and how far up), or null */
@@ -216,7 +218,7 @@ export class JourneyStage {
 
   update(dt: number, r: Rider, c: StageContext): StageOut {
     const h = this.host;
-    const out: StageOut = { lean: 0, gaze: null };
+    const out: StageOut = { lean: 0, raise: 0, gaze: null };
     const f = fwd(r.heading);
     const rt = right(r.heading);
     for (const s of this.shows) {
@@ -226,7 +228,11 @@ export class JourneyStage {
         case 'landmark': {
           if (c.reducedMotion) break;
           const want = wrap(Math.atan2(-(s.lm.look.x - r.x), -(s.lm.look.z - r.z)) - r.heading);
-          out.lean = THREE.MathUtils.clamp(want, -0.6, 0.6) * smooth(envelope(s.t, d, 1.2, 1.4));
+          const k = smooth(envelope(s.t, d, 1.2, 1.4));
+          out.lean = THREE.MathUtils.clamp(want, -0.6, 0.6) * k;
+          // lift toward a skyline above you (a peak, a bowl); never toward the sky over a view below you
+          const up = Math.atan2(h.height(s.lm.look.x, s.lm.look.z) - r.y, Math.hypot(s.lm.look.x - r.x, s.lm.look.z - r.z));
+          out.raise = k * THREE.MathUtils.clamp(up / 0.2, 0, 1);
           out.gaze = { x: s.lm.look.x, z: s.lm.look.z, up: 0.25 };
           break;
         }

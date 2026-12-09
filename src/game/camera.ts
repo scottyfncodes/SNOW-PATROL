@@ -87,6 +87,9 @@ export class FollowCamera {
    * is worth a glance (journey.ts). Follows only while nobody is steering the camera by hand.
    */
   lean = 0;
+  /** Lift the aim toward the skyline (0 to 1) with the lean: a landmark is up there, not on the road. */
+  raise = 0;
+  private raised = 0;
 
   update(dt: number, pos: THREE.Vector3, heading: number, speed: number) {
     const p = PROFILE[this.mode];
@@ -163,6 +166,8 @@ export class FollowCamera {
     this.aim.set(this.target.x - Math.sin(this.yaw) * reach, this.target.y, this.target.z - Math.cos(this.yaw) * reach);
     // over a crest the ground ahead falls away: never aim below the character's own feet
     this.aim.y = Math.max(this.target.y - p.lift, Math.min(this.target.y, this.terrain.height(this.aim.x, this.aim.z) + p.lift));
+    this.raised += (this.raise - this.raised) * Math.min(1, dt * 2.5);
+    this.aim.y += this.raised * dist * 0.55;
     this.cam.lookAt(this.aim);
   }
 

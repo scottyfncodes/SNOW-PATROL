@@ -572,6 +572,7 @@ export class Game {
     this.journey = newJourney((Math.random() * 2 ** 31) | 0);
     this.kodaGaze = null;
     this.cam.lean = 0;
+    this.cam.raise = 0;
     this.cam.hold = null;
     this.holdId = '';
     this.holdT = 0;
@@ -1870,6 +1871,7 @@ export class Game {
     }
     const out = this.moments.update(dt, rider, ctx);
     this.cam.lean = this.mode === 'sled' ? out.lean : 0;
+    this.cam.raise = this.mode === 'sled' ? out.raise : 0;
     this.kodaGaze = out.gaze;
   }
 

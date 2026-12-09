@@ -44,11 +44,11 @@ export interface Landmark {
  */
 export const LANDMARKS: Landmark[] = [
   { id: 'kessel-bowl', route: 'pass', name: 'Kessel Bowl', line: 'The slope the pass road lives under.', x: -158, z: -92, r: 34, look: { x: -120, z: -400 } },
-  { id: 'tannberg', route: 'resort', name: 'Tannberg', line: "Hollin's roofs, and the lift climbing to the top station.", x: 240, z: 400, r: 34, look: { x: 530, z: -50 } },
+  { id: 'tannberg', route: 'resort', name: 'Tannberg', line: 'The ski mountain. Hollin and the patrol live at its foot.', x: 240, z: 400, r: 34, look: { x: 590, z: -330 } },
   { id: 'kessel-ridge', route: 'bowltrack', name: 'Kessel Ridge', line: 'The start zones, right below the track.', x: -300, z: -440, r: 30, look: { x: -120, z: -390 } },
   { id: 'hornli', route: 'cabintrack', name: 'The Hornli', line: 'Fernhut Cabin sits in its shadow.', x: 715, z: 25, r: 30, look: { x: 860, z: -320 } },
   { id: 'tannberg-run', route: 'piste', name: 'Tannberg Run', line: 'The whole valley below you, Hollin at the bottom.', x: 565, z: -250, r: 36, look: { x: 480, z: 330 } },
-  { id: 'mirror-lake', route: 'lake', name: 'Mirror Lake', line: 'Frozen hard since December.', x: -200, z: 440, r: 34, look: { x: -430, z: 470 } },
+  { id: 'mirror-lake', route: 'lake', name: 'Mirror Lake', line: 'Frozen hard since December.', x: -268, z: 452, r: 30, look: { x: -430, z: 470 } },
 ];
 
 /** What the director needs to know, every frame. */
@@ -72,6 +72,8 @@ export type Beat = { kind: BeatKind } | { kind: 'landmark'; landmark: Landmark }
 export interface JourneyState {
   /** seconds ridden since the last moment (or since the ride began) */
   quiet: number;
+  /** nothing has happened yet this ride (a landmark need not wait for one to settle) */
+  fresh: boolean;
   /** when the next timed moment is due */
   due: number;
   /** seconds since the game last asked something of you */
@@ -111,7 +113,7 @@ function shuffle(s: JourneyState): BeatKind[] {
 }
 
 export function newJourney(seed = 1): JourneyState {
-  const s: JourneyState = { quiet: 0, due: 0, calm: 99, off: 99, riding: false, seen: [], deck: [], last: null, seed };
+  const s: JourneyState = { quiet: 0, fresh: true, due: 0, calm: 99, off: 99, riding: false, seen: [], deck: [], last: null, seed };
   s.due = between(s, JOURNEY.first);
   return s;
 }
@@ -156,6 +158,7 @@ export function stepJourney(s: JourneyState, i: JourneyInput): Beat | null {
       // the ride is over: the next starts quiet, its landmarks fresh
       s.riding = false;
       s.quiet = 0;
+      s.fresh = true;
       s.seen = [];
       s.due = between(s, JOURNEY.first);
     }
@@ -169,19 +172,21 @@ export function stepJourney(s: JourneyState, i: JourneyInput): Beat | null {
 
   // a landmark opens where it is, as long as the last moment was not just now
   const lm = landmarkAt(i, s.seen);
-  if (lm && s.quiet >= JOURNEY.landmarkQuiet) {
+  if (lm && (s.fresh || s.quiet >= JOURNEY.landmarkQuiet)) {
     s.seen.push(lm.id);
     s.quiet = 0;
+    s.fresh = false;
     s.due = between(s, JOURNEY.gap);
     return { kind: 'landmark', landmark: lm };
   }
   if (s.quiet < s.due) return null;
   // a landmark just ahead takes this slot, if it arrives in time
   const soon = landmarkSoon(i, s.seen);
-  if (soon !== null && s.quiet + soon <= JOURNEY.gap[1] && s.quiet >= JOURNEY.landmarkQuiet) return null;
+  if (soon !== null && s.quiet + soon <= JOURNEY.gap[1] && (s.fresh || s.quiet >= JOURNEY.landmarkQuiet)) return null;
   const kind = draw(s, i);
   if (!kind) return null;
   s.quiet = 0;
+  s.fresh = false;
   s.due = between(s, JOURNEY.gap);
   return { kind };
 }

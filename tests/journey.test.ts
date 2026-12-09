@@ -119,6 +119,17 @@ describe('the journey director', () => {
     }
   });
 
+  it('every landmark is seen on its own road, even a road ridden from its start (a short one included)', () => {
+    const at = (r: Ride) => r.beats.filter((b) => b.beat.kind === 'landmark').map((b) => (b.beat as { landmark: { id: string } }).landmark.id);
+    for (const l of LANDMARKS) {
+      const r = ROUTES.find((x) => x.id === l.route)!;
+      for (let seed = 1; seed <= 20; seed++) {
+        const seen = both(r.pts as Pt[]).some((pts) => at(ride(newJourney(seed), pts, PACE[r.kind])).includes(l.id));
+        expect(seen, `${l.id} seed ${seed}`).toBe(true);
+      }
+    }
+  });
+
   it('a stop of a few seconds keeps the ride going; getting off for good starts the next one quiet', () => {
     const s = newJourney(5);
     ride(s, ACROSS.slice(0, 4), PACE.road);
