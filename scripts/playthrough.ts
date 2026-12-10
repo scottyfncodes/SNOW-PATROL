@@ -346,11 +346,15 @@ check('controls', 'Pause', 'Settings returns to the pause menu and Resume closes
   await page.keyboard.up('KeyW');
   counts.realInputs++;
   check('controls', T, 'the sled drives under real throttle (W)', moved.ok, { speedKmh: moved.v.speedKmh, movedM: +Math.hypot(moved.v.position.x - sx.x, moved.v.position.z - sx.z).toFixed(1) });
-  // a moment of the ride: a landmark's caption comes up on the sled, and goes when its time is up
+  // a moment of the ride: a landmark's caption comes up on the sled, and goes when the moment's time is
+  // up. That is game time (4.2 s): on a software renderer the world runs slower than the wall clock, so
+  // wait as long as it takes and measure the caption on the game's own clock
+  const cueAt = (await P((p) => p.game.time)) as number;
   const cued = await P((p) => p.cue('kessel-bowl'));
   const shown = await until(() => page.evaluate(() => !!document.querySelector('.place.on')), (v) => v, 3000);
-  const gone = await until(() => page.evaluate(() => !!document.querySelector('.place.on')), (v) => !v, 15000);
-  check('player_experience', T, 'a ride moment (the Kessel Bowl landmark) shows its caption on the sled, then clears', !!cued && shown.ok && gone.ok);
+  const gone = await until(() => page.evaluate(() => !!document.querySelector('.place.on')), (v) => !v, 120000);
+  const gameSeconds = +(((await P((p) => p.game.time)) as number) - cueAt).toFixed(1);
+  check('player_experience', T, 'a ride moment (the Kessel Bowl landmark) shows its caption on the sled, then clears with the moment (about 4 s of game time)', !!cued && shown.ok && gone.ok && gameSeconds < 6.5, { shown: shown.ok, gone: gone.ok, gameSeconds });
   // and it gives the screen up at once when the game needs it (here a warning comes up mid-caption)
   await P((p) => p.cue('kessel-bowl'));
   const up = await until(() => page.evaluate(() => !!document.querySelector('.place.on')), (v) => v, 3000);
