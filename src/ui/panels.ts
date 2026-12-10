@@ -358,7 +358,7 @@ export class Panels {
       <div class="label set-h">Controls and display</div>
       <div class="setrow"><span>Look speed</span>${seg('look', [['0.6', 'Slow'], ['1', 'Normal'], ['1.5', 'Fast']], String(s.look))}</div>
       <div class="setrow"><span>Look up and down</span>${seg('invertY', [['0', 'Normal'], ['1', 'Inverted']], s.invertY ? '1' : '0')}</div>
-      <div class="setrow"><span>Graphics</span>${seg('quality', [['auto', 'Auto'], ['low', 'Light'], ['high', 'Full']], s.quality)}</div>
+      <div class="setrow stack"><span>Graphics<small>${QUALITY_NOTE[s.quality]}</small></span>${seg('quality', [['auto', 'Auto'], ['battery', 'Battery'], ['balanced', 'Balanced'], ['full', 'Full']], s.quality)}</div>
       ${canVibrate() ? `<div class="setrow"><span>Vibration</span>${seg('vibrate', [['1', 'On'], ['0', 'Off']], s.vibrate ? '1' : '0')}</div>` : ''}
       <div class="label set-h">Assists</div>
       <div class="setrow"><span>Helicopter hover and landing<small>Holds you steady when the stick is centred and sets you down gently</small></span>${seg('heliAssist', [['1', 'On'], ['0', 'Off']], s.heliAssist ? '1' : '0')}</div>
@@ -478,6 +478,13 @@ function slider(key: string, label: string, v: number): string {
   return `<div class="setrow vrow"><label for="set-${key}">${label}</label><span class="vol-wrap"><input class="vol" id="set-${key}" type="range" min="0" max="100" step="5" value="${n}" data-k="${key}" style="--v:${n}%"><output for="set-${key}">${n}</output></span></div>`;
 }
 
+/** What each Graphics choice does, under the row's label. */
+const QUALITY_NOTE: Record<Settings['quality'], string> = {
+  auto: 'Picked for this device; eases off if slow',
+  battery: '30 frames a second, to save battery',
+  balanced: 'Lighter, for phones and small screens',
+  full: 'The sharpest picture and shadows',
+};
 const SET_LABEL: Record<string, string> = {
   muted: 'Mute everything',
   look: 'Look speed',

@@ -283,11 +283,11 @@ check('player_experience', 'Title', 'title screen offers a fresh start', await p
 await click('[data-a=new]', 'Title', 'start a new patrol');
 const s0 = await until(G, (s) => s.state === 'play', 15000);
 check('core_gameplay', 'Title', 'Start your patrol begins play in the lodge', s0.ok, { mode: s0.v.mode, funds: s0.v.funds });
-// Light graphics through the real pause menu (it is a software renderer here)
+// Battery graphics through the real pause menu (it is a software renderer here)
 await tap('Escape');
 check('controls', 'Pause', 'Esc opens the pause menu', !!(await G()).panel);
 await click('.pausemenu [data-a=settings]', 'Pause', 'open Settings from the pause menu');
-await click('.seg[data-k=quality] [data-v=low]', 'Settings', 'choose Light graphics');
+await click('.seg[data-k=quality] [data-v=battery]', 'Settings', 'choose Battery graphics');
 await click('[data-a=back]', 'Settings', 'Done: back to the pause menu');
 await click('.pausemenu [data-a=back]', 'Pause', 'Resume');
 check('controls', 'Pause', 'Settings returns to the pause menu and Resume closes it', !(await G()).panel);
@@ -941,7 +941,7 @@ const report = {
   checks,
   log,
   method:
-    'Real key input and clicks for every action and menu; long journeys skipped with the QA teleport (counted in counts.travelShortcuts); the radio callout timer wound down through the save (counts.timerShortcuts); if the night did not reload Kessel Bowl, new snow is set through the save (counts.snowShortcuts). Chromium headless, SwiftShader (software WebGL), 390x844 touch viewport, Light graphics.',
+    'Real key input and clicks for every action and menu; long journeys skipped with the QA teleport (counted in counts.travelShortcuts); the radio callout timer wound down through the save (counts.timerShortcuts); if the night did not reload Kessel Bowl, new snow is set through the save (counts.snowShortcuts). Chromium headless, SwiftShader (software WebGL), 390x844 touch viewport, Battery graphics.',
   notTested: ['real-device frame rate', 'real touch hardware and haptics on a phone (vibration was observed as a request to navigator.vibrate, not felt)', 'iPhone Safari (this is Chromium)', 'driving and flying the long journeys by hand'],
 };
 writeFileSync(join(outDir, 'playthrough.json'), JSON.stringify(report, null, 1));

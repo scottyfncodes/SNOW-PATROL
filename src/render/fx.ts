@@ -657,7 +657,7 @@ const VEIL_FRAG = /* glsl */ `
 /**
  * A veil of fine snow right in front of the lens, from the vfx.snow flipbook: two layers of the loop
  * (a near, coarser one and a far, finer one half a loop apart) drifting with the wind, over the 3D flakes.
- * It thickens with the snowfall, is all but gone indoors and is not drawn on a dry day or on Light.
+ * It thickens with the snowfall, is all but gone indoors and is not drawn on a dry day or on Battery.
  */
 export class SnowVeil {
   readonly mesh: THREE.Mesh;

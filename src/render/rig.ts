@@ -9,26 +9,46 @@ import { rangeUniforms, snowUniforms } from './terrainView';
 // the high-country air replaces three's fog in every shader (before anything compiles)
 installAtmosphere();
 
+/** The Graphics setting: Auto, or one of the three presets by name. */
+export type QualitySetting = 'auto' | Preset;
+export type Preset = 'battery' | 'balanced' | 'full';
+
 export interface Quality {
+  /** which preset this is (Auto resolves to one of them) */
+  preset: Preset;
   tier: 'low' | 'high';
   pixelRatio: number;
   shadowSize: number;
   trees: number;
   snowflakes: number;
-  /** particles drawn from the FXCraft flipbook atlas (false: the procedural soft disc, for Light) */
+  /** particles drawn from the FXCraft flipbook atlas (false: the procedural soft disc, for Battery) */
   fx: boolean;
+  /** frames drawn per second at most; 0 is the display's own rate */
+  maxFps: number;
 }
 
-export function detectQuality(force: 'auto' | 'low' | 'high' = 'auto'): Quality {
+/**
+ * The three presets. Balanced is the phone budget and Full the desktop one, as before; Battery is the old
+ * Light (plain particle discs) drawn at 30 frames a second, which is what saves a phone's battery.
+ */
+export function presetQuality(preset: Preset, dpr = 1): Quality {
+  if (preset === 'full') return { preset, tier: 'high', pixelRatio: Math.min(dpr, 2), shadowSize: 2048, trees: 1, snowflakes: 3000, fx: true, maxFps: 0 };
+  const low = { tier: 'low' as const, pixelRatio: Math.min(dpr, 1.5), shadowSize: 1024, trees: 0.55, snowflakes: 1400 };
+  return preset === 'battery' ? { preset, ...low, fx: false, maxFps: 30 } : { preset, ...low, fx: true, maxFps: 0 };
+}
+
+/**
+ * The preset a setting starts on. Auto starts a phone or a small screen on Balanced and anything else
+ * on Full: the forest's density is fixed when the valley is built, so the start has to come from the
+ * device. From then on Auto follows measured frame time (AutoQuality), and Rig.adapt the render scale.
+ */
+export function detectQuality(setting: QualitySetting = 'auto'): Quality {
+  const dpr = window.devicePixelRatio || 1;
+  if (setting !== 'auto') return presetQuality(setting, dpr);
   const ua = navigator.userAgent;
   const mobile = /iPhone|iPad|iPod|Android/i.test(ua) || (navigator.maxTouchPoints > 1 && /Macintosh/.test(ua));
-  const dpr = window.devicePixelRatio || 1;
-  const low = force === 'low' || (force === 'auto' && (mobile || Math.min(window.innerWidth, window.innerHeight) < 600));
-  // phones keep the flipbook particles on the low budget; Light (forced) falls back to plain discs
-  const fx = force !== 'low';
-  return low
-    ? { tier: 'low', pixelRatio: Math.min(dpr, 1.5), shadowSize: 1024, trees: 0.55, snowflakes: 1400, fx }
-    : { tier: 'high', pixelRatio: Math.min(dpr, 2), shadowSize: 2048, trees: 1, snowflakes: 3000, fx };
+  const small = Math.min(window.innerWidth, window.innerHeight) < 600;
+  return presetQuality(mobile || small ? 'balanced' : 'full', dpr);
 }
 
 const SKY_VERT = /* glsl */ `
@@ -210,11 +230,13 @@ export class Rig {
   }
 
   /** Lower the resolution when frames run long, raise it again when there is headroom. */
-  adapt(dt: number) {
-    if (dt > 1 / 40) {
+  adapt(wallDt: number) {
+    // judged against the frame rate this preset aims for, so Battery's 30 frames a second is not "slow"
+    const target = this.quality.maxFps || 60;
+    if (wallDt > 1.5 / target) {
       this.slow++;
       this.fast = 0;
-    } else if (dt < 1 / 56) {
+    } else if (wallDt < 1.07 / target) {
       this.fast++;
       this.slow = 0;
     }
@@ -227,6 +249,20 @@ export class Rig {
       this.fast = 0;
       this.resize();
     }
+  }
+
+  /** Change the live parts of the quality: pixel ratio, shadow map and frame cap. The render scale starts again at 1. */
+  setQuality(q: Quality) {
+    const shadow = q.shadowSize !== this.quality.shadowSize;
+    this.quality = q;
+    if (shadow) {
+      this.sun.shadow.mapSize.set(q.shadowSize, q.shadowSize);
+      this.sun.shadow.map?.dispose();
+      this.sun.shadow.map = null;
+    }
+    this.scale = 1;
+    this.slow = this.fast = 0;
+    this.resize();
   }
 
   /** Paint the sky, the light and the air for the time of day and the weather. */

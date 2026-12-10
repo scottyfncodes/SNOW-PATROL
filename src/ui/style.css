@@ -1666,6 +1666,20 @@ body.titled #loading .loading-bar {
 .setrow .seg {
   flex: none;
 }
+/* a row with more choices than fit beside its label: the label on top, the choices shared out below */
+.setrow.stack {
+  flex-wrap: wrap;
+  row-gap: 8px;
+}
+.setrow.stack > span,
+.setrow.stack .seg {
+  flex: 1 1 100%;
+}
+.setrow.stack .seg button {
+  flex: 1 1 0;
+  min-width: 0;
+  padding: 0 4px;
+}
 .set-h {
   margin-top: 14px;
 }
