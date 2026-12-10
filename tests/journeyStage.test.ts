@@ -73,6 +73,36 @@ describe('journey stage', () => {
     expect(stage.busy).toBe(false);
   });
 
+  it("a landmark's caption comes down on the moment's own clock, however slowly the frames come", () => {
+    // the HUD counts real seconds; a phone at 10 fps runs the world at half speed (frame steps are
+    // capped), so a caption it timed would leave while the camera was still on the view
+    for (const step of [1 / 60, 0.05]) {
+      const { h, calls } = host();
+      const stage = new JourneyStage(h);
+      const lm = LANDMARKS[0];
+      const r = { x: lm.x, y: 0, z: lm.z, heading: 0, speed: 15 };
+      stage.start({ kind: 'landmark', landmark: lm }, r, ctx);
+      let t = 0;
+      while (!calls.includes('hush') && t < 10) {
+        stage.update(step, r, ctx);
+        t += step;
+      }
+      // down as the camera eases back, the same moment at any frame rate, and the moment itself runs on
+      expect(t).toBeGreaterThan(4.1);
+      expect(t).toBeLessThan(4.3);
+      expect(stage.busy).toBe(true);
+    }
+  });
+
+  it('a landmark that is cleared away takes its caption with it', () => {
+    const { h, calls } = host();
+    const stage = new JourneyStage(h);
+    const lm = LANDMARKS[0];
+    stage.start({ kind: 'landmark', landmark: lm }, { x: lm.x, y: 0, z: lm.z, heading: 0, speed: 15 }, ctx);
+    stage.clear();
+    expect(calls).toContain('hush');
+  });
+
   it('an animal already running finishes its run through a hush', () => {
     const { h, calls } = host();
     const stage = new JourneyStage(h);

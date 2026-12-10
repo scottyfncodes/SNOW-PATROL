@@ -27,7 +27,7 @@ export interface StageHost {
   };
   say: {
     radio(who: string, text: string, secs: number): void;
-    place(name: string, line: string): void;
+    place(name: string, line: string, secs: number): void;
     toast(text: string, kind: '', secs: number): void;
     /** take the place caption down */
     hush(): void;
@@ -91,10 +91,17 @@ type Show =
   | { kind: 'spindrift'; t: number; along: { x: number; z: number }; at: { x: number; z: number }; wind: { x: number; z: number } }
   | { kind: 'sluff'; t: number; x: number; z: number; dx: number; dz: number; dist: number }
   | { kind: 'koda'; t: number; howl: boolean; side: number; told: boolean }
-  | { kind: 'landmark'; t: number; lm: Landmark };
+  | { kind: 'landmark'; t: number; lm: Landmark; said: boolean };
 
 /** How long each lasts, seconds. */
 const LENGTH: Record<Show['kind'], number> = { elk: 7, raven: 4.6, hare: 4, spindrift: 3.4, sluff: 5.5, koda: 3, landmark: 5 };
+/**
+ * A landmark's caption comes down at this point in its moment, on the moment's own clock, as the camera
+ * eases back. The HUD counts its own lines in real seconds (a slow frame rate must not cut reading time),
+ * so a caption it timed would leave early on a slow phone while the camera was still on the view. Its own
+ * timeout is only a backstop.
+ */
+const CAPTION = 4.2;
 
 export class JourneyStage {
   private shows: Show[] = [];
@@ -147,8 +154,8 @@ export class JourneyStage {
     const side = Math.random() < 0.5 ? -1 : 1;
     switch (b.kind) {
       case 'landmark':
-        h.say.place(b.landmark.name, b.landmark.line);
-        this.shows.push({ kind: 'landmark', t: 0, lm: b.landmark });
+        h.say.place(b.landmark.name, b.landmark.line, CAPTION * 3);
+        this.shows.push({ kind: 'landmark', t: 0, lm: b.landmark, said: false });
         return;
       case 'radio':
         if (c.chatter) h.say.radio(c.chatter.who, c.chatter.text, 4.5);
@@ -226,6 +233,10 @@ export class JourneyStage {
       const d = LENGTH[s.kind];
       switch (s.kind) {
         case 'landmark': {
+          if (!s.said && s.t >= CAPTION) {
+            s.said = true;
+            h.say.hush();
+          }
           if (c.reducedMotion) break;
           const want = wrap(Math.atan2(-(s.lm.look.x - r.x), -(s.lm.look.z - r.z)) - r.heading);
           const k = smooth(envelope(s.t, d, 1.2, 1.4));
@@ -413,6 +424,7 @@ export class JourneyStage {
 
   /** Everything off the stage (a new patrol, leaving the sled for good). */
   clear() {
+    if (this.shows.some((s) => s.kind === 'landmark' && !s.said)) this.host.say.hush();
     for (const s of this.shows) this.remove(s);
     this.shows = [];
     for (const o of this.posed) this.host.scene.remove(o);

@@ -22,6 +22,8 @@ await page.waitForFunction(() => window.patrol, null, { timeout: 180000 });
 await page.waitForTimeout(3500);
 await page.screenshot({ path: `${out}-0title.png` });
 await page.click('[data-a=new]');
+// the new patrol starts a moment after the click: wait for it, not for a fixed pause
+await page.waitForFunction(() => window.patrol?.game?.p?.active?.id === 'intro', null, { timeout: 120000, polling: 100 });
 await page.waitForTimeout(1500);
 const P = (f, a) => page.evaluate(f, a);
 const shot = async (name, setup, wait = 2200) => {

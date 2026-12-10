@@ -19,6 +19,8 @@ await page.reload();
 await page.waitForFunction(() => window.patrol, null, { timeout: 120000 });
 await page.waitForTimeout(800);
 await page.click('[data-a=new]');
+// the new patrol starts a moment after the click: wait for it, not for a fixed pause
+await page.waitForFunction(() => window.patrol?.game?.p?.active?.id === 'intro', null, { timeout: 120000, polling: 100 });
 await page.waitForTimeout(1500);
 // out on the open snow below the station, the camera side-on
 await page.evaluate(() => {
