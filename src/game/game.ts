@@ -4,6 +4,8 @@ import { AudioEngine } from '../audio/audio';
 import { Input } from '../core/input';
 import { BUZZ, buzz, HitStop, LANDING } from './feel';
 import { FIND_EYE, FIND_GRACE, FIND_SECONDS, findShot, type FindShot } from './findBeat';
+import { chatterLine, LANDMARKS, newJourney, stepJourney, type BeatKind, type JourneyState } from './journey';
+import { JourneyStage, type Rider, type StageContext } from './journeyStage';
 import { CARD_BEAT, doorOf, EXIT_SECONDS, faceYaw, FOLLOW_MAX, placePatient, wearsBlanket, type Spot } from './rescueBeat';
 import { BENCH_FIRE_AT, BENCH_LEGS, BENCH_SECONDS, benchPose, summarise, worstFrames, type BenchSeg, type FrameSample } from './bench';
 import { coach, learned, type CoachId, type CoachState } from './coach';
@@ -169,6 +171,15 @@ export class Game {
   private feelTail = 0;
   /** the find (Koda reaching the one he tracked): the shot and how long it has held; null otherwise */
   private find: { t: number; shot: FindShot; who: { x: number; z: number }; held: boolean } | null = null;
+  /** the rides between jobs: when a small moment happens (journey.ts), and staging it */
+  private journey: JourneyState = newJourney((Math.random() * 2 ** 31) | 0);
+  private moments!: JourneyStage;
+  /** every moment staged this session, with the time and whether the game was asking something then (QA) */
+  private journeyLog: { t: number; kind: string; busy: boolean; x: number; z: number }[] = [];
+  /** small talk heard lately, so it does not come round again soon */
+  private heard: string[] = [];
+  /** where Koda is looking for the journey's moment, if he is */
+  private kodaGaze: { x: number; z: number; up: number; howl?: boolean } | null = null;
   /** the one you brought in, walking from the sled into the clinic after the hand-over */
   private patientExit: { t: number; from: Spot; door: Spot; mesh: PatrollerMesh } | null = null;
   private patientStride = 0;
@@ -320,6 +331,26 @@ export class Game {
     this.modelled.props = PROP_IDS.every((id) => models[id]);
     this.modelled.lift = this.world.liftModelled;
     this.particles = new Particles(this.rig.quality.tier === 'low' ? 1600 : 2600);
+    this.moments = new JourneyStage({
+      scene: this.rig.scene,
+      camera: this.rig.camera,
+      height: (x, z) => this.terrain.height(x, z),
+      slope: (x, z) => this.terrain.slope(x, z),
+      particles: this.particles,
+      sound: {
+        bark: (d) => this.audio.bark(d),
+        howl: (d) => this.audio.howl(d),
+        caw: (d) => this.audio.caw(d),
+        gust: (k) => this.audio.gust(k),
+        rumble: (d) => this.audio.rumble(d),
+      },
+      say: {
+        radio: (who, text, secs) => this.hud.radio(who, text, secs, true),
+        place: (name, line) => this.hud.place(name, line),
+        toast: (text, kind, secs) => this.hud.toast(text, kind, secs),
+        hush: () => this.hud.placeOff(),
+      },
+    });
     this.loadFxAtlas();
     this.loadSnowVeil();
     this.snowfall = new Snowfall(this.rig.quality.snowflakes);
@@ -537,6 +568,11 @@ export class Game {
     this.watching = 0;
     this.watchSkip = false;
     this.find = null;
+    this.moments.clear();
+    this.journey = newJourney((Math.random() * 2 ** 31) | 0);
+    this.kodaGaze = null;
+    this.cam.lean = 0;
+    this.cam.raise = 0;
     this.cam.hold = null;
     this.holdId = '';
     this.holdT = 0;
@@ -1774,7 +1810,93 @@ export class Game {
       this.updateKodaLife(dt);
       if (!this.bench) this.updatePatrolDay(dt);
     }
+    if (!this.bench) this.updateJourney(dt);
     this.playView(dt);
+  }
+
+  /**
+   * The rides between jobs: one small moment every 25-40 s of riding (an elk across the road, a raven,
+   * Koda howling back at the wind, chatter, a landmark as you crest), never while the game is asking
+   * something of you. journey.ts decides when and which; journeyStage.ts stages it.
+   */
+  private updateJourney(dt: number) {
+    const s = this.sled;
+    const rider: Rider = this.mode === 'sled' ? { x: s.x, y: s.y, z: s.z, heading: s.yaw, speed: glideSpeed(s) } : { ...this.pos2(), y: this.focusPos().y, heading: this.headingNow(), speed: 0 };
+    const active = this.p.active;
+    const ctx: StageContext = {
+      wind: this.cond.wind,
+      night: this.rig.night,
+      rescue: !!active && (active.id === 'intro' || active.id === 'skier' || active.id === 'pepper'),
+      radioFree: !this.hud.talking,
+      kodaAboard: this.dog.mode === 'ride' && this.mode === 'sled',
+      lowTier: this.rig.quality.tier === 'low',
+      reducedMotion: this.cam.reduced,
+      chatter: null,
+    };
+    const busy =
+      this.hud.asking ||
+      (this.lastActId !== null && this.lastActId !== 'pet') ||
+      this.watching > 0 ||
+      !!this.find ||
+      this.hitStop.running ||
+      this.slowT > 0 ||
+      (this.pack.fired && !this.pack.done) ||
+      !!this.ops.burial ||
+      !!this.ops.search ||
+      !!this.later;
+    const beat = stepJourney(this.journey, {
+      dt,
+      onSled: this.mode === 'sled' && !this.qaView && this.indoors < 0.5,
+      busy,
+      x: rider.x,
+      z: rider.z,
+      heading: rider.heading,
+      speed: rider.speed,
+      can: (k) => {
+        if (k === 'radio' && !ctx.chatter) {
+          const w = this.p.weather.kind ?? null;
+          ctx.chatter = chatterLine({ mission: active?.id ?? null, weather: w, night: this.rig.night > 0.5, windy: this.cond.wind > 0.35, done: Object.keys(this.p.completed) }, this.heard, Math.random());
+        }
+        return this.moments.can(k, rider, ctx);
+      },
+    });
+    if (busy) this.moments.hush();
+    if (beat) {
+      this.journeyLog.push({ t: +this.p.played.toFixed(2), kind: beat.kind === 'landmark' ? `landmark:${beat.landmark.id}` : beat.kind, busy, x: Math.round(rider.x), z: Math.round(rider.z) });
+      if (beat.kind === 'radio' && ctx.chatter) {
+        this.heard.push(ctx.chatter.text);
+        if (this.heard.length > 8) this.heard.shift();
+      }
+      this.moments.start(beat, rider, ctx);
+    }
+    const out = this.moments.update(dt, rider, ctx);
+    this.cam.lean = this.mode === 'sled' ? out.lean : 0;
+    this.cam.raise = this.mode === 'sled' ? out.raise : 0;
+    this.kodaGaze = out.gaze;
+  }
+
+  /** QA: stage a journey moment now, where you are (as if the director had drawn it). */
+  private cueMoment(kind: string): boolean {
+    const s = this.sled;
+    const rider: Rider = { x: s.x, y: s.y, z: s.z, heading: s.yaw, speed: Math.max(glideSpeed(s), 10) };
+    const ctx: StageContext = { wind: this.cond.wind, night: this.rig.night, rescue: false, radioFree: true, kodaAboard: this.dog.mode === 'ride', lowTier: this.rig.quality.tier === 'low', reducedMotion: this.cam.reduced, chatter: { who: 'Dispatch', text: 'Kessel Patrol, radio check. Loud and clear, Vince.' } };
+    const lm = LANDMARKS.find((l) => l.id === kind);
+    if (lm) {
+      this.moments.start({ kind: 'landmark', landmark: lm }, rider, ctx);
+      return true;
+    }
+    const k = kind as BeatKind;
+    if (k !== 'radio' && k !== 'koda' && !this.moments.can(k, rider, ctx)) return false;
+    this.moments.start({ kind: k }, rider, ctx);
+    return true;
+  }
+
+  /** Koda's head toward the journey's moment, from where he is and which way he faces. */
+  private gazeFrom(x: number, z: number, yaw: number): { yaw: number; up: number; howl?: boolean } | null {
+    const g = this.kodaGaze;
+    if (!g) return null;
+    const a = Math.atan2(-(g.x - x), -(g.z - z)) - yaw;
+    return { yaw: Math.atan2(Math.sin(a), Math.cos(a)), up: g.up, howl: g.howl };
   }
 
   /** The keys that open menus or change what you are doing (not during the benchmark). */
@@ -2923,6 +3045,7 @@ export class Game {
       dm.group.visible = true;
       dm.group.position.copy(rack).y -= 0.45;
       dm.group.quaternion.copy(this.sledMesh.group.quaternion);
+      dm.gaze = this.gazeFrom(rack.x, rack.z, this.sled.yaw);
       dm.animate('ride', 0, dt);
     } else if (d.mode === 'ride' && this.mode === 'heli') {
       dm.group.visible = false;
@@ -2930,6 +3053,7 @@ export class Game {
       dm.group.visible = true;
       dm.group.position.set(d.x, d.y + (inLodge(d.x, d.z) ? 0.32 : 0), d.z);
       dm.group.quaternion.setFromAxisAngle(UP, d.yaw);
+      dm.gaze = d.mode === 'follow' ? this.gazeFrom(d.x, d.z, d.yaw) : null;
       // jumping down out of the sled or the helicopter
       if (this.dogLeap) {
         const L = this.dogLeap;
@@ -3833,6 +3957,14 @@ export class Game {
       motion: () => ({ reduced: this.cam.reduced, shake: this.cam.shakeScale }),
       /** the last hit-stop as the game ran it, frame by frame: each frame's wall seconds and the world seconds it advanced */
       feel: () => this.feelTrace.map((f) => ({ ...f })),
+      /**
+       * The rides between jobs (QA): the director's state and every moment staged so far this session;
+       * `cue(kind)` stages one now where you are (a landmark by its id), as the director would.
+       */
+      journey: () => ({ quiet: this.journey.quiet, due: this.journey.due, riding: this.journey.riding, seen: [...this.journey.seen], log: this.journeyLog.map((l) => ({ ...l })) }),
+      cue: (kind: string) => this.cueMoment(kind),
+      /** the valley's animals in a row, for the art bible (a new patrol clears them) */
+      lineup: (x: number, z: number, yaw: number) => this.moments.lineup(x, z, yaw),
       /** the Kessel kit (QA): how much is placed, in how many draw calls, and the pieces nearest a point */
       /** which code-built meshes the MeshCraft models replaced */
       models: () => ({ ...this.modelled }),

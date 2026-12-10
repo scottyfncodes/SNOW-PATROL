@@ -1170,19 +1170,19 @@
   },
   {
    "path": "kessel-art-bible.pdf",
-   "bytes": 6887545,
+   "bytes": 7155723,
    "tools": "DesignCraft layout and PDF export (Playwright captures of the game, colour tokens from the code)",
    "status": "shipped",
    "notes": "The art bible, edition 2: the canonical visual reference, 20 pages. Built by art/bible/build_bible.py from art/bible/captures (capture.mjs) and art/bible/tokens.json (tokens.ts); fonts pinned in art/bible/fonts.json; review in art/bible/QA.md. Supersedes edition 1 (dark slate).",
-   "sha256": "5ae5e4f172b38a9d84e50cf337c128b5322d805c964751700f421b82e4b8359b"
+   "sha256": "fadc3d75d42fbf2bf6fd3d7317f4fe138976460810052f00931ce2f667312c13"
   },
   {
    "path": "bible/kessel-art-bible.designcraft",
-   "bytes": 4347209,
+   "bytes": 4468669,
    "tools": "DesignCraft",
    "status": "source",
    "notes": "The editable layout of the art bible (open beside a Document Fonts folder holding the fonts in art/bible/fonts.json)",
-   "sha256": "c70840cbfdf64f82157da562bb973977b2acfa626aba7f53d7a2b22955cd396b"
+   "sha256": "fb0638e2fcba10e64b25a800b0ac45bff361e906055b2f35597922faea121e12"
   },
   {
    "path": "bible/qa-contact-sheet.jpg",

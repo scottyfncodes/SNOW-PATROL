@@ -1,3 +1,13 @@
+# Captures re-taken for the paid-game polish, phase 3 stage 2: the rides between jobs (2026-12-09)
+
+The rides gain the valley's animals, built like the people from faceted gems and cylinders in kit colours
+through `grade()`: a bull and a cow elk in weathered timber (`PAL.log`, `logLight`, `logDark`, the rack in
+`PAL.wood`), a snowshoe hare in `PAL.white` with `PAL.dark` ear tips and eye, and a raven in `PAL.dark`.
+Page 12 shows them staged in a row with Vince for scale (`env-wildlife`). On the HUD a landmark's name comes
+up once as you pass it: a small field-notebook card under the top bar, the name in tracked Jost caps in the
+nav pencil and one line of Courier Prime in graphite; page 9's `ui-hud-sled` now shows it. No palette, type,
+token or shader changed; `tokens.json` is unchanged. Every capture re-taken.
+
 # Captures re-taken for the paid-game polish, phase 2: the first ten minutes (2026-12-08)
 
 A new patrol now opens on a guided rescue with coaching tags: cream paper luggage tags in Jost with a small

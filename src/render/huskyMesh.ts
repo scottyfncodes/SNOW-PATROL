@@ -61,6 +61,12 @@ export class HuskyMesh {
   private roles: Record<string, THREE.Material> = {};
   /** true once the MeshCraft model (public/models/rs_koda.glb) is in */
   modelled = false;
+  /**
+   * Where Koda is looking, over whatever he is doing (the rides between jobs: an elk across the road, a
+   * raven overhead, a howl back at the wind): head yaw from his body (left +), and how far up; null to
+   * look where the pose looks. `howl` lifts the muzzle to the sky with the mouth round.
+   */
+  gaze: { yaw: number; up: number; howl?: boolean } | null = null;
   private zzz: THREE.Group;
   private t = Math.random() * 10;
   private wag = 0;
@@ -579,6 +585,12 @@ export class HuskyMesh {
         }
         headZ = this.tilt;
       }
+    }
+    if (this.gaze) {
+      headY = THREE.MathUtils.clamp(this.gaze.yaw, -1.2, 1.2);
+      headX += this.gaze.up;
+      headZ = 0;
+      if (this.gaze.howl) mouth = 0.55;
     }
     const k = Math.min(1, dt * 12);
     const L = (a: number, b: number) => a + (b - a) * k;

@@ -439,7 +439,7 @@ def p_ui_hud(sp):
     head(sp, "INTERFACE  ·  2", "The HUD: as little as possible", "A floating stick under the left thumb, look anywhere on the right, one big act button, a few chips. The radio speaks in a single line of Courier Prime.")
     fw = 400
     figure(sp, [M, 196, M + fw, 196 + fw * 0.625], "ui-hud-foot", "capture", "ui-hud-foot · on foot, a dispatch line on the radio")
-    figure(sp, [M + fw + 16, 196, M + 2 * fw + 16, 196 + fw * 0.625], "ui-hud-sled", "capture", "ui-hud-sled · on the snowmobile")
+    figure(sp, [M + fw + 16, 196, M + 2 * fw + 16, 196 + fw * 0.625], "ui-hud-sled", "capture", "ui-hud-sled · on the snowmobile, a landmark named as you pass")
     figure(sp, [M, 196 + fw * 0.625 + 40, M + fw, 196 + fw * 0.625 * 2 + 40], "ui-hud-heli", "capture", "ui-hud-heli · the helicopter over Kessel Bowl")
     figure(sp, [W - M - 180, 196, W - M, 196 + 180 * 2.164], "phone-hud", "capture", "phone-hud · iPhone-sized, upright")
     x2 = M + fw + 16
@@ -450,6 +450,7 @@ def p_ui_hud(sp):
         "In play the HUD is written in a field notebook: cream graph paper, a kraft board edge, graphite text, red pencil for the patrol, the blue nav pencil for the waypoint. On a phone the controls that apply now (Get off, Skis, Koda) are 56 px round buttons on an arc round the act button; Pet Koda is a small paper act button.",
         "Top: one bar edge to edge (the clock and temperature, the danger number, funds, then Map and Pause at 44 px); under it the compass and the waypoint's tag, in Plex Mono.",
         "The radio sits centred above the controls; toasts centred near the top in tracked caps (mint good, mustard warning). No minimap, no health bars: poles, beacons and the route line carry the rest.",
+        "On a ride, a landmark's name comes up once as you pass it: a small notebook card under the top bar, the name in tracked Jost caps in the nav pencil, one line of Courier Prime. It never shares the screen with a prompt.",
     ], size=9.2, gap=4)
 
 
@@ -510,11 +511,11 @@ def p_vince(sp):
 
 
 def p_koda(sp):
-    chrome(sp, 12, "PEOPLE", "src/render/huskyMesh.ts · art/3d/scripts/patrol_people.py (rs_koda, rs_villager) · src/render/missionProps.ts (Greta, Nils, the van driver)")
+    chrome(sp, 12, "PEOPLE", "src/render/huskyMesh.ts · art/3d/scripts/patrol_people.py (rs_koda, rs_villager) · src/render/missionProps.ts (Greta, Nils, the van driver) · src/render/wildlife.ts")
     head(sp, "PEOPLE  ·  KODA AND HOLLIN", "Koda, and the people you help", "Koda is a grey-and-white husky with one ear that has never once stood up. The villagers share Vince's skeleton but wear their own knitted cardigans.")
-    figure(sp, [M, 196, M + 420, 196 + 420 * 0.625], "env-koda", "staged", "env-koda · close camera, Koda at Vince's side")
-    figure(sp, [M + 436, 196, W - M, 196 + 420 * 0.625], "env-cast", "staged", "env-cast · lineup staged in engine: the game's own villager models moved into one frame")
-    y = 196 + 420 * 0.625 + 44
+    figure(sp, [M, 196, M + 420, 196 + 420 * 0.5], "env-koda", "staged", "env-koda · close camera, Koda at Vince's side")
+    figure(sp, [M + 436, 196, W - M, 196 + 420 * 0.5], "env-cast", "staged", "env-cast · lineup staged in engine: the game's own villager models moved into one frame")
+    y = 196 + 420 * 0.5 + 40
     cw = 420
     h3(sp, M, y, cw, "KODA: THE SPEC")
     rows = [("Coat", "Grey #6A737E crown, saddle and mask over white #ECEAE5 (bib, belly, legs), on one smooth barrel"), ("Ears", "Right ear stands tall; the left flops over. Always the left."),
@@ -534,11 +535,25 @@ def p_koda(sp):
     for n, v in ppl:
         d.text(sp, [x2, yy, x2 + 120, yy + 11], n.upper(), J, "SemiBold", 7.5, BTN, tracking=160)
         d.text(sp, [x2 + 124, yy, W - M, yy + 30], v, J, "Regular", 8.8, INK, leading=11.5)
-        yy += 34
-    bullets(sp, [x2, yy + 6, W - M, 760], [
+        yy += 26
+    bullets(sp, [x2, yy + 4, W - M, yy + 62], [
         "Villagers: a knitted cardigan with a Fair Isle yoke, a button band, ribbed cuffs, elbow patches, fur-cuffed boots. No shell, no patrol gear.",
         "Every person is carved like Vince, smooth shaded, and carries the same snow dusting. Each has one strong jacket colour so they read across a slope.",
     ], size=8.8, gap=3)
+    # the valley's animals: the rides between jobs (src/render/wildlife.ts)
+    ay = yy + 66
+    aw = 236
+    figure(sp, [x2, ay, x2 + aw, ay + aw * 0.5], "env-wildlife", "staged", "env-wildlife · the valley's animals, Vince for scale")
+    x3 = x2 + aw + 16
+    h3(sp, x3, ay, W - M - x3, "THE VALLEY'S ANIMALS")
+    beasts = [("Elk", "Bull and cow in weathered timber (#7D6150, a pale rump, a dark shaggy neck), the rack in wood. They cross the road ahead at a canter; a raven may ride the bull."),
+              ("Snowshoe hare", "Winter white, black ear tips, a dark eye; a little larger than life. It bolts with a puff of snow on every bound."),
+              ("Raven", "One dark wedge-tailed bird: flaps in bursts, glides over the sled. All three in kit colours through grade(), baked to a few draw calls.")]
+    yy2 = ay + 17
+    for n, v in beasts:
+        d.text(sp, [x3, yy2, x3 + 100, yy2 + 11], n.upper(), J, "SemiBold", 7.5, BTN, tracking=160)
+        d.text(sp, [x3 + 104, yy2, W - M, yy2 + 34], v, J, "Regular", 8.4, INK, leading=10.6)
+        yy2 += 34
 
 
 def p_station(sp):

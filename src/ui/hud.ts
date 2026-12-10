@@ -62,6 +62,9 @@ export class Hud {
   private radioEl: HTMLElement;
   private radioT = 0;
   private toastEl: HTMLElement;
+  /** a landmark's name on the way, like a caption in a field notebook */
+  private placeEl: HTMLElement;
+  private placeT = 0;
   private toastT = 0;
   private alertEl: HTMLElement;
   private scanEl: HTMLElement;
@@ -84,7 +87,9 @@ export class Hud {
   private cond: HTMLElement;
   private compassW = 0;
   private cache = new Map<string, string>();
-  private queue: { who: string; text: string; secs: number }[] = [];
+  private queue: { who: string; text: string; secs: number; idle?: boolean }[] = [];
+  /** the line up now is small talk */
+  private idleUp = false;
 
   constructor(parent: HTMLElement, input: Input) {
     this.root = el('div', 'hud hidden');
@@ -196,6 +201,9 @@ export class Hud {
     this.radioEl = el('div', 'radio housing');
     this.toastEl = el('div', 'toast housing');
     this.alertEl = el('div', 'alert housing');
+    this.placeEl = el('div', 'place housing');
+    this.placeEl.setAttribute('role', 'status');
+    this.placeEl.setAttribute('aria-live', 'polite');
     // screen readers: the radio and the toasts are read out as they arrive, an incoming call at once;
     // the objective is read when it changes (it is only rewritten when it does)
     this.radioEl.setAttribute('role', 'log');
@@ -222,7 +230,7 @@ export class Hud {
     this.coachEl.setAttribute('aria-live', 'polite');
     this.coachText = this.coachEl.querySelector('.t') as HTMLElement;
 
-    this.root.append(this.speedLines, stack, cond, actions, this.speedo, this.aimEl, this.beaconEl, this.alertEl, this.scanEl, this.altEl, this.hintEl, this.coachEl, this.popEl);
+    this.root.append(this.speedLines, stack, cond, actions, this.speedo, this.aimEl, this.beaconEl, this.alertEl, this.scanEl, this.altEl, this.hintEl, this.coachEl, this.popEl, this.placeEl);
     window.addEventListener('resize', () => this.layout());
     // the instruments widen when the funds gain a digit: the compass moves over for them
     if (typeof ResizeObserver === 'function') new ResizeObserver(() => this.layout()).observe(cond);
@@ -675,9 +683,14 @@ export class Hud {
     if (this.radioT > 0) this.radioT = Math.max(this.radioT, secs);
   }
 
-  /** A line on the radio, subtitled; lines queue. */
-  radio(who: string, text: string, secs = 4.5) {
-    this.queue.push({ who, text, secs });
+  /** A line on the radio, subtitled; lines queue. `idle`: small talk, which any other line cuts short. */
+  radio(who: string, text: string, secs = 4.5, idle = false) {
+    // the story never waits behind small talk
+    if (!idle && this.idleUp && this.radioT > 0) {
+      this.radioT = 0;
+      this.idleUp = false;
+    }
+    this.queue.push({ who, text, secs, idle });
     // never let the radio fall far behind what is happening
     while (this.queue.length > 2) this.queue.shift();
     if (this.radioT <= 0) this.nextRadio();
@@ -687,6 +700,7 @@ export class Hud {
   cutRadio() {
     this.queue.length = 0;
     this.radioT = 0;
+    this.idleUp = false;
     this.radioEl.classList.remove('on');
   }
 
@@ -699,6 +713,7 @@ export class Hud {
     this.radioEl.innerHTML = `<span class="who">${n.who}</span>${n.text}`;
     this.radioEl.classList.add('on');
     this.radioT = n.secs;
+    this.idleUp = !!n.idle;
     this.onLine?.(n.who, n.text);
     return true;
   }
@@ -707,6 +722,30 @@ export class Hud {
     this.toastEl.textContent = text;
     this.toastEl.className = `toast housing on ${kind}`;
     this.toastT = secs;
+  }
+
+  /** A view on the way (a landmark as you crest): its name and one line, under the top bar, briefly. */
+  place(name: string, line: string, secs = 4.2) {
+    this.placeEl.innerHTML = `<div class="n"></div><div class="l"></div>`;
+    (this.placeEl.querySelector('.n') as HTMLElement).textContent = name;
+    (this.placeEl.querySelector('.l') as HTMLElement).textContent = line;
+    this.placeEl.classList.add('on');
+    this.placeT = secs;
+  }
+
+  /** Take the place caption down now (the game needs the screen). */
+  placeOff() {
+    if (this.placeT <= 0) return;
+    this.placeT = 0;
+    this.placeEl.classList.remove('on');
+  }
+
+  /**
+   * The game is asking something of you, or warning you: a coach prompt, a call coming in, a warning,
+   * a chapter card (the rides' small moments wait for these to pass).
+   */
+  get asking(): boolean {
+    return this.coachId !== '' || this.alertEl.classList.contains('on') || (this.toastT > 0 && this.toastEl.classList.contains('warn')) || !!this.chapterEl;
   }
 
   /** A call coming in: Accept or Later. */
@@ -734,6 +773,8 @@ export class Hud {
     this.radioEl.classList.remove('on');
     this.toastT = 0;
     this.toastEl.classList.remove('on');
+    this.placeT = 0;
+    this.placeEl.classList.remove('on');
     this.clearAlert();
     this.setScan(null, 0);
     this.chapterEl?.remove();
@@ -760,6 +801,10 @@ export class Hud {
     if (this.toastT > 0) {
       this.toastT -= dt;
       if (this.toastT <= 0) this.toastEl.classList.remove('on');
+    }
+    if (this.placeT > 0) {
+      this.placeT -= dt;
+      if (this.placeT <= 0) this.placeEl.classList.remove('on');
     }
   }
 }
