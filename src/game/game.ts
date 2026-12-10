@@ -346,7 +346,7 @@ export class Game {
       },
       say: {
         radio: (who, text, secs) => this.hud.radio(who, text, secs, true),
-        place: (name, line) => this.hud.place(name, line),
+        place: (name, line, secs) => this.hud.place(name, line, secs),
         toast: (text, kind, secs) => this.hud.toast(text, kind, secs),
         hush: () => this.hud.placeOff(),
       },
