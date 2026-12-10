@@ -549,9 +549,32 @@ check('controls', 'Pause', 'Settings returns to the pause menu and Resume closes
   const stopped = await until(lessons, (l) => l.seen.includes('ski-stop'), 120000);
   await page.keyboard.up('KeyS');
   check('controls', T, 'holding S snowploughs the skier to a stop on the steep (a full plough on the keys)', stopped.ok, { speed: +(await speed()).toFixed(1) });
-  // let them run again: the jump lesson, and a pop (Space held, then let go)
-  const jumpUp = await until(lessons, (l) => l.up === 'ski-jump', 60000);
-  check('player_experience', T, 'rolling again: the jump lesson, pointing at JUMP', jumpUp.ok, jumpUp.v);
+  // run again as a player would: point the skis down the fall line (A and D) and push off (W). A skier
+  // stopped across the slope does not roll by themselves (the edges hold), and skating alone tops out
+  // below the jump lesson's 5 m/s, so only a run down the hill brings it up
+  const fallError = () =>
+    P((p) => {
+      const g = p.game.skis;
+      const n = p.game.terrain.normal(g.x, g.z);
+      const want = Math.atan2(-n.x, -n.z);
+      return Math.atan2(Math.sin(want - g.yaw), Math.cos(want - g.yaw));
+    }) as Promise<number>;
+  counts.realInputs++;
+  counts.holds++;
+  await page.keyboard.down('KeyW');
+  const t0Run = Date.now();
+  let jumpUp = { ok: false, v: await lessons() };
+  while (Date.now() - t0Run < 60000) {
+    jumpUp.v = await lessons();
+    if (jumpUp.v.up === 'ski-jump') break;
+    const e = await fallError();
+    // D turns right (the heading's angle falls), A left
+    if (Math.abs(e) > 0.35) await tap(e < 0 ? 'KeyD' : 'KeyA', 250);
+    else await sleep(250);
+  }
+  await page.keyboard.up('KeyW');
+  jumpUp.ok = jumpUp.v.up === 'ski-jump';
+  check('player_experience', T, 'running again down the fall line: the jump lesson, pointing at JUMP', jumpUp.ok, { ...jumpUp.v, speed: +(await speed()).toFixed(1) });
   await shot('lesson-jump');
   await tap('Space', 700);
   const jumped = await until(lessons, (l) => l.seen.includes('ski-jump'), 10000);
