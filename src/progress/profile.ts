@@ -4,6 +4,7 @@ import { knownMission, mission, MISSIONS, WIND_LOADS } from '../missions/catalog
 import '../missions/calls';
 import type { ControlDay } from '../missions/control';
 import { newStreak, type DayState, type Streak } from '../missions/patrolDay';
+import { FIELD_IDS, type FieldId } from '../game/coach';
 import { mulberry32 } from '../sim/noise';
 import type { MissionRun } from '../missions/runner';
 import { newWeather, type WeatherState } from '../world/weather';
@@ -103,6 +104,8 @@ export interface Profile {
   fresh: boolean;
   /** the first patrol (a guided rescue): still to come, finished, or skipped. Shown once, ever. */
   tutorial: 'intro' | 'done' | 'skipped';
+  /** the field lessons learned (the first flight, skis, avalanche control): each shows until it is */
+  lessons: FieldId[];
   savedAt: number;
 }
 
@@ -147,6 +150,7 @@ export function newProfile(): Profile {
     played: 0,
     fresh: true,
     tutorial: 'intro',
+    lessons: [],
     savedAt: 0,
   };
 }
@@ -184,6 +188,9 @@ export function migrate(raw: unknown): Profile {
   // a save from before the first patrol existed has played past it
   const tut = (raw as Partial<Profile>).tutorial;
   p.tutorial = tut === 'intro' || tut === 'done' || tut === 'skipped' ? tut : 'done';
+  // the field lessons; a save from before them gets what its history shows it knows
+  const les = (raw as Partial<Profile>).lessons as unknown;
+  p.lessons = Array.isArray(les) ? FIELD_IDS.filter((id) => les.includes(id)) : knownLessons(p);
   p.weather = { ...base.weather, ...(p.weather ?? {}) };
   p.player = { ...base.player, ...(p.player ?? {}) };
   p.sled = { ...base.sled, ...(p.sled ?? {}) };
@@ -232,6 +239,19 @@ export function migrate(raw: unknown): Profile {
   }
   p.version = SAVE_VERSION;
   return p;
+}
+
+/**
+ * A save from before the field lessons: what its history shows the player already knows. A finished
+ * flight means the helicopter, a finished control job the charges, a trick landed the skis.
+ */
+function knownLessons(p: Profile): FieldId[] {
+  const done = (id: string) => (p.completed?.[id] ?? 0) > 0;
+  const out: FieldId[] = [];
+  if (done('survey') || done('bowl-recon')) out.push('heli-climb', 'heli-fly', 'heli-hover', 'heli-land');
+  if ((Number.isFinite(p.trickPoints) ? p.trickPoints : 0) > 0) out.push('ski-skate', 'ski-carve', 'ski-stop', 'ski-jump');
+  if (done('release') || done('bowl-control')) out.push('ctl-charge', 'ctl-read', 'ctl-clear', 'ctl-fire');
+  return out;
 }
 
 export interface Store {

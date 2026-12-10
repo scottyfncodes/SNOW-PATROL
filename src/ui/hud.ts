@@ -38,6 +38,9 @@ const el = <K extends keyof HTMLElementTagNameMap>(tag: K, cls?: string, html?: 
   return e;
 };
 
+/** what a prompt beside a button must not cover */
+const COACH_CLEAR = '.task, .compass, .wp-dist, .cond, .radio.on, .speedo, .alt, .act, .chip, .aimpanel, .beaconpanel';
+
 export class Hud {
   readonly root: HTMLElement;
   private task: HTMLElement;
@@ -71,6 +74,8 @@ export class Hud {
   private altEl: HTMLElement;
   private hintEl: HTMLElement;
   private coachEl: HTMLElement;
+  /** the button a prompt points at, when the layout decides where it is */
+  private coachTarget: HTMLElement | null = null;
   private coachText: HTMLElement;
   private coachId = '';
   private skipEl: HTMLButtonElement;
@@ -277,6 +282,7 @@ export class Hud {
    * layout changes, never per frame.
    */
   layout() {
+    this.placeCoach();
     const c = this.compass.style;
     const d = this.wpDist.style;
     const t = this.toastEl.style;
@@ -620,15 +626,58 @@ export class Hud {
     if (id === this.coachId) return;
     this.coachId = id;
     this.act.classList.toggle('coached', p?.anchor === 'action');
+    this.jumpBtn.classList.toggle('coached', p?.anchor === 'jump');
     if (!p) {
+      this.coachTarget = null;
       this.coachEl.classList.add('hidden');
       return;
     }
     this.coachEl.className = `coach at-${p.anchor}${touch ? '' : ' keys'}`;
     this.coachText.textContent = p.text;
+    const lever = this.lever.querySelectorAll<HTMLElement>('.chip');
+    this.coachTarget = p.anchor === 'climb' ? lever[0] : p.anchor === 'descend' ? lever[1] : p.anchor === 'jump' ? this.jumpBtn : null;
+    this.placeCoach();
     // restart the arrival animation for each new prompt
     void this.coachEl.offsetWidth;
     this.coachEl.classList.add('in');
+  }
+
+  /**
+   * A prompt that points at a button the layout moves: above it, its right edge on the button's, the
+   * pointer over the button; or, if a card or button is in the way (the trick button, the chips that
+   * arc over JUMP on a phone, the radio), lifted clear of it without the pointer.
+   */
+  private placeCoach() {
+    const st = this.coachEl.style;
+    const target = this.coachTarget;
+    const b = target?.getBoundingClientRect();
+    if (!target || !b?.width) {
+      st.left = st.top = '';
+      // the button is not up yet (it comes up with the vehicle, a frame behind the prompt): try again
+      if (target) requestAnimationFrame(() => this.placeCoach());
+      return;
+    }
+    const room = this.root.getBoundingClientRect();
+    const tag = this.coachEl.querySelector('.tag') as HTMLElement;
+    const w = tag.offsetWidth;
+    const h = tag.offsetHeight;
+    const clear = [...this.root.querySelectorAll<HTMLElement>(COACH_CLEAR)].filter((e) => e !== target && e.offsetParent).map((e) => e.getBoundingClientRect()).filter((r) => r.width && r.height);
+    const x = Math.max(room.left + 8, b.right - w);
+    let y = b.top - 12 - h;
+    for (let moved = true; moved; ) {
+      moved = false;
+      for (const o of clear)
+        if (x < o.right && x + w > o.left && y < o.bottom + 8 && y + h > o.top - 8) {
+          y = o.top - 8 - h;
+          moved = true;
+        }
+    }
+    if (y < room.top + 8) y = b.top - 12 - h;
+    // lifted past something, a pointer would point at that instead: the button's own pulse shows the way
+    this.coachEl.classList.toggle('lifted', y < b.top - 12 - h - 1);
+    st.left = `${x - room.left}px`;
+    st.top = `${y - room.top}px`;
+    st.setProperty('--px', `${Math.max(10, x + w - b.right + b.width / 2 - 6)}px`);
   }
 
   /** The Skip tutorial button: up while the first patrol runs. A first tap arms it, a second skips. */

@@ -103,6 +103,17 @@ export function sledThrottle(steer: number, throttle: number, fwd: number): numb
   return Math.max(throttle, Math.abs(steer) * CARRY.share);
 }
 
+/**
+ * The skis' throttle from the stick. In a butter the stick is the press, so it neither pushes nor
+ * ploughs. The keys move at walking pace unless Shift is held, but a snowplough on S is all the way
+ * back, as a stick pulled right down is: at 62% the plough is no stronger than gravity on a steep
+ * pitch, and a skier on the keys could never stop there.
+ */
+export function skiThrottle(stickY: number, keyBack: boolean, press: number): number {
+  if (Math.abs(press) > 0.3) return 0;
+  return keyBack && stickY < 0 ? -1 : stickY;
+}
+
 /** how much of the track's bite each surface gives (packed snow is the reference) */
 export const SURFACE_BITE: Record<Surface, number> = { packed: 1, crust: 0.85, powder: 0.7, ice: 0.2 };
 export const SKIS: GlideProfile = { engine: 0, top: 30, brake: 5, reverse: 0, turn: 2.2, grip: 4.2, air: 0.0022, push: 2.2, pushTop: 4.2, powderDrag: 0.9, radius: 0.5, climb: 0 };

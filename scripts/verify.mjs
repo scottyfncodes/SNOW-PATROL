@@ -67,7 +67,7 @@ for (const [name, width, height] of SIZES) {
         if (!b.width || !b.height) return null;
         return { sel, x: b.left, y: b.top, r: b.right, b: b.bottom };
       };
-      return ['.hud .task', '.hud .compass', '.hud .wp-dist', '.hud .cond', '.hud .radio.on', '.hud .speedo', '.hud .alt', '.hud .act:not(.trick):not(.jump)', '.hud .act.trick', '.hud .act.jump', '.hud .side', '.hud .lever', '.hud .aimpanel', '.hud .beaconpanel'].map(pick).filter(Boolean);
+      return ['.hud .task', '.hud .compass', '.hud .wp-dist', '.hud .cond', '.hud .radio.on', '.hud .speedo', '.hud .alt', '.hud .act:not(.trick):not(.jump)', '.hud .act.trick', '.hud .act.jump', '.hud .side', '.hud .lever', '.hud .aimpanel', '.hud .beaconpanel', '.hud > .coach:not(.hidden) .tag'].map(pick).filter(Boolean);
     });
     const overlaps = [];
     for (let i = 0; i < boxes.length; i++)
@@ -123,6 +123,9 @@ for (const [name, width, height] of SIZES) {
   await page.keyboard.press('KeyQ');
   check(await until(() => window.patrol.state().mode === 'skis'), `${name}: could not put the skis on`);
   await page.waitForTimeout(600);
+  // the first time on skis, the field lesson says how to get moving, beside the stick and clear of the cards
+  check(await until(() => window.patrol.lessons().up === 'ski-skate', 8000), `${name}: no skate lesson the first time on skis (${JSON.stringify(await P(() => window.patrol.lessons()))})`);
+  await page.waitForTimeout(600);
   r.hudSkis = await hud('on skis');
   check(await P(() => !document.querySelector('.hud .act.trick').classList.contains('hidden')), `${name}: no TRICK button on skis`);
   check(await P(() => !document.querySelector('.hud .act.jump').classList.contains('hidden')), `${name}: no JUMP button on skis`);
@@ -142,7 +145,13 @@ for (const [name, width, height] of SIZES) {
   await page.waitForTimeout(400);
   await page.keyboard.press('KeyE');
   check(await until(() => window.patrol.state().mode === 'heli'), `${name}: could not board the helicopter`);
+  // the first flight: on the pad, the lesson to lift off points at the climb button
+  check(await until(() => window.patrol.lessons().up === 'heli-climb', 8000), `${name}: no lift-off lesson on the first flight (${JSON.stringify(await P(() => window.patrol.lessons()))})`);
+  await page.waitForTimeout(600);
+  r.hudHeliPad = await hud('on the helicopter pad');
   await P(() => window.patrol.heliTo(-175, -335, 380));
+  // up in the air, the next lesson is how to fly her
+  check(await until(() => window.patrol.lessons().up === 'heli-fly', 8000), `${name}: no flying lesson in the air (${JSON.stringify(await P(() => window.patrol.lessons()))})`);
   await page.waitForTimeout(600);
   r.hudHeli = await hud('in the helicopter');
   // touch targets: every button the HUD shows is at least 44 px each way (Apple's guideline)

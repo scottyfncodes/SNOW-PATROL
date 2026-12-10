@@ -643,19 +643,21 @@ button {
   border-color: var(--cyan);
   color: var(--cyan);
 }
+/* the lever's two chips stand as one column, as wide as Descend needs (a fixed 64 px cut it off) */
 .lever {
   display: flex;
   flex-direction: column;
+  align-items: stretch;
   gap: 8px;
 }
 .lever .chip {
-  width: 64px;
+  min-width: 64px;
   height: 56px;
   justify-content: center;
   font-size: 12px;
   flex-direction: column;
   gap: 2px;
-  padding: 0;
+  padding: 0 8px;
 }
 .lever.hidden {
   display: none;
@@ -2438,6 +2440,9 @@ body:has(.panel-wrap) .stats {
     font-size: 11.5px;
     letter-spacing: 0.07em;
   }
+  .lever {
+    align-items: stretch;
+  }
   .side .chip svg,
   .lever .chip svg {
     width: 17px;
@@ -3302,6 +3307,23 @@ body:has(.panel-wrap) .stats {
 .coach.at-action .tag::after {
   right: 37px;
   bottom: -5px;
+}
+/* over a button that moves with the layout (the helicopter's Climb and Descend, the JUMP button): the
+   HUD measures the button and what is round it and sets left, top and where the pointer goes */
+.coach.at-climb,
+.coach.at-descend,
+.coach.at-jump {
+  /* its own width, not the sliver between the button and the screen's edge */
+  width: max-content;
+}
+.coach.at-climb .tag::after,
+.coach.at-descend .tag::after,
+.coach.at-jump .tag::after {
+  right: var(--px, 26px);
+  bottom: -5px;
+}
+.coach.lifted .tag::after {
+  display: none;
 }
 /* the stick: a ghost of it where a thumb would land, the tag beside it */
 .coach.at-stick {

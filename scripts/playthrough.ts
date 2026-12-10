@@ -26,6 +26,7 @@ import { CHARGE_SPOTS, pad } from '../src/world/places';
 import { SPOTS } from '../src/world/station';
 import { getTerrain } from '../src/world/terrain';
 import type { GameSnapshot } from '../src/game/snapshot';
+import { FIELD_WORDS, type FieldId } from '../src/game/coach';
 
 const require = createRequire(import.meta.url);
 const { chromium } = require('playwright');
@@ -75,6 +76,27 @@ await page.addInitScript(() => {
     return true;
   };
 });
+
+// every coaching line and radio line that reaches the screen, however briefly (a lesson learned at once
+// can be up for a frame or two)
+// (a string, as the bundler would wrap a named inner function in a helper the page does not have)
+await page.addInitScript(`
+  window.__said = { coach: [], radio: [] };
+  const note = (list, t) => { if (t && list[list.length - 1] !== t) list.push(t); };
+  new MutationObserver(() => {
+    note(window.__said.coach, document.querySelector('.hud > .coach:not(.hidden) .t')?.textContent);
+    note(window.__said.radio, document.querySelector('.hud .radio.on')?.textContent);
+  }).observe(document, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ['class'] });
+`);
+const said = () => page.evaluate(() => (window as unknown as { __said: { coach: string[]; radio: string[] } }).__said);
+const lessons = () => P((p) => p.lessons()) as Promise<{ seen: FieldId[]; up: FieldId | null; text: string | null; on: boolean }>;
+/** each lesson of a group: reached (shown, or learned before it needed showing), and which were shown */
+async function lessonsReached(cat: Cat, group: string, what: string, ids: FieldId[]) {
+  const l = await lessons();
+  const lines = (await said()).coach;
+  const shown = ids.filter((id) => lines.includes(FIELD_WORDS[id].touch) || lines.includes(FIELD_WORDS[id].keys));
+  check(cat, group, what, ids.every((id) => l.seen.includes(id)) && shown.length > 0, { reached: ids.filter((id) => l.seen.includes(id)), shown });
+}
 
 const G = (): Promise<GameSnapshot> => page.evaluate(() => (window as unknown as { game: GameSnapshot }).game);
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -381,6 +403,9 @@ check('controls', 'Pause', 'Settings returns to the pause menu and Resume closes
   const T = mission(id).title;
   const t0 = Date.now();
   await takeFromTable(id);
+  // it comes behind the call's own line on the radio queue
+  const stakes = await until(said, (v) => v.radio.some((r) => r.includes('Your first flight on your own')), 30000);
+  check('player_experience', T, 'the first flight opens with one line of stakes on the radio', stakes.ok, stakes.v.radio.slice(-3));
   const before = await G();
   await travel(SPOTS.heli.x + 3.2, SPOTS.heli.z + 1, Math.PI / 2, false);
   await act('Fly', T);
@@ -391,6 +416,15 @@ check('controls', 'Pause', 'Settings returns to the pause menu and Resume closes
   await page.keyboard.up('KeyR');
   counts.realInputs++;
   check('controls', T, 'R lifts the helicopter off once the rotor is up to speed', up.ok, { agl: up.v.heli.altitudeAboveGround, rotor: up.v.heli.rotor });
+  // fly her forward on the stick (W), climbing clear of the station (R), until the flying lesson is
+  // done: real flying, not a shortcut
+  counts.realInputs++;
+  await page.keyboard.down('KeyR');
+  await page.keyboard.down('KeyW');
+  const flew = await until(lessons, (l) => l.seen.includes('heli-fly'), 120000);
+  await page.keyboard.up('KeyW');
+  await page.keyboard.up('KeyR');
+  check('controls', T, 'W flies the helicopter forward (the flying lesson is learned by flying)', flew.ok, flew.v);
   await flyTo(-120, -260, 70, 0);
   check('core_gameplay', T, 'step 2: fly to Kessel Bowl', (await stepIs(id, 2)).ok);
   // nose on each slope, 70 m out, 50 m up: the scanner reads it
@@ -420,6 +454,7 @@ check('controls', 'Pause', 'Settings returns to the pause menu and Resume closes
   await tap('KeyX');
   const out = await until(G, (s) => s.mode === 'foot', 10000);
   check('controls', T, 'X shuts the helicopter down on the pad and you climb out', out.ok, { mode: out.v.mode });
+  await lessonsReached('player_experience', T, 'the first flight teaches lift-off, flying, the hover and the landing as each comes up', ['heli-climb', 'heli-fly', 'heli-hover', 'heli-land']);
 }
 
 // ================================================================== Controlled Release (+ hit-stop and the buzz)
@@ -428,6 +463,9 @@ check('controls', 'Pause', 'Settings returns to the pause menu and Resume closes
   const T = mission(id).title;
   const t0 = Date.now();
   await takeFromTable(id);
+  // it comes behind the call's own line on the radio queue
+  const stakes = await until(said, (v) => v.radio.some((r) => r.includes('First time on the charges')), 30000);
+  check('player_experience', T, 'the first time on the charges opens with one line of stakes on the radio', stakes.ok, stakes.v.radio.slice(-3));
   const before = await G();
   await travel(SPOTS.locker.x - 1.2, SPOTS.locker.z, Math.PI / 2, false);
   await act('Take charges', T, 1);
@@ -466,6 +504,7 @@ check('controls', 'Pause', 'Settings returns to the pause menu and Resume closes
   const trace = (await P((p) => p.feel())) as { wall: number; world: number }[];
   const samples = trace.map((f) => +f.world.toFixed(4));
   check('core_gameplay', T, 'step 5: fire the charges from safe ground (hold Fire charges)', fireReady.ok && fired.ok, { fromRunTime: +runT.toFixed(1) });
+  await lessonsReached('player_experience', T, 'the first charges teach where to set them, getting clear and firing', ['ctl-charge', 'ctl-clear', 'ctl-fire']);
   check('game_feel', T, 'hit-stop: the world clock nearly stops on the blast, then recovers', samples.length > 3 && Math.min(...samples) < 0.012 && samples[samples.length - 1] > Math.min(...samples) * 2, { worldSecondsPerFrame: samples, wallSecondsPerFrame: trace.map((f) => +f.wall.toFixed(4)) });
   const buzz = (await page.evaluate(() => (window as unknown as { __buzz: unknown[] }).__buzz)) as number[][];
   check('mobile', T, 'the blast asks the phone to vibrate (pattern 45/50/90 ms)', buzz.some((b) => JSON.stringify(b) === '[45,50,90]'), buzz);
@@ -478,6 +517,60 @@ check('controls', 'Pause', 'Settings returns to the pause menu and Resume closes
   await travel(-150 + 1, -40 + 1, 0);
   await act('Open road', T, 1.2);
   await finish(id, before, t0);
+}
+
+// ================================================================== first time on skis: the field lessons, by real keys
+{
+  const T = 'First time on skis';
+  // a run of about 0.33 that holds a skier on the snow: fast enough to carve and to need stopping
+  await travel(440, -140, 2.59, false);
+  await tap('KeyQ');
+  const on = await until(G, (s) => s.mode === 'skis', 10000);
+  check('controls', T, 'Q puts the skis on', on.ok, { mode: on.v.mode });
+  const skate = await until(lessons, (l) => l.up === 'ski-skate', 10000);
+  check('player_experience', T, 'standing still on skis: the lesson says how to get moving', skate.ok, skate.v);
+  await shot('lesson-skate');
+  const speed = () => P((p) => Math.hypot(p.game.skis.vx, p.game.skis.vz)) as Promise<number>;
+  // push off (W) until the carve lesson comes up, then carve it (A and D by turn)
+  counts.realInputs++;
+  await page.keyboard.down('KeyW');
+  const carve = await until(lessons, (l) => l.up === 'ski-carve' || l.seen.includes('ski-carve'), 60000);
+  await page.keyboard.up('KeyW');
+  check('player_experience', T, 'at speed: the carve lesson', carve.ok, carve.v);
+  for (let i = 0; i < 16 && !(await lessons()).seen.includes('ski-carve'); i++) await tap(i % 2 ? 'KeyA' : 'KeyD', 900);
+  check('controls', T, 'carving turns (A and D) learns the carve', (await lessons()).seen.includes('ski-carve'));
+  // faster still: the snowplough, held (S) until the skier stops
+  const stopUp = await until(lessons, (l) => l.up === 'ski-stop' || l.seen.includes('ski-stop'), 60000);
+  check('player_experience', T, 'faster still: the snowplough lesson', stopUp.ok && stopUp.v.up === 'ski-stop', { up: stopUp.v.up, speed: +(await speed()).toFixed(1) });
+  await shot('lesson-stop');
+  counts.realInputs++;
+  counts.holds++;
+  await page.keyboard.down('KeyS');
+  const stopped = await until(lessons, (l) => l.seen.includes('ski-stop'), 120000);
+  await page.keyboard.up('KeyS');
+  check('controls', T, 'holding S snowploughs the skier to a stop on the steep (a full plough on the keys)', stopped.ok, { speed: +(await speed()).toFixed(1) });
+  // let them run again: the jump lesson, and a pop (Space held, then let go)
+  const jumpUp = await until(lessons, (l) => l.up === 'ski-jump', 60000);
+  check('player_experience', T, 'rolling again: the jump lesson, pointing at JUMP', jumpUp.ok, jumpUp.v);
+  await shot('lesson-jump');
+  await tap('Space', 700);
+  const jumped = await until(lessons, (l) => l.seen.includes('ski-jump'), 10000);
+  check('controls', T, 'a crouch and a pop learns the jump', jumped.ok);
+  await lessonsReached('player_experience', T, 'every ski lesson reached on a first run', ['ski-skate', 'ski-carve', 'ski-stop', 'ski-jump']);
+  // the same switch as the tutorial: skipped, no lessons, ever
+  await P((p) => {
+    p.game.p.tutorial = 'skipped';
+    p.game.fieldSeen.clear();
+  });
+  await sleep(1500);
+  const quiet = await lessons();
+  check('player_experience', T, 'skipping the tutorial skips the field lessons too', !quiet.on && quiet.up === null, quiet);
+  await P((p) => {
+    p.game.p.tutorial = 'done';
+    for (const id of ['heli-climb', 'heli-fly', 'heli-hover', 'heli-land', 'ski-skate', 'ski-carve', 'ski-stop', 'ski-jump', 'ctl-charge', 'ctl-read', 'ctl-clear', 'ctl-fire']) p.game.fieldSeen.add(id);
+  });
+  await tap('KeyQ');
+  check('controls', T, 'Q takes the skis off', (await until(G, (s) => s.mode === 'foot', 10000)).ok);
 }
 
 // ================================================================== progression: build, buy, measure
