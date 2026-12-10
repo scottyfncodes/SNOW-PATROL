@@ -49,7 +49,8 @@ import { HuskyMesh } from '../render/huskyMesh';
 import { shared } from '../render/materials';
 import { AvalancheView, Markers } from '../render/markers';
 import { catMesh, MissionProps } from '../render/missionProps';
-import { detectQuality, Rig } from '../render/rig';
+import { detectQuality, presetQuality, Rig } from '../render/rig';
+import { AutoQuality, skipFrame } from '../render/autoQuality';
 import { SledMesh } from '../render/sledMesh';
 import { StationView } from '../render/stationView';
 import { findPanes, Lamplight } from '../render/lamplight';
@@ -124,7 +125,7 @@ export class Game {
   private props!: MissionProps;
   private particles!: Particles;
   private snowfall!: Snowfall;
-  /** fine snow in front of the lens (the vfx.snow flipbook); null until it loads, and on Light */
+  /** fine snow in front of the lens (the vfx.snow flipbook); null until it loads, and on Battery */
   private veil: SnowVeil | null = null;
   private tracks!: Tracks;
   private drift!: GroundDrift;
@@ -222,6 +223,8 @@ export class Game {
   private modelled = { sled: false, heli: false, forest: false, patroller: false, koda: false, villagers: false, buildings: false, yard: false, props: false, lift: false, outfits: false, lodge: false, ops: false, weather: false };
   /** wall-clock frame time: holds on buttons follow your thumb, not the simulation */
   private realDt = 0;
+  /** Auto's judge of the live quality (null when a preset is chosen by name) */
+  private auto: AutoQuality | null = null;
   /** the ?stats performance readout (off unless asked for) */
   private stats: StatsOverlay | null = null;
   private forest!: ForestView;
@@ -279,6 +282,7 @@ export class Game {
     this.fieldSeen = new Set(this.p.lessons);
     if (statsWanted()) this.stats = new StatsOverlay(document.body);
     this.rig = new Rig(canvas, detectQuality(this.p.settings.quality));
+    this.auto = this.p.settings.quality === 'auto' ? new AutoQuality(this.rig.quality.preset) : null;
     progress(0.15, 'Raising the mountains');
     await pause();
     this.terrain = getTerrain();
@@ -524,6 +528,8 @@ export class Game {
     this.adoptTitle(title ?? new TitleScreen(this.ui, this.p, import.meta.env.BASE_URL));
     const loop = () => {
       requestAnimationFrame(loop);
+      // Battery draws at most 30 frames a second: the display's frames in between are skipped
+      if (skipFrame(performance.now() - this.last, this.rig.quality.maxFps)) return;
       this.frame();
     };
     requestAnimationFrame(loop);
@@ -1817,17 +1823,24 @@ export class Game {
     // the main thread stays free for the fingers on the panel.
     if (this.bench && this.bench.t0 > 0 && !this.bench.done && this.panels.open) this.bench.interrupted = true;
     if (this.state !== 'title' && this.panels.open && now - this.lastBehind < Math.min(1000, Math.max(120, this.renderMs * 10))) {
-      this.stats?.frame(frameMs, { renderer: this.rig.renderer, tier: this.rig.quality.tier, scale: this.rig.renderScale });
+      this.stats?.frame(frameMs, { renderer: this.rig.renderer, tier: this.rig.quality.preset, scale: this.rig.renderScale });
       this.input.endFrame();
       return;
     }
     this.lastBehind = now;
-    if (!this.panels.open) this.rig.adapt(dt);
+    if (!this.panels.open) {
+      this.rig.adapt(this.realDt);
+      // Auto judges Full on play frames only (not the title, panels or a benchmark run it would skew)
+      if (this.auto && this.state === 'play' && !this.bench) {
+        const next = this.auto.sample(frameMs, this.rig.renderScale);
+        if (next) this.rig.setQuality(presetQuality(next, window.devicePixelRatio || 1));
+      }
+    } else this.auto?.reset();
     this.forest.update(this.rig.camera.position);
     const r0 = performance.now();
     this.rig.render();
     this.renderMs += (performance.now() - r0 - this.renderMs) * 0.2;
-    this.stats?.frame(frameMs, { renderer: this.rig.renderer, tier: this.rig.quality.tier, scale: this.rig.renderScale });
+    this.stats?.frame(frameMs, { renderer: this.rig.renderer, tier: this.rig.quality.preset, scale: this.rig.renderScale });
     this.benchSample(now, frameMs);
     this.input.endFrame();
   }
@@ -3606,10 +3619,10 @@ export class Game {
     this.p.settings = s;
     this.audio.setMix(mixOf(s));
     if (q) {
-      this.rig.quality = detectQuality(s.quality);
+      this.rig.setQuality(detectQuality(s.quality));
+      this.auto = s.quality === 'auto' ? new AutoQuality(this.rig.quality.preset) : null;
       this.loadFxAtlas();
-    this.loadSnowVeil();
-      this.rig.resize();
+      this.loadSnowVeil();
     }
     this.save();
   }
@@ -3770,7 +3783,7 @@ export class Game {
       screen: `${screen.width}x${screen.height} @${window.devicePixelRatio}x`,
       viewport: `${window.innerWidth}x${window.innerHeight}`,
       canvas: `${c.width}x${c.height}`,
-      quality: `${this.p.settings.quality} (${this.rig.quality.tier} tier, pixel ratio ${this.rig.quality.pixelRatio})`,
+      quality: `${this.p.settings.quality === 'auto' ? `Auto: ${this.auto?.reason ?? this.rig.quality.preset}` : this.rig.quality.preset} (${this.rig.quality.tier} tier, pixel ratio ${this.rig.quality.pixelRatio}${this.rig.quality.maxFps ? `, ${this.rig.quality.maxFps} fps cap` : ''})`,
     };
   }
 

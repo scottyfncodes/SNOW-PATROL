@@ -18,6 +18,13 @@ export default defineConfig({
   build: {
     target: 'es2020',
     chunkSizeWarningLimit: 4000,
+    rollupOptions: {
+      output: {
+        // three.js in a file of its own: it changes far less often than the game, so a returning player's
+        // browser keeps it cached across releases and fetches only the game's own code again
+        manualChunks: (id) => (id.includes('/node_modules/three/') ? 'three' : undefined),
+      },
+    },
   },
   server: { host: true },
   test: { testTimeout: 120000 },

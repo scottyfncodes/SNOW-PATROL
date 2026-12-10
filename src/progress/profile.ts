@@ -6,6 +6,7 @@ import type { ControlDay } from '../missions/control';
 import { newStreak, type DayState, type Streak } from '../missions/patrolDay';
 import { FIELD_IDS, type FieldId } from '../game/coach';
 import { mulberry32 } from '../sim/noise';
+import type { QualitySetting } from '../render/rig';
 import type { MissionRun } from '../missions/runner';
 import { newWeather, type WeatherState } from '../world/weather';
 import { HQ_SHIFT, SPOTS, UPGRADES, upgradeDef, type UpgradeId } from '../world/station';
@@ -38,7 +39,7 @@ export interface Settings {
   look: number;
   invertY: boolean;
   /** 'auto' picks by device; 'low' / 'high' force */
-  quality: 'auto' | 'low' | 'high';
+  quality: QualitySetting;
   /** buzz on big moments, where the browser can vibrate */
   vibrate: boolean;
   /** assists, all off unless the player turns them on in the pause menu */
@@ -171,6 +172,9 @@ export function migrateSettings(raw: unknown, base: Settings): Settings {
     s[k] = Number.isFinite(v) ? Math.max(0, Math.min(1, v)) : base[k];
   }
   s.muted = !!s.muted;
+  // Graphics was Auto / Light / Full: Light is Battery now (the same look, at 30 frames a second)
+  const q = s.quality as string;
+  s.quality = q === 'low' ? 'battery' : q === 'high' ? 'full' : (['auto', 'battery', 'balanced', 'full'] as const).find((v) => v === q) ?? 'auto';
   return s;
 }
 

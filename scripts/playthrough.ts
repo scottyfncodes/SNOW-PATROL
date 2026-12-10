@@ -283,11 +283,11 @@ check('player_experience', 'Title', 'title screen offers a fresh start', await p
 await click('[data-a=new]', 'Title', 'start a new patrol');
 const s0 = await until(G, (s) => s.state === 'play', 15000);
 check('core_gameplay', 'Title', 'Start your patrol begins play in the lodge', s0.ok, { mode: s0.v.mode, funds: s0.v.funds });
-// Light graphics through the real pause menu (it is a software renderer here)
+// Battery graphics through the real pause menu (it is a software renderer here)
 await tap('Escape');
 check('controls', 'Pause', 'Esc opens the pause menu', !!(await G()).panel);
 await click('.pausemenu [data-a=settings]', 'Pause', 'open Settings from the pause menu');
-await click('.seg[data-k=quality] [data-v=low]', 'Settings', 'choose Light graphics');
+await click('.seg[data-k=quality] [data-v=battery]', 'Settings', 'choose Battery graphics');
 await click('[data-a=back]', 'Settings', 'Done: back to the pause menu');
 await click('.pausemenu [data-a=back]', 'Pause', 'Resume');
 check('controls', 'Pause', 'Settings returns to the pause menu and Resume closes it', !(await G()).panel);
@@ -549,9 +549,32 @@ check('controls', 'Pause', 'Settings returns to the pause menu and Resume closes
   const stopped = await until(lessons, (l) => l.seen.includes('ski-stop'), 120000);
   await page.keyboard.up('KeyS');
   check('controls', T, 'holding S snowploughs the skier to a stop on the steep (a full plough on the keys)', stopped.ok, { speed: +(await speed()).toFixed(1) });
-  // let them run again: the jump lesson, and a pop (Space held, then let go)
-  const jumpUp = await until(lessons, (l) => l.up === 'ski-jump', 60000);
-  check('player_experience', T, 'rolling again: the jump lesson, pointing at JUMP', jumpUp.ok, jumpUp.v);
+  // run again as a player would: point the skis down the fall line (A and D) and push off (W). A skier
+  // stopped across the slope does not roll by themselves (the edges hold), and skating alone tops out
+  // below the jump lesson's 5 m/s, so only a run down the hill brings it up
+  const fallError = () =>
+    P((p) => {
+      const g = p.game.skis;
+      const n = p.game.terrain.normal(g.x, g.z);
+      const want = Math.atan2(-n.x, -n.z);
+      return Math.atan2(Math.sin(want - g.yaw), Math.cos(want - g.yaw));
+    }) as Promise<number>;
+  counts.realInputs++;
+  counts.holds++;
+  await page.keyboard.down('KeyW');
+  const t0Run = Date.now();
+  let jumpUp = { ok: false, v: await lessons() };
+  while (Date.now() - t0Run < 60000) {
+    jumpUp.v = await lessons();
+    if (jumpUp.v.up === 'ski-jump') break;
+    const e = await fallError();
+    // D turns right (the heading's angle falls), A left
+    if (Math.abs(e) > 0.35) await tap(e < 0 ? 'KeyD' : 'KeyA', 250);
+    else await sleep(250);
+  }
+  await page.keyboard.up('KeyW');
+  jumpUp.ok = jumpUp.v.up === 'ski-jump';
+  check('player_experience', T, 'running again down the fall line: the jump lesson, pointing at JUMP', jumpUp.ok, { ...jumpUp.v, speed: +(await speed()).toFixed(1) });
   await shot('lesson-jump');
   await tap('Space', 700);
   const jumped = await until(lessons, (l) => l.seen.includes('ski-jump'), 10000);
@@ -941,7 +964,7 @@ const report = {
   checks,
   log,
   method:
-    'Real key input and clicks for every action and menu; long journeys skipped with the QA teleport (counted in counts.travelShortcuts); the radio callout timer wound down through the save (counts.timerShortcuts); if the night did not reload Kessel Bowl, new snow is set through the save (counts.snowShortcuts). Chromium headless, SwiftShader (software WebGL), 390x844 touch viewport, Light graphics.',
+    'Real key input and clicks for every action and menu; long journeys skipped with the QA teleport (counted in counts.travelShortcuts); the radio callout timer wound down through the save (counts.timerShortcuts); if the night did not reload Kessel Bowl, new snow is set through the save (counts.snowShortcuts). Chromium headless, SwiftShader (software WebGL), 390x844 touch viewport, Battery graphics.',
   notTested: ['real-device frame rate', 'real touch hardware and haptics on a phone (vibration was observed as a request to navigator.vibrate, not felt)', 'iPhone Safari (this is Chromium)', 'driving and flying the long journeys by hand'],
 };
 writeFileSync(join(outDir, 'playthrough.json'), JSON.stringify(report, null, 1));
