@@ -25,6 +25,8 @@ for (const [size, vp] of Object.entries(SIZES)) {
   await page.waitForFunction(() => window.patrol, null, { timeout: 240000 });
   await page.waitForTimeout(2500);
   await page.click('[data-a=new]').catch(() => page.tap('[data-a=new]'));
+  // the new patrol starts a moment after the click: wait for it, not for a fixed pause
+  await page.waitForFunction(() => window.patrol?.game?.p?.active?.id === 'intro', null, { timeout: 120000, polling: 100 });
   await page.waitForTimeout(2500);
   await page.evaluate(() => window.patrol.closePanel());
   for (const name of list.split(',')) {

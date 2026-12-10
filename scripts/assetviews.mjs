@@ -19,6 +19,8 @@ await page.reload();
 await page.waitForFunction(() => window.patrol, null, { timeout: 180000 });
 await page.waitForTimeout(2500);
 await page.click('[data-a=new]');
+// the new patrol starts a moment after the click: wait for it, not for a fixed pause
+await page.waitForFunction(() => window.patrol?.game?.p?.active?.id === 'intro', null, { timeout: 120000, polling: 100 });
 await page.waitForTimeout(1200);
 await page.addStyleTag({ content: '.radio,.toast,.dispatch{display:none!important}' });
 // every upgrade stands: the save is patched before the game reads it on each load (the page writes

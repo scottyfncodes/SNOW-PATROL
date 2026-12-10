@@ -112,7 +112,28 @@ async function boot(url: string, size: string): Promise<Boot> {
 
 // ------------------------------------------------------------------ shots
 
-async function stagedShots(url: string, size: string): Promise<{ shots: Record<string, Buffer | null>; errors: string[] }> {
+/** What was on screen when a view was shot, so a changed view in a CI log says why without its images. */
+async function viewState(page: Page): Promise<string> {
+  return page.evaluate(() => {
+    const g = (window as unknown as { patrol: { game: { mode: string; time: number; cond?: { snow: number; cloud: number; fog: number; wind: number } } } }).patrol.game;
+    const c = g.cond;
+    const text = [...document.querySelectorAll('body *')]
+      .filter((e) => {
+        if (e.children.length > 0) return false;
+        const t = (e.textContent || '').trim();
+        if (t.length < 3) return false;
+        const s = getComputedStyle(e);
+        const r = e.getBoundingClientRect();
+        return s.visibility !== 'hidden' && s.display !== 'none' && +s.opacity > 0.05 && r.width > 0 && r.bottom > 0 && r.top < innerHeight;
+      })
+      .map((e) => (e.textContent || '').trim().slice(0, 48))
+      .join(' | ');
+    const w = c ? `snow ${c.snow.toFixed(2)} cloud ${c.cloud.toFixed(2)} fog ${c.fog.toFixed(2)} wind ${c.wind.toFixed(2)}` : '';
+    return `${g.mode} t=${g.time.toFixed(1)} ${w} :: ${text}`;
+  });
+}
+
+async function stagedShots(url: string, size: string): Promise<{ shots: Record<string, Buffer | null>; state: Record<string, string>; errors: string[] }> {
   const { ctx, page, errors } = await open(url, size);
   await page.waitForTimeout(1500);
   await page.click('[data-a=new]');
@@ -129,6 +150,7 @@ async function stagedShots(url: string, size: string): Promise<{ shots: Record<s
     P.closePanel();
   });
   const shots: Record<string, Buffer | null> = {};
+  const state: Record<string, string> = {};
   const tag = url === head ? 'head' : 'base';
   for (const name of VIEWS) {
     const w0 = Date.now();
@@ -147,11 +169,12 @@ async function stagedShots(url: string, size: string): Promise<{ shots: Record<s
     const t0 = await page.evaluate(() => (window as unknown as { patrol: { game: { time: number } } }).patrol.game.time);
     await page.waitForFunction((t) => (window as unknown as { patrol: { game: { time: number } } }).patrol.game.time - t >= 4, t0, { timeout: 120000, polling: 100 });
     shots[name] = await page.screenshot();
+    state[name] = await viewState(page);
     // progress, so a slow run and a stuck one look different in a CI log
     console.log('view', tag, size, name, `${((Date.now() - w0) / 1000).toFixed(1)} s`);
   }
   await ctx.close();
-  return { shots, errors };
+  return { shots, state, errors };
 }
 
 /** Compare two screenshots in the browser (no image library needed): the share of pixels that changed
@@ -348,7 +371,12 @@ if (only.has('shots')) {
           note = settled ? `${pct(c.changed)}, again ${pct(c2.changed!)}` : `${pct(c.changed)} → ${pct(c2.changed!)} on a second shot (**unsettled**)`;
         }
       }
-      res[`${name}-${size}`] = { changed, first: c.changed, hud: c.hud, settled, contrast: +c.contrast.toFixed(1) };
+      if (c.changed !== null && c.changed > REAL && b) {
+        // what each build had on screen, so the log says why a view changed
+        console.log(`view ${name} ${size} changed ${pct(c.changed)}\n  head: ${h.state[name]}\n  base: ${b.state[name]}`);
+        if (again) console.log(`  again head: ${again.h.state[name]}\n  again base: ${again.b?.state[name]}`);
+      }
+      res[`${name}-${size}`] = { changed, first: c.changed, hud: c.hud, settled, contrast: +c.contrast.toFixed(1), head: h.state[name], base: b?.state[name] ?? null };
       md.push(`| ${name} | ${size} | ${note} | ${c.hud === null ? '–' : pct(c.hud)} | ${c.contrast.toFixed(0)} |`);
     }
   }

@@ -19,6 +19,8 @@ await page.reload();
 await page.waitForFunction(() => window.patrol, null, { timeout: 180000 });
 const bootMs = Date.now() - t0;
 await page.click('[data-a=new]');
+// the new patrol starts a moment after the click: wait for it, not for a fixed pause
+await page.waitForFunction(() => window.patrol?.game?.p?.active?.id === 'intro', null, { timeout: 120000, polling: 100 });
 await page.waitForTimeout(1000);
 const views = { yard: [415, 304, 0.35], topstation: [586, -320, 0.1], passroad: [-420, -186, 0.05], ridge: [-215, -440, 0.4] };
 const out = { tier, bootMs, views: {} };
