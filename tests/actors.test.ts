@@ -4,7 +4,7 @@ import { buildColliders, HQ, HQ_SHIFT, SPOTS } from '../src/world/station';
 import { Colliders } from '../src/world/colliders';
 import type { Terrain } from '../src/world/terrain';
 import { newWalker, stepWalker, RUN } from '../src/actors/walker';
-import { newGlider, stepGlider, SLED, SKIS, glideSpeed, forwardSpeed } from '../src/actors/glide';
+import { newGlider, stepGlider, SLED, SKIS, glideSpeed, forwardSpeed, skiThrottle } from '../src/actors/glide';
 import { newHeli, stepHeli, HELI, heliAgl } from '../src/actors/heli';
 import { newHusky, stepHusky, startTrack, pet, PET_REACH } from '../src/actors/husky';
 import { pad } from '../src/world/places';
@@ -246,5 +246,29 @@ describe('Koda', () => {
     const fx = -Math.sin(d.yaw);
     const fz = -Math.cos(d.yaw);
     expect((fx * (o.x - d.x) + fz * (o.z - d.z)) / reach).toBeGreaterThan(0.9);
+  });
+});
+
+describe('the snowplough on the keys', () => {
+  // an even pitch falling away along -z, steep enough (0.33) that a 62% plough only matches gravity
+  const grade = 0.33;
+  const l = Math.hypot(grade, 1);
+  const pitch = { height: (_x: number, z: number) => 100 + grade * z, normal: () => ({ x: 0, y: 1 / l, z: -grade / l }), surface: () => 'packed', inBounds: () => true } as unknown as Terrain;
+  const plough = (throttle: number) => {
+    const g = newGlider(0, 0, 0, pitch);
+    g.vz = -9;
+    for (let i = 0; i < 60 * 6; i++) stepGlider(g, SKIS, 0, throttle, 1 / 60, pitch, new Colliders(), null);
+    return glideSpeed(g);
+  };
+
+  it('S is a full snowplough, as a stick pulled right back is, so a skier on the keys can stop on a steep pitch', () => {
+    // the keys give 0.62 without Shift: at that the skier never comes to a stop
+    expect(plough(-0.62)).toBeGreaterThan(5);
+    expect(skiThrottle(-0.62, true, 0)).toBe(-1);
+    expect(plough(skiThrottle(-0.62, true, 0))).toBeLessThan(1);
+    // a stick is taken as it is; pushing forward, or a butter's press, is not a plough
+    expect(skiThrottle(-0.5, false, 0)).toBe(-0.5);
+    expect(skiThrottle(0.62, false, 0)).toBe(0.62);
+    expect(skiThrottle(-0.62, true, 0.8)).toBe(0);
   });
 });

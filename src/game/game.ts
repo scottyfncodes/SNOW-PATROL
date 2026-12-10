@@ -8,11 +8,11 @@ import { chatterLine, LANDMARKS, newJourney, stepJourney, type BeatKind, type Jo
 import { JourneyStage, type Rider, type StageContext } from './journeyStage';
 import { CARD_BEAT, doorOf, EXIT_SECONDS, faceYaw, FOLLOW_MAX, placePatient, wearsBlanket, type Spot } from './rescueBeat';
 import { BENCH_FIRE_AT, BENCH_LEGS, BENCH_SECONDS, benchPose, summarise, worstFrames, type BenchSeg, type FrameSample } from './bench';
-import { coach, learned, type CoachId, type CoachState } from './coach';
+import { coach, FIELD_IDS, fieldCoach, fieldLearned, learned, type CoachId, type CoachState, type FieldId, type FieldState, type Prompt } from './coach';
 import type { GameSnapshot } from './snapshot';
 import { TitleScreen } from '../ui/title';
 import { RoadNet, trimWay, wayTo, type Way } from '../world/routing';
-import { cleanLanding, forwardSpeed, glideSpeed, newGlider, SKIS, SLED, sledThrottle, stepGlider, type Glider } from '../actors/glide';
+import { cleanLanding, forwardSpeed, glideSpeed, newGlider, SKIS, skiThrottle, SLED, sledThrottle, stepGlider, type Glider } from '../actors/glide';
 import { HELI, heliAgl, newHeli, stepHeli, type Heli } from '../actors/heli';
 import { newTricks, stepTricks, TRICK, type TrickState } from '../actors/tricks';
 import { crouchOf, newJump, stepJump, type JumpState } from '../actors/jump';
@@ -276,6 +276,7 @@ export class Game {
     const canvas = this.canvas;
     const ui = this.ui;
     this.p = loadProfile(this.store) ?? newProfile();
+    this.fieldSeen = new Set(this.p.lessons);
     if (statsWanted()) this.stats = new StatsOverlay(document.body);
     this.rig = new Rig(canvas, detectQuality(this.p.settings.quality));
     progress(0.15, 'Raising the mountains');
@@ -554,6 +555,8 @@ export class Game {
     const settings = this.p.settings;
     this.p = newProfile();
     this.p.settings = settings;
+    this.fieldSeen = new Set();
+    this.fieldUp = null;
     const pl = this.p.player;
     this.walker = newWalker(pl.x, pl.z, pl.yaw, this.terrain);
     this.sled = newGlider(this.p.sled.x, this.p.sled.z, this.p.sled.yaw, this.terrain);
@@ -666,13 +669,20 @@ export class Game {
   private coachStep = -1;
   private coachStepT = 0;
   private coachTracking = false;
+
+  // the field lessons (the first flight, skis, avalanche control): what has been learned, and the
+  // counters each lesson's "done it" reads, kept from the moment the current mode began
+  private fieldSeen = new Set<FieldId>();
+  private field = { mode: '', step: -1, stepT: 0, flown: 0, hoverT: 0, skied: 0, carveT: 0, fast: false, stopped: false, pops: 0, x: 0, z: 0 };
+  private fieldUp: Prompt<FieldId> | null = null;
+  private fieldUpT = 0;
   private coachRideT = 0;
   private coachLast = { x: 0, z: 0 };
 
   /** The coach's prompt for this frame (coach.ts): learned prompts and ones whose step has passed never return. */
   private updateCoach(dt: number) {
     if (!this.introOn) {
-      this.hud.coach(null);
+      this.updateFieldCoach(dt);
       return;
     }
     const r = this.p.active!;
@@ -714,6 +724,106 @@ export class Game {
     const pr = coach(st, this.coachSeen);
     if (pr && !this.coachShown.has(pr.id)) this.coachShown.set(pr.id, { step: r.step, t: this.coachClock });
     this.hud.coach(pr, st.device === 'touch');
+  }
+
+  /** The field lessons are on: not skipped, and the first patrol (which coaches itself) is not running. */
+  private get lessonsOn() {
+    return this.p.tutorial !== 'skipped' && !this.introOn;
+  }
+
+  /**
+   * The first flight, the first time on skis and the first control job: one prompt at a time beside the
+   * control it is about, gone for good once done (kept in the save), up for at least 1.5 s once shown.
+   */
+  private updateFieldCoach(dt: number) {
+    if (!this.lessonsOn || this.fieldSeen.size === FIELD_IDS.length) {
+      this.fieldUp = null;
+      this.hud.coach(null);
+      return;
+    }
+    const f = this.field;
+    const pos = this.mode === 'heli' ? { x: this.heli.x, z: this.heli.z } : this.mode === 'skis' ? { x: this.skis.x, z: this.skis.z } : this.pos2();
+    if (f.mode !== this.mode) {
+      // a new mode: its counters start again, and a prompt about the last one goes with it
+      Object.assign(f, { mode: this.mode, flown: 0, hoverT: 0, skied: 0, carveT: 0, fast: false, stopped: false, pops: 0, x: pos.x, z: pos.z });
+      this.fieldUp = null;
+    }
+    const moved = Math.min(5, Math.hypot(pos.x - f.x, pos.z - f.z));
+    f.x = pos.x;
+    f.z = pos.z;
+    const r = this.p.active;
+    const step = r ? currentStep(r) : null;
+    const at = r ? r.step : -1;
+    if (at !== f.step) {
+      f.step = at;
+      f.stepT = 0;
+    }
+    f.stepT += dt;
+    const h = this.heli;
+    const agl = this.mode === 'heli' && !h.landed ? Math.max(0, h.y - this.terrain.height(h.x, h.z)) : 0;
+    const hspeed = Math.hypot(h.vx, h.vz);
+    const mv = this.input.move;
+    let speed = 0;
+    if (this.mode === 'heli') {
+      if (agl > 2) f.flown += moved;
+      f.hoverT = agl > 2 && hspeed < 1.5 ? f.hoverT + dt : 0;
+    } else if (this.mode === 'skis' && !this.ride) {
+      const s = this.skis;
+      speed = glideSpeed(s);
+      f.skied += moved;
+      if (!s.airborne && speed > 5 && Math.abs(mv.x) > 0.4) f.carveT += dt;
+      if (speed > 6) f.fast = true;
+      // a snowplough stop: from speed to a standstill with the stick pulled back
+      if (f.fast && speed < 1 && mv.y < -0.3) f.stopped = true;
+      if (speed < 1 && mv.y >= -0.3) f.fast = false;
+    }
+    const st: FieldState = {
+      device: this.input.touch ? 'touch' : 'keys',
+      mode: this.mode,
+      step: step?.kind ?? '',
+      stepT: f.stepT,
+      action: this.lastActId,
+      agl,
+      flown: f.flown,
+      hoverT: f.hoverT,
+      assist: this.p.settings.heliAssist,
+      padDist: step?.kind === 'land' ? Math.hypot(h.x - step.at.x, h.z - step.at.z) : Infinity,
+      speed,
+      skied: f.skied,
+      carveT: f.carveT,
+      braking: this.mode === 'skis' && mv.y < -0.3,
+      stopped: f.stopped,
+      pops: f.pops,
+      choose: step?.kind === 'charges' && !!step.choose,
+      charges: r?.charges.length ?? 0,
+      fire: r ? fireState(r, pos.x, pos.z) : 'none',
+      fired: !!r?.fired,
+    };
+    for (const id of FIELD_IDS) if (!this.fieldSeen.has(id) && fieldLearned(id, st)) this.learnLesson(id);
+    let pr = fieldCoach(st, this.fieldSeen);
+    if (pr) {
+      if (pr.id !== this.fieldUp?.id) this.fieldUpT = 0;
+      this.fieldUp = pr;
+    } else if (this.fieldUp && !this.fieldSeen.has(this.fieldUp.id) && this.fieldUpT < 1.5) {
+      // a prompt once up stays long enough to read, unless it has been done
+      pr = this.fieldUp;
+    } else this.fieldUp = null;
+    this.fieldUpT += dt;
+    this.hud.coach(pr, st.device === 'touch');
+  }
+
+  private learnLesson(id: FieldId) {
+    this.fieldSeen.add(id);
+    if (!this.p.lessons.includes(id)) this.p.lessons.push(id);
+    this.save();
+  }
+
+  /** Skip the field lessons: the same switch as skipping the first patrol, and they never come back. */
+  private skipLessons() {
+    this.p.tutorial = 'skipped';
+    this.fieldUp = null;
+    this.hud.coach(null);
+    this.save();
   }
 
   // ------------------------------------------------------------------ vehicles
@@ -1533,6 +1643,7 @@ export class Game {
    * to the lip's throw. A puff of snow, a scuff and a tick under the thumb.
    */
   private popSkis(s: Glider, vy: number, charge: number, lip: boolean) {
+    this.field.pops++;
     if (lip) s.vy += vy;
     else {
       // the slope's own rise or fall under the skis carries into the jump (bounded: rough snow is noisy)
@@ -2141,8 +2252,7 @@ export class Game {
       // JUMP: crouch while it is held, spring up when it lets go (off a lip, on top of what the lip gives)
       const jp = stepJump(this.jump, free && this.input.held('jump'), s.airborne, s.air, dt, tr.recoverT <= 0);
       if (jp) this.popSkis(s, jp.vy, jp.charge, jp.lip);
-      // in a butter the stick is the press, not the throttle or the snowplough
-      const thr = Math.abs(tr.press) > 0.3 ? 0 : mv.y;
+      const thr = skiThrottle(mv.y, this.input.key('KeyS', 'ArrowDown'), tr.press);
       stepGlider(s, prof, free ? mv.x * ctl : 0, free ? thr * ctl : 0, dt, this.terrain, this.solid, this.grid, 1);
       const sp = glideSpeed(s);
       const fx = -Math.sin(s.yaw);
@@ -2318,6 +2428,13 @@ export class Game {
     this.audio.radio();
     this.audio.accept();
     this.hud.radio(def.from, def.alert, 5);
+    // a first flight and a first control job: one line on what is at stake, behind the call itself
+    if (this.lessonsOn) {
+      if (def.steps.some((s) => s.kind === 'mount' && s.vehicle === 'heli') && !this.fieldSeen.has('heli-climb'))
+        this.hud.radio('Dispatch', 'Your first flight on your own. Lift her off gently and keep her low and slow over the bowl.', 5);
+      else if (def.steps.some((s) => s.kind === 'charges') && !this.fieldSeen.has('ctl-fire'))
+        this.hud.radio('Avalanche service', 'First time on the charges. Nothing goes off until you are clear of the slope and you say so.', 5);
+    }
     // the title card: story missions are chapters, callouts are interludes
     const story = MISSIONS.filter((m) => !m.dynamic);
     const n = story.findIndex((m) => m.id === id);
@@ -3480,7 +3597,7 @@ export class Game {
         }
         this.showTitle();
       },
-      this.introOn ? () => this.skipIntro() : undefined,
+      this.introOn ? () => this.skipIntro() : this.lessonsOn && this.fieldUp ? () => this.skipLessons() : undefined,
     );
   }
 
@@ -4031,6 +4148,8 @@ export class Game {
         this.heli.x = x;
         this.heli.z = z;
         this.heli.y = y;
+        // arrive in a hover: a flight before the jump does not carry the helicopter on past the spot
+        this.heli.vx = this.heli.vy = this.heli.vz = 0;
         this.heli.landed = false;
         this.heli.running = true;
         this.heli.rotor = 1;
@@ -4053,6 +4172,8 @@ export class Game {
       missions: () => MISSIONS.map((m) => m.id),
       /** stage a named view for the evidence screenshots (scripts/shots.mjs); false when unknown */
       stage: (name: string) => this.stage(name),
+      /** the field lessons: learned, and the one up now */
+      lessons: () => ({ seen: [...this.fieldSeen], up: this.fieldUp?.id ?? null, text: this.fieldUp?.text ?? null, on: this.lessonsOn }),
     };
   }
 }

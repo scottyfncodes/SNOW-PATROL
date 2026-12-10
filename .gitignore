@@ -6,3 +6,6 @@ gitcraft-out
 out
 .lab
 __pycache__
+
+# throwaway probes (scripts/_name.*): never committed
+scripts/_*

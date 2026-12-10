@@ -1,3 +1,13 @@
+# One capture re-taken for the paid-game polish, phase 3 stage 4: field lessons (2026-12-10)
+
+The first flight, the first time on skis and the first control job each teach their controls with the
+same cream coaching tags the guided first patrol uses, one at a time; a tag about the helicopter's lever
+or the JUMP button sits above it (or lifted clear of the chips, its pointer dropped). The helicopter's
+Climb and Descend chips now size to their longer label: a fixed 64 px chip had Descend touching its edges
+on a wide screen and cut off on a phone. Page 9's `ui-hud-heli` is re-taken to show them. The bible's
+captures skip the guided patrol, which also skips the field lessons, so no tag appears in them. No palette,
+type, token, model or shader changed; `tokens.json` is unchanged.
+
 # Captures re-taken for the paid-game polish, phase 3 stage 2: the rides between jobs (2026-12-09)
 
 The rides gain the valley's animals, built like the people from faceted gems and cylinders in kit colours
