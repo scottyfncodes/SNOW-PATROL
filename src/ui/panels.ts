@@ -1,6 +1,6 @@
 import { FAMILY_LABEL, mission, MISSIONS, slopeList } from '../missions/catalog';
 import { BADGES, GROUP_LABEL, GROUP_SLOTS, item, ITEMS, RANKS, SLOT_LABEL, type Group } from '../progress/catalog';
-import { available, blockReason, done, firstRun, nextGoal, rank, upgradeBlock, type Profile, type Settings } from '../progress/profile';
+import { available, blockReason, done, firstRun, nextGoal, rank, seasonDone, seasonProgress, seasonSummary, upgradeBlock, type Profile, type Settings } from '../progress/profile';
 import { mapUV } from '../render/topoMap';
 import { MapView } from './mapView';
 import { UPGRADES } from '../world/station';
@@ -194,7 +194,11 @@ export class Panels {
       h += `<div class="label">Missions</div><div style="font-size:15px;margin:4px 0 12px">${doneN} of ${story} story missions done. ${callouts} callouts answered.${p.bowlDays ? ` Kessel Bowl brought down ${p.bowlDays} ${p.bowlDays === 1 ? 'time' : 'times'} since, ${p.cleanReads} clean ${p.cleanReads === 1 ? 'read' : 'reads'}.` : ''}</div>`;
       h += `<div class="label">Old patrol badges: ${p.badges.length} of ${BADGES.length}</div><div class="mlist" style="margin-top:6px">`;
       for (const b of BADGES) h += `<div class="mrow ${p.badges.includes(b.id) ? 'done' : 'locked'}"><div class="nm">${p.badges.includes(b.id) ? b.name : 'Not found yet'}</div><div class="tag">${p.badges.includes(b.id) ? 'Found' : ''}</div></div>`;
-      body.innerHTML = h + '</div>';
+      h += '</div>';
+      if (seasonDone(p)) h += `<div class="row" style="margin-top:12px"><button class="btn ghost" data-season>The end of the season</button></div>`;
+      body.innerHTML = h;
+      const again = body.querySelector('[data-season]') as HTMLElement | null;
+      if (again) again.onclick = () => this.seasonEnd(seasonSummary(p), RANKS[rank(p)].name, () => {});
       return;
     }
     const ids = available(p);
@@ -207,7 +211,7 @@ export class Panels {
       fcH += `<div class="fc ${now ? 'now' : ''}"><div class="label">${f.name}</div>${skyGlyph(f.sky)}<div class="t">${SKY_LABEL[f.sky]}</div><div class="t">${f.temp}° · ${f.wind} km/h</div></div>`;
     });
     fcH += '</div>';
-    const goal = goalLine(p);
+    const goal = seasonLine(p) + goalLine(p);
     const dl = `<div class="dangerline"><div class="lvl d${danger}">${danger}</div><div><div class="label">Avalanche danger</div>${DANGER_LABEL[danger]}${p.weather.controlled ? ', Kessel Bowl controlled' : `, ${Math.round(p.weather.freshSnow)} cm new snow`}</div></div>`;
     let list = '<div class="mlist">';
     for (const id of ids) {
@@ -432,6 +436,20 @@ export class Panels {
     };
   }
 
+  /**
+   * The end of the season: the last chapter is done. What this patrol did, in its own numbers, who made
+   * the game, and the valley still open behind the card.
+   */
+  seasonEnd(stats: { label: string; value: string }[], rankName: string, onDone: () => void) {
+    const { body, panel } = this.shell('End of the season');
+    panel.style.width = 'min(560px, 100%)';
+    body.innerHTML = `<div class="debrief season"><div class="label" style="color:var(--green)">Kessel Valley · winter</div><h3>Everyone came home</h3><p>The storm went out over the Grauhorn before first light. Greta's stove is lit, Pepper is on the windowsill, and there is a mug on the Kettle's counter with your name on it, and a bowl on the floor with Koda's.</p><dl class="tally">${stats.map((s) => `<div><dt>${s.label}</dt><dd>${s.value}</dd></div>`).join('')}</dl><p class="aside">You finished the season as ${rankName}. The valley stays open: the radio still calls, Kessel Bowl still loads, and the old patrol badges are still out there.</p><p class="credits">SNOW PATROL · built on three.js and Rapier · sound, voices and models made with GITCRAFT · every voice is synthetic · thank you for patrolling</p><button class="btn red" data-a="ok">Keep patrolling</button></div>`;
+    (body.querySelector('[data-a=ok]') as HTMLElement).onclick = () => {
+      this.close();
+      onDone();
+    };
+  }
+
   /** The morning: a new day's forecast after sleeping. */
   /** A plain panel for a screen the game lays out itself (the control route board, a rescue debrief). */
   sheet(title: string, width = 'min(620px, 100%)'): HTMLElement {
@@ -448,6 +466,14 @@ export class Panels {
     (body.querySelector('[data-a=ok]') as HTMLElement).onclick = () => this.close();
     void c;
   }
+}
+
+/** The season: how many of its chapters are told, the last one always in sight. */
+function seasonLine(p: Profile): string {
+  const s = seasonProgress(p);
+  if (seasonDone(p)) return `<div class="goal"><div class="label">The season</div><div class="gl">Told, start to finish: everyone came home. The valley still needs its patrol.</div></div>`;
+  const pct = Math.round((s.done / s.of) * 100);
+  return `<div class="goal"><div class="label">The season</div><div class="gl">Chapter ${s.done + 1} of ${s.of}${s.done >= s.of - 1 ? ': the last one' : ''}</div><div class="bar" role="progressbar" aria-label="Chapters of the season done" aria-valuemin="0" aria-valuemax="${s.of}" aria-valuenow="${s.done}"><i style="width:${pct}%"></i></div></div>`;
 }
 
 /** The next rank and how far off it is: one line and a thin bar, the long goal always in sight. */

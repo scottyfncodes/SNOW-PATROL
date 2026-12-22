@@ -93,10 +93,13 @@ Five families, one mission system (every mission is data: a short list of steps)
 | Lost on the Tannberg | Search & rescue | Find the skier's glove at the top station, give Koda the scent, follow Koda into the trees, give first aid, bring the sled over, take him down to the clinic |
 | Firewood for the Kettle | Community | Load the supply crate on the sled rack and deliver it to Greta in Hollin |
 | Where's Pepper? | Community | Koda tracks Greta's cat to the boathouse; carry her home |
+| The Long Night | Search & rescue (the last chapter) | Opens when the other six are done. The storm of the season, after dark, and Greta is out in it: the helicopter is grounded, so ride the sled to the Kettle, give Koda her scarf, stay with him up the meadow behind the chapel, wrap her up and bring her down to the clinic. The debrief is followed by the end of the season: what your patrol did, in its own numbers |
 | Tree Down on the Pass, Stuck in the Drift | Mountain response (world events) | Callouts that come in on the radio every few minutes of play once you are on the job (more often in storms), one at a time; saw the trunk off the road, dig out a van |
 | Kessel Bowl Has Reloaded, Bring Down the Bowl | Aerial recon, avalanche control (after the story) | When 25 cm of new snow builds up on the bowl again (overnight or through a snowy day), the avalanche service posts both. The wind that came with the snow decides which slopes are loaded (one of nine patterns, from one slope to three), so it is not always A and C. The recon flight reads all four and flags the loaded ones; it is optional. The control job lets you choose which slopes to charge, then fire: pay goes by the share of the loaded snow that comes down (100 funds for the job, up to 140 more for the snow, 25 off for each charge on a stable slope, 50 more for a clean read). Skip the flight and you are reading the slopes blind |
 
 ### After the story
+
+The season has an end (the card after The Long Night, which the patrol log keeps for you), and the valley stays open after it: the mission table counts the chapters as you go, and the radio talks about the storm before it comes.
 
 Kessel Bowl is the long game: about one morning in three it has reloaded (more if you play through a snowy afternoon), and each time the loading is different. The mission table shows what recon flagged, or tells you nobody has flown it; the debrief says what was loaded, what you charged and what it paid. The patrol log counts the times you have brought the bowl down and how many were clean reads. The callouts keep coming alongside.
 

@@ -60,6 +60,13 @@ export const VOICE_LINES: readonly VoiceLine[] = [
   { id: 'nils_aid', cast: 'nils', radio: IN, text: 'I heard the dog first. I thought I was dreaming.' },
   { id: 'nils_carry', cast: 'nils', radio: IN, text: "Thank you. I really didn't fancy another night out here." },
   { id: 'driver_thanks', cast: 'driver', radio: IN, text: "That's it, she's free! Thank you. I'd still be sat here at midnight." },
+  // the last chapter: the long night
+  { id: 'dispatch_night_alert', cast: 'dispatch', radio: R, text: "Kessel Patrol, the Kettle's door is standing open and the stove is cold. Nobody has seen Greta since dusk." },
+  { id: 'dispatch_night_storm', cast: 'dispatch', radio: R, text: "Nobody flies tonight, Vince. It is you, the sled and the dog." },
+  { id: 'dispatch_night_done', cast: 'dispatch', radio: R, text: "She is in, she is warm, and she is already telling the doctor how to make tea. That is the season, Vince. You and that dog brought every one of them home." },
+  { id: 'greta_night_found', cast: 'greta', radio: IN, text: "Koda? Oh, you clever boy. I only came out to call the cat in." },
+  { id: 'greta_night_aid', cast: 'greta', radio: IN, text: "I saw two eyes up the meadow and I followed them. Silly old woman." },
+  { id: 'greta_night_clinic', cast: 'greta', radio: IN, text: "Somebody put my kettle on. These two have earned it." },
 ];
 
 const BY_TEXT = new Map(VOICE_LINES.map((l) => [l.text, l]));

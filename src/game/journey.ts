@@ -240,11 +240,16 @@ export const CHATTER: Line[] = [
   { who: 'Tannberg ski patrol', text: 'Nils is fine, by the way. Ankle in a cast, telling everyone about the dog.', when: (c) => c.done.includes('skier') },
   { who: 'Dispatch', text: 'Mia drew you a picture, Vince. Koda is the size of a bus in it.', when: (c) => c.done.includes('intro') },
   { who: 'Dispatch', text: 'Weather station is sending again. Thanks to you two.', when: (c) => c.done.includes('rounds') },
+  // the season has somewhere to go: the storm everyone is waiting for, and after it the quiet
+  { who: 'Avalanche service', text: 'The long-range models agree for once. Something big is coming before the season is out.', when: (c) => c.done.includes('survey') && !c.done.includes('longnight') },
+  { who: 'Greta', text: 'I am baking for the big storm, whenever it comes. Nobody goes hungry in my valley.', when: (c) => c.done.includes('supplies') && !c.done.includes('longnight') },
+  { who: 'Greta', text: 'Kettle is on, you two. It is always on for you.', when: (c) => c.done.includes('longnight') },
 ];
 
 /** A line that fits now, not one heard lately. */
 export function chatterLine(c: ChatterContext, heard: readonly string[], r: number): Line | null {
-  const fits = CHATTER.filter((l) => (l.when ? l.when(c) : true));
+  // the long night: Greta is the one out in it, so nothing is heard from her until she is found
+  const fits = CHATTER.filter((l) => (l.when ? l.when(c) : true) && !(c.mission === 'longnight' && l.who === 'Greta'));
   const fresh = fits.filter((l) => !heard.includes(l.text));
   const pool = fresh.length ? fresh : fits;
   return pool.length ? pool[Math.floor(r * pool.length) % pool.length] : null;

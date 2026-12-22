@@ -19,9 +19,9 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { join } from 'node:path';
-import { BOWL_CONTACTS, mission, MISSIONS } from '../src/missions/catalog';
+import { BOWL_CONTACTS, FINALE_ID, GRETA, GRETA_SCARF, mission, MISSIONS } from '../src/missions/catalog';
 import { BADGES, RANKS } from '../src/progress/catalog';
-import { CONTROL_PAY } from '../src/progress/profile';
+import { CONTROL_PAY, LONG_NIGHT_FROM } from '../src/progress/profile';
 import { CHARGE_SPOTS, pad } from '../src/world/places';
 import { SPOTS } from '../src/world/station';
 import { getTerrain } from '../src/world/terrain';
@@ -929,6 +929,69 @@ check('controls', 'Pause', 'Settings returns to the pause menu and Resume closes
     const after = (await P((p) => ({ events: [...p.profile().events], controlled: p.profile().weather.controlled, bowlDays: p.profile().bowlDays }))) as { events: string[]; controlled: boolean; bowlDays: number };
     check('replayability', T, 'the bowl is controlled, the calls are off the board, and the patrol log counts it', after.controlled && !after.events.some((e) => e.startsWith('bowl')) && after.bowlDays === 1, after);
   }
+}
+
+// ================================================================== The Long Night (the last chapter, and the end of the season)
+{
+  const id = FINALE_ID;
+  const T = mission(id).title;
+  const t0 = Date.now();
+  const def = mission(id);
+  const locked = (await P((p) => p.profile().completed)) as Record<string, number>;
+  check('progression', T, 'the last chapter opens once every other chapter is done', MISSIONS.filter((m) => !m.dynamic && m.id !== id).every((m) => (locked[m.id] ?? 0) > 0), Object.keys(locked));
+  await takeFromTable(id);
+  const before = await G();
+  const w = (await P((p) => ({ kind: p.profile().weather.kind, minute: p.profile().weather.minute % 1440, grounded: p.game.cond.grounded, night: p.game.rig.night }))) as { kind: string; minute: number; grounded: boolean; night: number };
+  check('presentation', T, 'taking the call brings the storm and the dark: a whiteout, after dusk, nobody flies', w.kind === 'whiteout' && (w.minute >= LONG_NIGHT_FROM || w.minute < 6 * 60) && w.grounded, w);
+  const away = (await P((p) => ({ x: p.game.props.greta.group.position.x, z: p.game.props.greta.group.position.z }))) as { x: number; z: number };
+  check('presentation', T, 'Greta is not on her porch: she is out on the meadow', Math.hypot(away.x - GRETA.x, away.z - GRETA.z) > 60, away);
+  await P((p, a) => p.sledTo(a.x, a.z), { x: SPOTS.sled.x, z: SPOTS.sled.z });
+  await travel(SPOTS.sled.x + 1.5, SPOTS.sled.z, 0, false);
+  await act('Ride the sled', T);
+  check('core_gameplay', T, 'step 1: get on the sled', (await stepIs(id, 1)).ok);
+  const kettle = (def.steps[1] as { at: { x: number; z: number } }).at;
+  await travel(kettle.x - 4, kettle.z - 4, 0);
+  check('core_gameplay', T, 'step 2: ride down to the Kettle', (await stepIs(id, 2)).ok);
+  await tap('KeyX');
+  await travel(GRETA_SCARF.x + 1, GRETA_SCARF.z + 1, 0);
+  await act('Give Koda the scent', T, 0.8);
+  const trk = def.steps[2] as { trail: { x: number; z: number }[]; at: { x: number; z: number } };
+  await shot('longnight-track');
+  await followKoda(id, T, trk.at, trk.trail);
+  check('core_gameplay', T, 'step 3: Koda leads from the scarf to Greta', (await stepIs(id, 3)).ok);
+  await travel(def.subject!.x + 1.2, def.subject!.z + 1.2, 0, false);
+  await shot('longnight-found');
+  await act('First aid', T, 3);
+  check('core_gameplay', T, 'step 4: hold First aid for 3 s', (await stepIs(id, 4)).ok);
+  await P((p, a) => p.sledTo(a.x, a.z), { x: def.subject!.x + 3, z: def.subject!.z + 2 });
+  await travel(def.subject!.x + 4.5, def.subject!.z + 2, 0, false);
+  await act('Ride the sled', T);
+  await act('Help Greta on', T, 1.2);
+  check('core_gameplay', T, 'step 5: bring the sled over and help Greta on', (await stepIs(id, 5)).ok);
+  const clinic = (def.steps[5] as { at: { x: number; z: number } }).at;
+  await travel(clinic.x - 4, clinic.z, 0);
+  check('core_gameplay', T, 'step 6: take Greta down to the clinic on the sled', (await stepIs(id, 6)).ok);
+  await tap('KeyX');
+  await travel(clinic.x + 0.5, clinic.z, 0, false);
+  await act('Hand over', T, 0.6);
+  await sleep(600);
+  const walking = (await P((p) => ({ greta: !!p.game.props.greta.group.visible, card: !!p.game.panels.open }))) as { greta: boolean; card: boolean };
+  const inside = await until(G, (s) => !!s.panel, 25000);
+  check('player_experience', T, 'after the hand-over Greta walks into the clinic, then the debrief opens', walking.greta && !walking.card && inside.ok, walking);
+  await finish(id, before, t0);
+  // the end of the season: the card after the debrief, in the patrol's own numbers
+  const card = page.locator('.season').first();
+  const shown = await card.waitFor({ state: 'visible', timeout: 8000 }).then(() => true, () => false);
+  const text = shown ? ((await card.textContent()) ?? '') : '';
+  const tally = shown ? await card.locator('.tally > div').count() : 0;
+  await shot('season-end');
+  check('progression', 'The end of the season', 'the last debrief is followed by the end of the season: everyone came home, the season in numbers, the credits', shown && /Everyone came home/.test(text) && /SNOW PATROL/.test(text) && tally >= 4, { tally, text: text.slice(0, 100) });
+  const fits = shown ? await card.evaluate((el) => { const r = el.getBoundingClientRect(); const b = (el.querySelector('[data-a=ok]') as HTMLElement).getBoundingClientRect(); return r.right <= innerWidth + 1 && r.left >= -1 && b.width >= 44 && b.height >= 44; }) : false;
+  check('mobile', 'The end of the season', 'the card fits the phone and its button is a full touch target', fits);
+  await click('.season [data-a=ok]', 'The end of the season', 'Keep patrolling');
+  const after = (await P((p) => ({ kind: p.profile().weather.kind ?? null, done: p.profile().completed, gx: p.game.props.greta.group.position.x, gz: p.game.props.greta.group.position.z, gv: p.game.props.greta.group.visible }))) as { kind: string | null; done: Record<string, number>; gx: number; gz: number; gv: boolean };
+  const s = await until(G, (g) => !g.panel && g.state === 'play', 5000);
+  check('progression', 'The end of the season', 'the storm has blown out, Greta is home on her porch and the valley is open to play on', after.kind === null && (after.done[id] ?? 0) === 1 && s.ok && after.gv && Math.hypot(after.gx - GRETA.x, after.gz - GRETA.z) < 1, { kind: after.kind, greta: [Math.round(after.gx), Math.round(after.gz)] });
 }
 
 // ================================================================== totals
