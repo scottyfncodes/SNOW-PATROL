@@ -1627,6 +1627,43 @@ body.titled #loading .loading-bar {
   margin: 0 auto 10px;
   line-height: 1.45;
 }
+/* the end of the season: the patrol's own numbers, two to a row, then the credits in small type */
+.season .tally {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  margin: 14px auto;
+  max-width: 460px;
+  text-align: left;
+}
+.season .tally > div {
+  padding: 8px 10px;
+  background: var(--slate-2);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+/* an odd one out takes the whole row rather than leaving a hole beside it */
+.season .tally > div:last-child:nth-child(odd) {
+  grid-column: 1 / -1;
+}
+.season .tally dt {
+  font-family: var(--mono);
+  font-size: 11px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.season .tally dd {
+  margin: 2px 0 0;
+  font-size: 17px;
+  color: var(--amber);
+}
+.season p.credits {
+  font-family: var(--mono);
+  font-size: 11px;
+  line-height: 1.6;
+  color: var(--muted);
+}
 /* Pause: the way back to the game stays on screen however long the settings list grows (pinned to
    the panel's bottom edge while the list scrolls); quitting and starting over stay in the list */
 .pause-back {

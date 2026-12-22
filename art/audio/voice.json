@@ -31,7 +31,10 @@
   "road_tree_alert",
   "road_tree_done",
   "greta_wood_alert",
-  "greta_pepper_alert"
+  "greta_pepper_alert",
+  "dispatch_night_alert",
+  "dispatch_night_storm",
+  "dispatch_night_done"
  ],
  "request": {
   "cast": {
@@ -309,6 +312,48 @@
     "text": "That's it, she's free! Thank you. I'd still be sat here at midnight.",
     "lang": "en-us",
     "speed": 1.08
+   },
+   {
+    "id": "dispatch_night_alert",
+    "character": "dispatch",
+    "text": "Kessel Patrol, the Kettle's door is standing open and the stove is cold. Nobody has seen Greta since dusk.",
+    "lang": "en-gb",
+    "speed": 1.02
+   },
+   {
+    "id": "dispatch_night_storm",
+    "character": "dispatch",
+    "text": "Nobody flies tonight, Vince. It is you, the sled and the dog.",
+    "lang": "en-gb",
+    "speed": 1.02
+   },
+   {
+    "id": "dispatch_night_done",
+    "character": "dispatch",
+    "text": "She is in, she is warm, and she is already telling the doctor how to make tea. That is the season, Vince. You and that dog brought every one of them home.",
+    "lang": "en-gb",
+    "speed": 1.02
+   },
+   {
+    "id": "greta_night_found",
+    "character": "greta",
+    "text": "Koda? Oh, you clever boy. I only came out to call the cat in.",
+    "lang": "en-gb",
+    "speed": 0.95
+   },
+   {
+    "id": "greta_night_aid",
+    "character": "greta",
+    "text": "I saw two eyes up the meadow and I followed them. Silly old woman.",
+    "lang": "en-gb",
+    "speed": 0.95
+   },
+   {
+    "id": "greta_night_clinic",
+    "character": "greta",
+    "text": "Somebody put my kettle on. These two have earned it.",
+    "lang": "en-gb",
+    "speed": 0.95
    }
   ],
   "formats": [

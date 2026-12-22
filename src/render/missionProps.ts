@@ -1,4 +1,4 @@
-import { GRETA, VAN } from '../missions/catalog';
+import { GRETA, GRETA_SCARF, VAN } from '../missions/catalog';
 import * as THREE from 'three';
 import { Debris } from '../sim/debris';
 import type { Terrain } from '../world/terrain';
@@ -99,6 +99,8 @@ export class MissionProps {
   readonly driver: PatrollerMesh;
   readonly pepper: THREE.Group;
   readonly glove: THREE.Mesh;
+  /** Greta's scarf, caught on a fence post by the Kettle's porch (the long night's scent) */
+  readonly scarf: THREE.Group;
   readonly van: THREE.Group;
   readonly tree: THREE.Group;
   private gateArm: THREE.Group;
@@ -161,7 +163,13 @@ export class MissionProps {
     gate.add(this.gateArm);
     gate.position.set(-156, t.height(-156, -36), -36);
     gate.rotation.y = -0.85;
-    this.group.add(this.greta.group, this.nils.group, this.driver.group, this.pepper, this.glove, this.van, this.tree, gate);
+    // a post that stands clear of the snow, the scarf over its top and hanging down one side: seen from the street
+    this.scarf = new THREE.Group();
+    this.scarf.add(box(0.1, 1.2, 0.1, 0x5a4636, 0, 0.6, 0), box(0.34, 0.1, 0.16, 0xe9c46a, 0.06, 1.22, 0), box(0.1, 0.62, 0.16, 0xe9c46a, 0.2, 0.92, 0));
+    this.scarf.position.set(GRETA_SCARF.x, t.height(GRETA_SCARF.x, GRETA_SCARF.z), GRETA_SCARF.z);
+    this.scarf.rotation.y = 0.5;
+    this.scarf.visible = false;
+    this.group.add(this.greta.group, this.nils.group, this.driver.group, this.pepper, this.glove, this.scarf, this.van, this.tree, gate);
     this.setGate(false);
     this.debris = new Debris((x, z) => t.height(x, z));
     const lg = new THREE.CylinderGeometry(0.42, 0.42, 1.6, 8);

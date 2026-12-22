@@ -34,10 +34,10 @@ import { RANK_UNLOCKS } from '../progress/catalog';
 import { newHusky, pet, startTrack, stepHusky, type Husky, type Scent } from '../actors/husky';
 import { newWalker, stepWalker, type Walker } from '../actors/walker';
 import { Snowpack, simulateRelease, STORY_LOADED } from '../missions/avalanche';
-import { FAMILY_LABEL, isControl, mission, MISSIONS, slopeList, type MissionDef, type Vehicle } from '../missions/catalog';
+import { FAMILY_LABEL, FINALE_ID, isControl, mission, MISSIONS, slopeList, type MissionDef, type Vehicle } from '../missions/catalog';
 import { currentStep, fire, fireState, interact, interactables, navTarget, newRun, stepContacts, tickRun, type RunEvent } from '../missions/runner';
 import { BADGES, item, RANKS, type Group } from '../progress/catalog';
-import { available, browserStore, build, buy, checkBowl, complete, CONTROL_PAY, done, equip, findBadge, firstRun, firstStep, hasUpgrade, loadProfile, newProfile, rank, routeGuided, saveProfile, tickEvents, mixOf, type Profile, type Settings, type Store } from '../progress/profile';
+import { available, beginLongNight, browserStore, build, buy, checkBowl, complete, seasonSummary, CONTROL_PAY, done, equip, findBadge, firstRun, firstStep, hasUpgrade, loadProfile, newProfile, rank, routeGuided, saveProfile, tickEvents, mixOf, type Profile, type Settings, type Store } from '../progress/profile';
 import { PatrollerMesh, WAVE, type Pose } from '../render/characterMesh';
 import { ForestView } from '../render/forestView';
 import { FX_KIND, GroundDrift, Particles, Snowfall, SnowVeil, snowLoop, Tracks, veilAmount } from '../render/fx';
@@ -475,6 +475,15 @@ export class Game {
     this.syncMissionVisuals();
   }
 
+  /** Greta back on the Kettle's porch, as the valley finds her every other day. */
+  private gretaHome() {
+    const g = this.props.greta;
+    g.setBlanket(false);
+    g.group.visible = true;
+    g.group.position.set(GRETA.x, this.terrain.height(GRETA.x, GRETA.z), GRETA.z);
+    g.group.rotation.set(0, Math.PI / 2 + 0.2, 0);
+  }
+
   private syncMissionVisuals() {
     const r = this.p.active;
     const id = r?.id;
@@ -484,6 +493,9 @@ export class Game {
     // Nils (placed each frame by placePatient while his job is on)
     if (id !== 'skier' && this.patientExit?.mesh !== this.props.nils) this.props.nils.group.visible = false;
     this.props.glove.visible = id === 'skier' && step <= 1;
+    // Greta (placed each frame by placePatient through the long night): home on the Kettle's porch otherwise
+    if (id !== FINALE_ID && this.patientExit?.mesh !== this.props.greta) this.gretaHome();
+    this.props.scarf.visible = id === FINALE_ID && step <= 2 && !r!.tracking;
     // Pepper
     const pepper = mission('pepper').subject!;
     if (id === 'pepper' && r!.carrying) {
@@ -1157,7 +1169,12 @@ export class Game {
       this.placePatient(c, sub, dt);
     } else if (this.caller && !(this.patientExit?.mesh === this.caller)) this.caller.group.visible = false;
     // walking into the clinic after the hand-over (the job is already done)
-    if (this.patientExit) this.placePatient(this.patientExit.mesh, null, dt);
+    if (this.patientExit) {
+      const walked = this.patientExit.mesh;
+      this.placePatient(walked, null, dt);
+      // Greta is through the clinic door: she is home on her porch the next time you look
+      if (!this.patientExit && walked === this.props.greta && this.p.active?.id !== FINALE_ID) this.gretaHome();
+    }
     // the lost dog
     if (sub && sub.kind === 'cat' && call?.type === 'lostdog') {
       if (!this.pup) {
@@ -2462,6 +2479,10 @@ export class Game {
       this.props.driver.group.visible = true;
     }
     if (isControl(id)) this.pack.reset(this.bowlLoaded());
+    if (id === FINALE_ID) {
+      beginLongNight(this.p);
+      this.hud.radio('Dispatch', 'Nobody flies tonight, Vince. It is you, the sled and the dog.', 4.5);
+    }
     this.syncMissionVisuals();
     this.save();
   }
@@ -2493,6 +2514,7 @@ export class Game {
             const who = mission(r.id).subject?.name;
             if (r.id === 'skier') this.hud.radio('Nils', "Thank you. I really didn't fancy another night out here.", 4);
             else if (r.id === 'intro') this.hud.radio('Mia', 'Is that your snowmobile? Can I really ride on it?', 3.5);
+            else if (r.id === FINALE_ID) this.hud.radio('Greta', 'I saw two eyes up the meadow and I followed them. Silly old woman.', 4.5);
             else if (who) this.hud.radio(who, 'Thank you. I could not feel my feet any more.', 3.5);
           }
           // the first ride: the compass points straight over the mountain, the road goes round it
@@ -2525,7 +2547,7 @@ export class Game {
           break;
         case 'track':
           this.audio.whine();
-          this.hud.radio('Vince', 'Koda, find him. Find!', 2.5);
+          this.hud.radio('Vince', r.id === FINALE_ID ? 'Koda, find Greta. Find her!' : 'Koda, find him. Find!', 2.5);
           {
             const s = currentStep(r);
             if (s?.kind === 'track') startTrack(this.dog, s.trail);
@@ -2575,6 +2597,7 @@ export class Game {
       }
     }
     if (def.id === 'survey') extra = 'Slopes A and C are marked on the map and flagged on the mountain.';
+    if (def.id === FINALE_ID) extra = 'The storm is blowing itself out over the Grauhorn. Every call of the season answered, and everyone home.';
     if (def.id === 'bowl-recon') extra = `${slopeList(this.p.marked)} ${this.p.marked.length === 1 ? 'is' : 'are'} loaded: flagged on the mountain and the map. The control job is on the mission table.`;
     this.save();
     this.input.release();
@@ -2588,6 +2611,10 @@ export class Game {
     }
     // the one you brought in walks into the clinic first; the card waits for them
     const open = () => this.panels.debrief(def.title, def.done, r.funds, r.rep, r.rankAfter > r.rankBefore ? RANKS[r.rankAfter].name : null, after, extra, () => {
+      if (def.id === FINALE_ID) {
+        this.seasonEnd();
+        return;
+      }
       if (def.id !== 'intro' || this.p.active) return;
       // the next job comes to you, by radio, where you stand (the sled is right here, the table is not)
       const next = mission('rounds');
@@ -2600,6 +2627,14 @@ export class Game {
     });
     if (this.patientExit) this.later = { t: CARD_BEAT, cap: EXIT_SECONDS + 1.5, run: open };
     else open();
+  }
+
+  /** The card at the end of the season: what this patrol did, who made the game, and the valley still open. */
+  private seasonEnd() {
+    this.audio.promote();
+    this.panels.seasonEnd(seasonSummary(this.p), RANKS[rank(this.p)].name, () => {
+      this.hud.radio('Dispatch', 'Morning, Kessel Patrol. Quiet out there, for once. The valley is yours.', 5);
+    });
   }
 
   private updateMission(dt: number) {
@@ -2656,6 +2691,9 @@ export class Game {
     if (id === 'intro') {
       this.hud.radio('Mia', 'A dog! Is he yours? He found me!', 3.5);
       this.hud.radio('Vince', "That's Koda. He's the best there is. Let's get you warm, Mia.", 4);
+    } else if (id === FINALE_ID) {
+      this.hud.radio('Greta', 'Koda? Oh, you clever boy. I only came out to call the cat in.', 4.5);
+      this.hud.radio('Vince', "We've got you, Greta. Let's get you out of this.", 3.5);
     } else this.hud.radio('Vince', 'Good find, Koda. Good boy.', 2.5);
   }
 
@@ -2873,9 +2911,10 @@ export class Game {
       this.audio.whine();
     }
     if (r.id === 'intro' && id === 'c-handover') this.hud.radio('Mia', 'Bye, Koda!', 2.5);
+    if (r.id === FINALE_ID && id === 'c-handover') this.hud.radio('Greta', 'Somebody put my kettle on. These two have earned it.', 4);
     // brought in on the sled: they climb off and walk into the clinic while the job closes
     if ((id === 'c-handover' || id === 'handover-nils') && r.passenger) {
-      const mesh = r.id === 'skier' ? this.props.nils : this.caller;
+      const mesh = r.id === 'skier' ? this.props.nils : r.id === FINALE_ID ? this.props.greta : this.caller;
       if (mesh) {
         const side = this.tmp3.copy(this.sledMesh.rack);
         side.z -= 0.35;
@@ -3164,6 +3203,7 @@ export class Game {
     const r = this.p.active;
     this.placeCallPeople(dt);
     if (r?.id === 'skier') this.placePatient(this.props.nils, mission('skier').subject!, dt);
+    if (r?.id === FINALE_ID) this.placePatient(this.props.greta, mission(FINALE_ID).subject!, dt);
     this.props.greta.animate('idle', 0, 0, 0, dt);
     if (this.props.driver.group.visible) this.props.driver.animate('idle', 0, 0, 0, dt);
     // Koda

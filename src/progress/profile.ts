@@ -1,5 +1,5 @@
 import { DEFAULT_MIX, type Mix } from '../audio/mix';
-import { knownMission, mission, MISSIONS, WIND_LOADS } from '../missions/catalog';
+import { FINALE_ID, knownMission, mission, MISSIONS, WIND_LOADS } from '../missions/catalog';
 // the patrol day's radio calls are missions built from their ids: register them before any save loads
 import '../missions/calls';
 import type { ControlDay } from '../missions/control';
@@ -231,6 +231,8 @@ export function migrate(raw: unknown): Profile {
   if (p.active && !knownMission(p.active.id)) p.active = null;
   if (p.active && (p.active.step < 0 || p.active.step >= mission(p.active.id).steps.length)) p.active = null;
   if (p.active && mission(p.active.id).bowl && !(Array.isArray(p.active.loaded) && p.active.loaded.length)) p.active = null;
+  // the long night's storm without the long night (a damaged save): it blows out
+  if (p.weather.kind === 'whiteout' && !p.patrolDay && p.active?.id !== FINALE_ID) p.weather.kind = null;
   if (from < 2) {
     // the station moved into town: anything left at (or in) the old station moves with it; out on the
     // mountain it stays where it was
@@ -437,8 +439,55 @@ export function complete(p: Profile, id: string, control?: ControlResult): { fun
     p.bowlDays += 1;
     if (grade?.clean) p.cleanReads += 1;
   }
+  if (id === FINALE_ID) endLongNight(p);
   p.active = null;
   return { funds: pay.funds, rep: pay.rep, rankBefore: before, rankAfter: rank(p), grade };
+}
+
+/** When the long night falls: the last chapter is always played after dark. */
+export const LONG_NIGHT_FROM = 19 * 60 + 40;
+
+/**
+ * The last chapter's weather: the storm of the season, a whiteout, and night. Taking the call brings
+ * both on (a patrol day keeps its own weather); the clock is only ever moved forward, into the evening.
+ */
+export function beginLongNight(p: Profile): void {
+  if (p.patrolDay) return;
+  p.weather.kind = 'whiteout';
+  const m = p.weather.minute % 1440;
+  if (m >= 6 * 60 && m < LONG_NIGHT_FROM) p.weather.minute += LONG_NIGHT_FROM - m;
+}
+
+/** The storm blows out when Greta is safe. */
+export function endLongNight(p: Profile): void {
+  if (!p.patrolDay && p.weather.kind === 'whiteout') p.weather.kind = null;
+}
+
+/** The season is over once its last chapter is done (the valley stays open: calls, the bowl, patrol days). */
+export const seasonDone = (p: Profile) => done(p, FINALE_ID);
+
+/** How far through the season's chapters: done, and of how many. */
+export function seasonProgress(p: Profile): { done: number; of: number } {
+  const story = MISSIONS.filter((m) => !m.dynamic);
+  return { done: story.filter((m) => done(p, m.id)).length, of: story.length };
+}
+
+/** The season in numbers, for the card at its end: only what this patrol actually did. */
+export function seasonSummary(p: Profile): { label: string; value: string }[] {
+  const calls = Object.entries(p.completed).reduce((n, [id, k]) => n + (id.startsWith('call:') || mission(id)?.dynamic ? k : 0), 0);
+  const hours = p.played / 3600;
+  const out: { label: string; value: string }[] = [
+    { label: 'Chapters', value: `${seasonProgress(p).done} of ${seasonProgress(p).of}` },
+    { label: 'Rank', value: RANKS[rank(p)].name },
+  ];
+  if (calls) out.push({ label: 'Calls answered', value: String(calls) });
+  if (p.rescues) out.push({ label: 'Dug out alive', value: String(p.rescues) });
+  const bowl = (done(p, 'release') ? 1 : 0) + p.bowlDays;
+  if (bowl) out.push({ label: 'Kessel Bowl brought down', value: bowl === 1 ? 'once' : `${bowl} times` });
+  if (p.days) out.push({ label: 'Patrol days', value: String(p.days) });
+  out.push({ label: 'Old badges found', value: `${p.badges.length} of ${BADGES.length}` });
+  out.push({ label: 'On the mountain', value: hours >= 1 ? `${hours.toFixed(1)} hours` : `${Math.max(1, Math.round(p.played / 60))} minutes` });
+  return out;
 }
 
 /** Fresh snow (cm) that loads Kessel Bowl enough for the avalanche service to call it in again. */

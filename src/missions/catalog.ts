@@ -190,6 +190,28 @@ export const INTRO: MissionDef = {
   done: "Mia's warm and telling everyone about the dog. That's the job, Vince. Welcome to the patrol.",
 };
 
+/**
+ * The last chapter: the storm of the season, at night, and the one who has fed everybody all winter is
+ * out in it. Greta went to call Pepper in and followed what she took for her up the meadow behind the
+ * chapel. Koda takes her scent from the scarf caught on the post by the Kettle's porch.
+ */
+export const FINALE_ID = 'longnight';
+export const GRETA_SCARF: Target = { x: 476, z: 381, label: "Greta's scarf" };
+export const GRETA_LOST = { x: 641, z: 427 };
+const GRETA_TRAIL = [
+  { x: 481, z: 382 },
+  { x: 500, z: 380 },
+  { x: 522, z: 377 },
+  { x: 540, z: 376 },
+  { x: 558, z: 380 },
+  { x: 574, z: 390 },
+  { x: 590, z: 399 },
+  { x: 606, z: 408 },
+  { x: 620, z: 416 },
+  { x: 632, z: 422 },
+  { x: 638, z: 425.5 },
+];
+
 export const MISSIONS: MissionDef[] = [
   {
     id: 'rounds',
@@ -388,6 +410,28 @@ export const MISSIONS: MissionDef[] = [
       { kind: 'interact', id: 'dig', at: { x: VAN.x, z: VAN.z, label: 'Stuck van' }, radius: 6, text: 'Dig out the wheels', action: 'Dig out', hold: 3, onFoot: true, prop: 'van' },
     ],
     done: 'Van is back on the road. The driver waved. Mostly.',
+  },
+  {
+    id: FINALE_ID,
+    family: 'rescue',
+    title: 'The Long Night',
+    from: 'Valley dispatch',
+    alert: "Kessel Patrol, the Kettle's door is standing open and the stove is cold. Nobody has seen Greta since dusk.",
+    brief: "The storm of the season is on the valley and Greta Holm is out in it. Her door is open, her stove is cold and her scarf is caught on the fence post by the porch. Nobody flies tonight: take the sled down to the Kettle, give Koda her scarf and stay close to him. You will not see far.",
+    reward: { funds: 600, rep: 400 },
+    requires: ['release', 'skier', 'pepper'],
+    where: LODGE_T,
+    subject: { kind: 'skier', x: GRETA_LOST.x, z: GRETA_LOST.z, name: 'Greta' },
+    steps: [
+      { kind: 'mount', vehicle: 'sled', text: 'Get on the sled' },
+      { kind: 'goto', at: LODGE_T, radius: 22, text: 'Ride down to the Kettle in Hollin', by: ['sled'] },
+      { kind: 'track', start: GRETA_SCARF, trail: GRETA_TRAIL, at: { x: GRETA_LOST.x, z: GRETA_LOST.z, label: 'Greta' }, text: "Give Koda the scent from Greta's scarf, then stay with him" },
+      { kind: 'interact', id: 'c-aid', at: { x: GRETA_LOST.x, z: GRETA_LOST.z, label: 'Greta' }, radius: 4, text: 'Wrap Greta up and splint her ankle', action: 'First aid', hold: 3, onFoot: true },
+      { kind: 'carry', text: 'Bring the sled over and help Greta on' },
+      { kind: 'goto', at: CLINIC_T, radius: 12, text: 'Take Greta down to the clinic', by: ['sled'] },
+      { kind: 'interact', id: 'c-handover', at: CLINIC_T, radius: 6, text: 'Hand Greta over at the clinic', action: 'Hand over', hold: 0.6, onFoot: true },
+    ],
+    done: 'She is in, she is warm, and she is already telling the doctor how to make tea. That is the season, Vince. You and that dog brought every one of them home.',
   },
 ];
 
