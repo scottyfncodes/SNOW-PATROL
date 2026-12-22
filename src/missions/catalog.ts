@@ -193,7 +193,7 @@ export const INTRO: MissionDef = {
 /**
  * The last chapter: the storm of the season, at night, and the one who has fed everybody all winter is
  * out in it. Greta went to call Pepper in and followed what she took for her up the meadow behind the
- * chapel. Koda takes her scent from the scarf she dropped by the Kettle's porch.
+ * chapel. Koda takes her scent from the scarf caught on the post by the Kettle's porch.
  */
 export const FINALE_ID = 'longnight';
 export const GRETA_SCARF: Target = { x: 476, z: 381, label: "Greta's scarf" };
@@ -417,7 +417,7 @@ export const MISSIONS: MissionDef[] = [
     title: 'The Long Night',
     from: 'Valley dispatch',
     alert: "Kessel Patrol, the Kettle's door is standing open and the stove is cold. Nobody has seen Greta since dusk.",
-    brief: "The storm of the season is on the valley and Greta Holm is out in it. Her door is open, her stove is cold and her scarf is lying in the snow by the porch. Nobody flies tonight: take the sled down to the Kettle, give Koda her scarf and stay close to him. You will not see far.",
+    brief: "The storm of the season is on the valley and Greta Holm is out in it. Her door is open, her stove is cold and her scarf is caught on the fence post by the porch. Nobody flies tonight: take the sled down to the Kettle, give Koda her scarf and stay close to him. You will not see far.",
     reward: { funds: 600, rep: 400 },
     requires: ['release', 'skier', 'pepper'],
     where: LODGE_T,

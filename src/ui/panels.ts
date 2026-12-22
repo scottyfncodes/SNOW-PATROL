@@ -211,7 +211,7 @@ export class Panels {
       fcH += `<div class="fc ${now ? 'now' : ''}"><div class="label">${f.name}</div>${skyGlyph(f.sky)}<div class="t">${SKY_LABEL[f.sky]}</div><div class="t">${f.temp}° · ${f.wind} km/h</div></div>`;
     });
     fcH += '</div>';
-    const goal = seasonLine(p) + goalLine(p);
+    const goal = goalLine(p) + seasonLine(p);
     const dl = `<div class="dangerline"><div class="lvl d${danger}">${danger}</div><div><div class="label">Avalanche danger</div>${DANGER_LABEL[danger]}${p.weather.controlled ? ', Kessel Bowl controlled' : `, ${Math.round(p.weather.freshSnow)} cm new snow`}</div></div>`;
     let list = '<div class="mlist">';
     for (const id of ids) {
