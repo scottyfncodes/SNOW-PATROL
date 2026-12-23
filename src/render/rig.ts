@@ -158,9 +158,9 @@ export class Rig {
 
   constructor(canvas: HTMLCanvasElement, q: Quality) {
     this.quality = q;
-    // Multisampling is cheap on a phone's tile-based GPU and it is what turns stair-stepped roofs, rails
-    // and treetops into clean edges, so Balanced has it too; only Battery goes without.
-    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: q.preset !== 'battery', powerPreference: 'high-performance' });
+    // Multisampling on the desktop tier only: with it on for phones, the ?bench route measured 15-20%
+    // slower here and far worse on CI's smaller runner. Turn it on for them only with numbers from a phone.
+    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: q.tier === 'high', powerPreference: 'high-performance' });
     this.renderer.setPixelRatio(q.pixelRatio);
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.CustomToneMapping;
