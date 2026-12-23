@@ -92,13 +92,13 @@ replaces, so it lands in the same place at the same size; moving parts are nodes
 | --- | --- | --- | --- |
 | `rs_sled` | `SledMesh` shape (`src/render/sledMesh.ts`) | `sled_body`, `sled_ski_L/R` (steer) | 1,964 |
 | `rs_heli` | `HeliMesh` shape (`src/render/heliMesh.ts`) | `heli_body`, `heli_rotor`, `heli_tail_rotor` | 2,784 |
-| `rs_spruce_a/b` | the procedural conifer (`src/render/conifer.ts`) in the instanced forest; snow caps on the three broad lower tiers (the smaller ones are painted white) | `spruce_crown`, `spruce_trunk` | 65 / 63 (was 76) |
+| `rs_spruce_a/b` | the procedural conifer (`src/render/conifer.ts`) in the instanced forest; drooping boughs in tiers, each loaded with snow and dark at its tips (`3d/scripts/spruce.ts`) | `spruce_crown`, `spruce_trunk` | 218 / 198 (was 65 / 63) |
 | `rs_patroller` | `PatrollerMesh` (`src/render/characterMesh.ts`): the patroller and the villagers | skinned, 25 bones (below) | 2,606 drawn (was 2,558) |
 | `rs_koda` | `HuskyMesh` (`src/render/huskyMesh.ts`) | skinned, 21 bones (below) | 1,284 drawn (was 1,324) |
 | `rs_villager` | the villagers' `PatrollerMesh(true)` (Greta, Nils, the van driver) | skinned, the patroller's 25 bones | about 2,370 drawn (was 2,166) |
 
-**The far forest.** Trees are drawn in 250 m cells. Past about 150 m from the camera a cell draws
-`rs_spruce_a/b_far` (four tiers, 28 triangles, no trunk) with a cheaper foliage material (no per-pixel
+**The far forest.** Trees are drawn in cells about 170 m across. Past about 105 m from the camera a cell draws
+`rs_spruce_a/b_far` (36 to 38 triangles, no trunk) with a cheaper foliage material (no per-pixel
 noise, plain diffuse light) and no shadows; nearer cells draw the full spruce as before
 (`src/render/forestView.ts`, `tests/forest.test.ts`).
 

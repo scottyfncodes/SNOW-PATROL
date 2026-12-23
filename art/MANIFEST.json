@@ -290,35 +290,35 @@
   },
   {
    "path": "../public/models/rs_spruce_a.glb",
-   "bytes": 8908,
-   "tools": "MeshCraft",
+   "bytes": 25188,
+   "tools": "art/3d/scripts/spruce.ts",
    "status": "shipped",
-   "notes": "rs_spruce_a: Kessel spruce, snow caps on the three lower tiers and snow on the notches and crown points (65 tris; the procedural tree was 76), replaces the procedural conifer in the instanced forest; art/3d/scripts/patrol_models.py; validated and engine-checked",
-   "sha256": "904fdb3493789fd98f99dd01a88ddf4bd2ef188bc43362b643c02ff1cb0e4fcb"
+   "notes": "rs_spruce_a: Kessel spruce: overlapping drooping boughs in tiers, each loaded with snow and dark at its tips (218 tris with the trunk; drawn within ~105 m); built by npx tsx art/3d/scripts/spruce.ts; checked in the game's three.js (tests/models.test.ts, tests/forest.test.ts)",
+   "sha256": "632ce5f806e12fa031f3fb6980b61db172d0badea18fa806a8241762e8ca0721"
   },
   {
    "path": "../public/models/rs_spruce_a_far.glb",
-   "bytes": 5948,
-   "tools": "MeshCraft",
+   "bytes": 6824,
+   "tools": "art/3d/scripts/spruce.ts",
    "status": "shipped",
-   "notes": "rs_spruce_a_far: far-forest stand-in for rs_spruce_a (28-tri crown; drawn past ~150 m without trunk or shadows); art/3d/scripts/patrol_models.py; Khronos 0 errors, engine-checked (three@0.170)",
-   "sha256": "059a0d4008cef14d63d267a2ddf1f449b9eb73e67938bb4d7d3e97bbec67a14c"
+   "notes": "rs_spruce_a_far: far-forest stand-in for rs_spruce_a (38-tri crown, no trunk or shadows); built by npx tsx art/3d/scripts/spruce.ts; checked in the game's three.js (tests/models.test.ts, tests/forest.test.ts)",
+   "sha256": "32e0a26d7d8b1f930e6123338b5743a8d913432fa9e7e9815f695cb06c04eb86"
   },
   {
    "path": "../public/models/rs_spruce_b.glb",
-   "bytes": 8700,
-   "tools": "MeshCraft",
+   "bytes": 23028,
+   "tools": "art/3d/scripts/spruce.ts",
    "status": "shipped",
-   "notes": "rs_spruce_b: Kessel spruce, slimmer variant with snow caps (63 tris); art/3d/scripts/patrol_models.py; validated and engine-checked",
-   "sha256": "73de3cc0872a39376aec23f257349446dfa3ad5c950ab409a9f21d51029a5908"
+   "notes": "rs_spruce_b: Kessel spruce, slimmer variant (198 tris with the trunk); built by npx tsx art/3d/scripts/spruce.ts; checked in the game's three.js (tests/models.test.ts, tests/forest.test.ts)",
+   "sha256": "e546efb74edf3d823a06ee9b3c9654c1a2bfa1fa6c62a0e75856546fe4fa6bce"
   },
   {
    "path": "../public/models/rs_spruce_b_far.glb",
-   "bytes": 5948,
-   "tools": "MeshCraft",
+   "bytes": 6608,
+   "tools": "art/3d/scripts/spruce.ts",
    "status": "shipped",
-   "notes": "rs_spruce_b_far: far-forest stand-in for rs_spruce_b (28-tri crown); art/3d/scripts/patrol_models.py; Khronos 0 errors, engine-checked (three@0.170)",
-   "sha256": "f688bb9d4803991df748ebe635f779a6596a2e9b061ed9f7663eef4e542df943"
+   "notes": "rs_spruce_b_far: far-forest stand-in for rs_spruce_b (36-tri crown, no trunk or shadows); built by npx tsx art/3d/scripts/spruce.ts; checked in the game's three.js (tests/models.test.ts, tests/forest.test.ts)",
+   "sha256": "9b272094e0b5f15ab88512d3f9582137e89b0fea91be4ce4c6f8daabf69744d3"
   },
   {
    "path": "../public/models/rs_stump.glb",
@@ -1170,27 +1170,27 @@
   },
   {
    "path": "kessel-art-bible.pdf",
-   "bytes": 7155862,
+   "bytes": 7535026,
    "tools": "DesignCraft layout and PDF export (Playwright captures of the game, colour tokens from the code)",
    "status": "shipped",
    "notes": "The art bible, edition 2: the canonical visual reference, 20 pages. Built by art/bible/build_bible.py from art/bible/captures (capture.mjs) and art/bible/tokens.json (tokens.ts); fonts pinned in art/bible/fonts.json; review in art/bible/QA.md. Supersedes edition 1 (dark slate).",
-   "sha256": "b6c8a63d70f6f10d04ba5b6eb610421894c3f15b5123f6d90185cc5c3928e913"
+   "sha256": "b51b9bb8acdfb7a30d2a2704103725e2a4ca1778544a03a9335cc842e2f1a277"
   },
   {
    "path": "bible/kessel-art-bible.designcraft",
-   "bytes": 4467680,
+   "bytes": 4670559,
    "tools": "DesignCraft",
    "status": "source",
    "notes": "The editable layout of the art bible (open beside a Document Fonts folder holding the fonts in art/bible/fonts.json)",
-   "sha256": "7d57c0f1c79879c8b342927da997ffbadd1b84ff2759505a7c650100fab85b49"
+   "sha256": "f1def71c43c9ad4df08484b9bae1fda3eebcc7eedbf667109e22c8d0e6fd08ec"
   },
   {
    "path": "bible/qa-contact-sheet.jpg",
-   "bytes": 412932,
+   "bytes": 677515,
    "tools": "Poppler pdftoppm + Pillow",
    "status": "source",
    "notes": "Every page of art/kessel-art-bible.pdf as Poppler renders it: the evidence for art/bible/QA.md",
-   "sha256": "2a9ac8800353d67690b996d3eb06486c66d6080f57d159cd285e8f3824355fc2"
+   "sha256": "9cb6374a41ceafccd035917cc04e5833183ccb84512ecf886d46a5bb27c07f44"
   }
  ],
  "files": 150,

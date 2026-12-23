@@ -300,13 +300,14 @@ export class Game {
     this.topo = drawTopo(this.terrain, 640);
     await pause();
     const scene = this.rig.scene;
-    scene.add(buildTerrain(this.terrain));
+    const phone = this.rig.quality.tier === 'low';
+    scene.add(buildTerrain(this.terrain, phone));
     await pause();
     // the working mountain: snow fences, exploders, signs, the old snowcat, the mine
     scene.add(buildOps(this.terrain, models));
     this.modelled.ops = OPS_IDS.every((id) => models[id]);
     await pause();
-    const forest = (this.forest = new ForestView(this.trees, models));
+    const forest = (this.forest = new ForestView(this.trees, models, phone ? 75 : 105));
     scene.add(forest.group);
     // the patrol's vehicles from MeshCraft; the code-built ones stay if a model did not load
     this.modelled = { ...this.modelled, sled: this.sledMesh.useModel(models.rs_sled), heli: this.heliMesh.useModel(models.rs_heli), forest: forest.modelled };
@@ -315,7 +316,7 @@ export class Game {
     this.modelled.koda = this.dogMesh.useModel(models.rs_koda);
     await pause();
     this.kitLoaded = Object.keys(kit).sort();
-    this.kitView = new KitView(kit, scattered, (x, z) => this.terrain.height(x, z), this.rig.quality.tier === 'high');
+    this.kitView = new KitView(kit, scattered, (x, z) => this.terrain.height(x, z), !phone, phone ? /^rs_boulder/ : /^rs_(crag|boulder)/);
     scene.add(this.kitView.group);
     progress(0.7, 'Lighting the stove');
     await pause();
@@ -1867,8 +1868,12 @@ export class Game {
     const c = this.rig.camera;
     const push = 0.5 - 0.5 * Math.cos(this.time * 0.06);
     const front = LODGE.x + LODGE.w / 2;
-    c.position.set(front + 40 - push * 12, this.station.y + 3.6 + push * 0.6, LODGE.z);
-    c.lookAt(front - 2, this.station.y + 3.4, LODGE.z);
+    // (a wide screen comes in closer, so the lodge and the two of them fill the middle of it; a phone on
+    // its side steps to the left, still square on, so the lodge stands clear of the name: style.css)
+    const wide = c.aspect > 1;
+    const z = LODGE.z + (wide && window.innerHeight <= 520 ? 9 : 0);
+    c.position.set(front + (wide ? 21 : 29) - push * (wide ? 3.5 : 7), this.station.y + 2.7 + push * 0.5, z);
+    c.lookAt(front - 2, this.station.y + (wide ? 4 : 3.4), z);
     this.cond = conditions(this.p.weather);
     this.rig.setConditions(this.cond);
     this.grade();

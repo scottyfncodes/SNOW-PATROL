@@ -79,11 +79,11 @@ export function modelConifer(scene: THREE.Object3D | undefined): { trunk: THREE.
 }
 
 /** Trees are drawn in square cells this many metres across (culling and level of detail work per cell). */
-const CELL = 250;
+const CELL = 2000 / 12;
 /** Cells nearer the camera than this (horizontally, metres) get the full tree; the rest the far stand-in. */
-const NEAR = 150;
+const NEAR = 105;
 /** ...and switch back only once this much further away, so a cell on the boundary does not flicker. */
-const HYSTERESIS = 25;
+const HYSTERESIS = 20;
 
 interface Cell {
   /** the cell's bounds on the ground */
@@ -107,13 +107,13 @@ export class ForestView {
   private lod = true;
 
   /**
-   * The forest in 250 m cells. Close to the camera a cell draws the full spruce: crown and trunk, the
+   * The forest in square cells (CELL). Close to the camera a cell draws the full spruce: crown and trunk, the
    * foliage shader with its per-pixel noise, casting and receiving shadows. Further out (where the shadow
    * map, 55 to 110 m round the player, never reaches, and fog softens everything) it draws the MeshCraft
    * far stand-in instead: four tiers, no trunk, a cheaper material, no shadows. Same trees, same places,
    * same sizes. Call update() each frame with the camera position.
    */
-  constructor(trees: readonly Tree[], models: PatrolModels = {}) {
+  constructor(trees: readonly Tree[], models: PatrolModels = {}, private near = NEAR) {
     // the MeshCraft spruce when both variants loaded; otherwise the procedural conifer, so the
     // forest never mixes the two looks
     const a = modelConifer(models.rs_spruce_a);
@@ -191,7 +191,7 @@ export class ForestView {
       const dx = Math.max(c.x0 - camera.x, 0, camera.x - c.x1);
       const dz = Math.max(c.z0 - camera.z, 0, camera.z - c.z1);
       const d = Math.hypot(dx, dz);
-      const near = !this.lod || (c.isNear ? d < NEAR + HYSTERESIS : d < NEAR);
+      const near = !this.lod || (c.isNear ? d < this.near + HYSTERESIS : d < this.near);
       if (near === c.isNear) continue;
       c.isNear = near;
       for (const o of c.near) o.visible = near;

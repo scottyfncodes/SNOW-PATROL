@@ -851,7 +851,7 @@ button {
 }
 .hint {
   position: absolute;
-  left: calc(26px + var(--safe-l));
+  left: calc(18px + var(--safe-l));
   bottom: calc(26px + var(--safe-b));
   font-size: 12px;
   color: rgba(238, 242, 245, 0.8);
@@ -862,8 +862,9 @@ button {
   text-shadow: 0 1px 3px rgba(0, 0, 0, 0.6);
 }
 .hint .ghost {
-  width: 64px;
-  height: 64px;
+  flex: none;
+  width: 48px;
+  height: 48px;
   border-radius: 50%;
   border: 2px dashed rgba(255, 255, 255, 0.5);
 }
@@ -1466,51 +1467,50 @@ button {
   display: flex;
   align-items: flex-end;
   padding: calc(24px + var(--safe-t)) calc(28px + var(--safe-r)) calc(28px + var(--safe-b)) calc(28px + var(--safe-l));
-  background: linear-gradient(180deg, rgba(42, 22, 32, 0) 30%, rgba(42, 22, 32, 0.75) 100%);
-}
-/* on a wide screen the copy sits over bright snow on the left: shade that side too */
-@media (orientation: landscape) {
-  .title-screen {
-    background: linear-gradient(180deg, rgba(42, 22, 32, 0) 22%, rgba(42, 22, 32, 0.55) 62%, rgba(42, 22, 32, 0.8) 100%);
-  }
-}
-.title-screen {
+  /* a poster: the name in the sky, the lodge clear in the middle, the buttons on the snow */
+  background:
+    linear-gradient(180deg, rgba(18, 38, 84, 0.62) 0%, rgba(18, 38, 84, 0.34) 24%, rgba(18, 38, 84, 0) 42%),
+    linear-gradient(0deg, rgba(20, 34, 78, 0.8) 0%, rgba(20, 34, 78, 0.5) 16%, rgba(20, 34, 78, 0) 34%);
   justify-content: center;
 }
-/* centred, like a title card */
 .title-screen .inner {
+  height: 100%;
   max-width: 560px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
   text-align: center;
 }
 .title-screen .emblem {
-  margin: 0 auto 16px;
-}
-.title-screen p {
-  margin-left: auto !important;
-  margin-right: auto !important;
+  margin: clamp(8px, 4vh, 44px) auto 14px;
 }
 .title-screen .row {
   justify-content: center;
 }
-/* a short landscape screen: the title at the top, the lodge framed in the middle, the button below */
-@media (orientation: landscape) and (max-height: 520px) {
-  /* leave the top strip to the loading line (body.titled #loading .loading-inner) so the emblem never sits on it */
-  .title-screen {
-    padding-top: calc(56px + var(--safe-t));
+.title-screen .subbrand {
+  color: var(--paper);
+}
+@media (min-width: 900px) and (min-height: 600px) {
+  .title-screen .wordmark {
+    font-size: clamp(60px, 7vw, 104px);
   }
   .title-screen .inner {
-    height: 100%;
-    display: flex;
-    flex-direction: column;
-    align-items: center;
+    max-width: none;
   }
+}
+/* a new patrol has the line of copy to push the buttons down; without it the row does it */
+.title-screen .subbrand + .row {
+  margin-top: auto;
+}
+.title-screen .btn.ghost {
+  background: rgba(20, 34, 78, 0.5);
+}
+/* a small phone: the copy would sit on the lodge */
+@media (orientation: portrait) and (max-height: 640px) {
   .title-screen .emblem {
-    width: 48px;
-    height: 48px;
-    margin-bottom: 8px;
-  }
-  .title-screen .wordmark {
-    font-size: 38px;
+    width: 56px;
+    height: 56px;
+    margin-top: 4px;
   }
   .title-screen p {
     display: none;
@@ -1518,8 +1518,32 @@ button {
   .title-screen .row {
     margin-top: auto;
   }
-  .title-screen .meta {
-    margin-top: 8px;
+}
+/* a phone on its side: the name and the buttons on the left, the lodge on the right (the camera steps
+   aside to match: game.ts titleFrame) */
+@media (orientation: landscape) and (max-height: 520px) {
+  .title-screen {
+    justify-content: flex-start;
+    background: linear-gradient(90deg, rgba(18, 38, 84, 0.72) 0%, rgba(18, 38, 84, 0.5) 32%, rgba(18, 38, 84, 0) 60%);
+  }
+  .title-screen .inner {
+    width: 46vw;
+    justify-content: center;
+  }
+  .title-screen .emblem {
+    width: 52px;
+    height: 52px;
+    margin: 0 auto 10px;
+  }
+  .title-screen .wordmark {
+    font-size: min(38px, 5vw);
+  }
+  .title-screen p {
+    display: none;
+  }
+  .title-screen .row,
+  .title-screen .subbrand + .row {
+    margin-top: 22px;
   }
 }
 body:not(.titled) .title-screen .inner {
@@ -1572,9 +1596,11 @@ body.titled #loading .loading-bar {
 .title-screen p {
   font-size: 15px;
   line-height: 1.45;
-  color: #dbe4ea;
-  margin: 16px 0 20px;
+  color: var(--paper);
+  margin: auto 0 16px;
   max-width: 440px;
+  text-wrap: balance;
+  text-shadow: 0 1px 10px rgba(20, 34, 78, 0.7);
 }
 .title-screen .row {
   display: flex;
@@ -1584,7 +1610,7 @@ body.titled #loading .loading-bar {
 .title-screen .meta {
   font-family: var(--mono);
   font-size: 12px;
-  color: var(--muted);
+  color: var(--paper);
   margin-top: 12px;
 }
 

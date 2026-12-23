@@ -9,12 +9,13 @@ import {
   type IUniform,
 } from 'three';
 import { NOISE_GLSL } from './shaderChunks';
+import { snowUniforms } from './snowLight';
 
 export const shared = {
   time: { value: 0 } as IUniform<number>,
   wind: { value: 1 } as IUniform<number>,
   /** foliage and trunks closer to the camera than this fade out (start, end in metres), so trees never block the view */
-  nearFade: { value: [7, 15] } as IUniform<number[]>,
+  nearFade: { value: [3, 6.5] } as IUniform<number[]>,
   /** the boulder (xyz) and a radius (w): whatever stands between it and the camera is cut away; w = 0 turns it off */
   occluder: { value: [0, 0, 0, 0] } as IUniform<number[]>,
 };
@@ -304,17 +305,40 @@ export function createFoliageMaterial(far = false): MeshStandardMaterial | MeshL
       transformed.x += sin(uTime * 1.3 + phase) * sway;
       transformed.z += cos(uTime * 1.1 + phase * 1.3) * sway * 0.6;
       `,
-      'varying vec3 vObjF;',
+      'varying vec3 vObjF; uniform vec3 uSnowLit; uniform vec3 uSnowShade; float gBoughSnow;',
     );
-    shader.fragmentShader = shader.fragmentShader.replace(
-      '#include <color_fragment>',
-      `#include <color_fragment>
-      ${far ? 'float nf = 0.5;' : 'float nf = eNoise3(vObjF * 3.5);'}
-      diffuseColor.rgb *= 0.72 + 0.45 * nf;
-      // darker toward the trunk and the ground: the interior of a conifer is in shade
-      diffuseColor.rgb *= 0.7 + 0.3 * smoothstep(0.1, 0.9, vObjF.y);
+    shader.uniforms.uSnowLit = snowUniforms.lit;
+    shader.uniforms.uSnowShade = snowUniforms.shade;
+    shader.fragmentShader = shader.fragmentShader
+      .replace(
+        '#include <color_fragment>',
+        `#include <color_fragment>
+      float whiteness = dot(diffuseColor.rgb, vec3(0.333));
+      ${
+        far
+          ? 'gBoughSnow = smoothstep(0.3, 0.62, whiteness);'
+          : `// needles comb out along the bough and break the edge of the snow lying on it
+      float ang = atan(vObjF.z, vObjF.x);
+      float needles = eNoise2(vec2(ang * 26.0, length(vObjF.xz) * 46.0 + vObjF.y * 30.0));
+      gBoughSnow = smoothstep(0.34, 0.5, whiteness + (needles - 0.5) * 0.34);
+      diffuseColor.rgb = mix(min(diffuseColor.rgb, vec3(0.16, 0.27, 0.24)) * (0.55 + 0.9 * needles), vec3(0.93, 0.95, 0.985), gBoughSnow);`
+      }
+      // the interior of a conifer is in shade: darker toward the trunk and the ground, the snow less so
+      float inner = 0.62 + 0.38 * smoothstep(0.1, 0.8, vObjF.y);
+      inner *= 0.72 + 0.28 * smoothstep(0.02, 0.16, length(vObjF.xz) + vObjF.y * 0.12);
+      diffuseColor.rgb *= mix(inner, 0.5 + 0.5 * inner, gBoughSnow);
       `,
-    );
+      )
+      .replace(
+        // ('inject' put the toon banding in front of the output; the snow's light goes in before that)
+        TOON_GLSL,
+        `{
+        // the same snow as on the ground: cream in the sun, cobalt in the shade
+        vec3 lit = reflectedLight.directDiffuse * uSnowLit + reflectedLight.indirectDiffuse * uSnowShade;
+        outgoingLight = mix(outgoingLight, lit, gBoughSnow);
+      }
+      ${TOON_GLSL}`,
+      );
   };
   const prev = m.onBeforeCompile;
   m.onBeforeCompile = (shader, r) => {
@@ -324,10 +348,10 @@ export function createFoliageMaterial(far = false): MeshStandardMaterial | MeshL
       '#include <emissivemap_fragment>',
       `#include <emissivemap_fragment>
       float rim = pow(1.0 - abs(dot(normalize(vViewPosition), normal)), 3.0);
-      totalEmissiveRadiance += vec3(0.16, 0.2, 0.1) * rim * 0.35;`,
+      totalEmissiveRadiance += diffuseColor.rgb * vec3(0.1, 0.13, 0.17) * rim;`,
     );
   };
-  m.customProgramCacheKey = () => (far ? 'foliage-far' : 'foliage');
+  m.customProgramCacheKey = () => (far ? 'foliage-far-v2' : 'foliage-v2');
   return m;
 }
 

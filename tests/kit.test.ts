@@ -8,7 +8,7 @@ import { BADGES } from '../src/progress/catalog';
 import { CHARGE_SPOTS, LAKE, PADS } from '../src/world/places';
 import { buildColliders, SPOTS } from '../src/world/station';
 import { KIT_IDS, kitObstacles, PATROL_PROPS, scatterKit } from '../src/world/scatter';
-import { flattenScene } from '../src/render/kitView';
+import { flattenScene, weather } from '../src/render/kitView';
 
 const t = getTerrain();
 const trees = plantForest(t, 0.55);
@@ -73,6 +73,34 @@ describe('the Kessel kit (GITCRAFT MeshCraft assets)', () => {
     expect(Array.from(f.attributes.position.array)).toEqual([0, 0, 0, 1, 0, 0, 0, 1, 0]);
     expect(f.attributes.color.getX(0)).toBeCloseTo(1, 3);
     expect(f.attributes.color.getY(0)).toBeCloseTo(0, 3);
+  });
+});
+
+describe('weathered stone', () => {
+  it('adds planes to a boulder without opening a seam or outgrowing what you bump into', async () => {
+    for (const id of ['rs_boulder_a', 'rs_crag_b'] as const) {
+      const flat = flattenScene(await load(id));
+      const worn = weather(flat);
+      expect(worn.attributes.position.count).toBe(flat.attributes.position.count * 4);
+      // every edge that was shared is still shared: count the open edges before and after
+      const open = (g: THREE.BufferGeometry) => {
+        const p = g.attributes.position;
+        const k = (i: number) => `${Math.round(p.getX(i) * 200)},${Math.round(p.getY(i) * 200)},${Math.round(p.getZ(i) * 200)}`;
+        const edges = new Map<string, number>();
+        for (let i = 0; i < p.count; i += 3)
+          for (const [a, b] of [[0, 1], [1, 2], [2, 0]]) {
+            const e = [k(i + a), k(i + b)].sort().join('|');
+            edges.set(e, (edges.get(e) ?? 0) + 1);
+          }
+        return [...edges.values()].filter((n) => n === 1).length;
+      };
+      expect(open(worn), id).toBeLessThanOrEqual(open(flat) * 2);
+      flat.computeBoundingBox();
+      worn.computeBoundingBox();
+      const size = flat.boundingBox!.getSize(new THREE.Vector3());
+      const grown = worn.boundingBox!.getSize(new THREE.Vector3());
+      for (const a of ['x', 'y', 'z'] as const) expect(grown[a] / size[a], `${id} ${a}`).toBeLessThan(1.2);
+    }
   });
 });
 

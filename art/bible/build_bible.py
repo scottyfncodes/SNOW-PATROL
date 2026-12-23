@@ -1,4 +1,4 @@
-"""SNOW PATROL (formerly ROCKSLIDE): the Kessel art bible, edition 2.7. Laid out in GITCRAFT DesignCraft from captures of the
+"""SNOW PATROL (formerly ROCKSLIDE): the Kessel art bible, edition 2.8. Laid out in GITCRAFT DesignCraft from captures of the
 running game and colour tokens read from the game's own code. Reproducible end to end:
 
   npm ci && npx vite build && (npx vite preview --port 4173 &)
@@ -69,7 +69,7 @@ def captures():
     # derived crops, all from captures: the in-game wordmark and the emblem without its square field
     title = Image.open(os.path.join(CAPS, "ui-title.jpg"))
     # crops of captures (recorded in shots.json under "derived"): the wordmark and the forecast strip
-    derived = {"ui-title-wordmark": ("ui-title", (428, 536, 1012, 744)), "ui-forecast": ("ui-board", (726, 424, 1167, 538))}
+    derived = {"ui-title-wordmark": ("ui-title", (230, 0, 1210, 350)), "ui-forecast": ("ui-board", (726, 500, 1167, 614))}
     for name, (src, box) in derived.items():
         Image.open(os.path.join(CAPS, src + ".jpg")).crop(box).save(os.path.join(CAPS, name + ".jpg"), quality=90)
     meta["derived"] = {k: {"from": v[0], "crop": v[1]} for k, v in derived.items()}
@@ -96,7 +96,7 @@ d = None
 
 def chrome(sp, n, section, source, dark=False):
     ink = MUTED if dark else BTN
-    d.text(sp, [M, 26, 600, 38], "SNOW PATROL  ·  KESSEL ART BIBLE  ·  EDITION 2.7", J, "SemiBold", 7.5, ink, tracking=300)
+    d.text(sp, [M, 26, 600, 38], "SNOW PATROL  ·  KESSEL ART BIBLE  ·  EDITION 2.8", J, "SemiBold", 7.5, ink, tracking=300)
     d.text(sp, [W - M - 300, 26, W - M, 38], f"{section}   {n:02d} / {PAGES}", J, "SemiBold", 7.5, ink, tracking=300, align="right")
     d.rect(sp, [M, 42, W - M, 42.75], fill=MUTED if not dark else "#6A4552")
     if source:
@@ -167,7 +167,7 @@ def p_cover(sp):
     d.gradient(sp, [428, 0, 800, H], [{"location": 0, "color": INK, "opacity": 100}, {"location": 40, "color": INK, "opacity": 78}, {"location": 100, "color": INK, "opacity": 0}])
     d.rect(sp, [20, 20, W - 20, H - 20], stroke=CREAM, weight=1.5)
     d.tool("place_image", {"path": os.path.join(WORK, "emblem-round.png"), "x": 72, "y": 76, "width": 96, "spread": sp})
-    d.text(sp, [72, 214, 1000, 226], "THE KESSEL PATROL  ·  ART BIBLE  ·  EDITION 2.7", J, "Medium", 10, PINK, tracking=420)
+    d.text(sp, [72, 214, 1000, 226], "THE KESSEL PATROL  ·  ART BIBLE  ·  EDITION 2.8", J, "Medium", 10, PINK, tracking=420)
     d.text(sp, [66, 242, 900, 330], "SNOW PATROL", J, "SemiBold", 72, CREAM, tracking=110, leading=80)
     d.text(sp, [72, 334, 800, 360], "KESSEL VALLEY", J, "Medium", 20, PINK, tracking=520)
     d.rect(sp, [72, 386, 118, 387.5], fill=CREAM)
@@ -308,7 +308,7 @@ def p_colour_world(sp):
     h3(sp, M, y2, 520, "NOT GRADED: LIGHT, SKY AND MARKERS")
     sky = TOKENS["sky"]
     specials = [("Zenith, day", sky["zenith"][1]), ("Zenith, golden", sky["zenith"][2]), ("Horizon, day", sky["horizon"][1]), ("Horizon, golden", sky["horizon"][2]),
-                ("Zenith, night", sky["zenith"][0]), ("Sun, day", sky["sun"][1]), ("Sun, golden", sky["sun"][2]), ("Skylight, day", "#9FBBE6"), ("Beacon: active call", UNLIT["beaconActive"]), ("Beacon: waiting call", UNLIT["beaconWaiting"])]
+                ("Zenith, night", sky["zenith"][0]), ("Sun, day", sky["sun"][1]), ("Sun, golden", sky["sun"][2]), ("Skylight, day", "#AEC8EE"), ("Beacon: active call", UNLIT["beaconActive"]), ("Beacon: waiting call", UNLIT["beaconWaiting"])]
     for i, (label, hx) in enumerate(specials):
         xx = M + i * 66
         d.rect(sp, [xx, y2 + 16, xx + 58, y2 + 44], fill=hx, radius=2)
@@ -413,12 +413,12 @@ def p_shapes(sp):
         "It sits under the interface: cards and type are never graded.",
     ], size=9.2, gap=4)
     h3(sp, x0, 650, 520, "SHAPE LANGUAGE IN THE WORLD")
-    body(sp, [x0, 668, W - M, 750], "Carved-toy forms: people and Koda are lofted, tapered shapes (a structured parka, booted legs, one barrel for Koda), eleven-sided drums, boxes for gear and buildings, cones for spruce tiers. Smooth shading on soft forms, hard edges where faces meet sharply, so figures take the same sun, sky and snow light as the terrain. No outlines, no glossy plastic; silhouettes carry the read.", size=9.2)
+    body(sp, [x0, 668, W - M, 750], "Carved-toy forms: people and Koda are lofted, tapered shapes (a structured parka, booted legs, one barrel for Koda), eleven-sided drums, boxes for gear and buildings, tiers of drooping, snow-loaded boughs for spruce. Smooth shading on soft forms, hard edges where faces meet sharply, so figures take the same sun, sky and snow light as the terrain. No outlines, no glossy plastic; silhouettes carry the read.", size=9.2)
 
 
 def p_ui_title(sp):
     chrome(sp, 8, "INTERFACE", "capture.mjs: ui-title, ui-board, ui-board-station, phone-title, phone-board · src/ui/panels.ts board()")
-    head(sp, "INTERFACE  ·  1", "Title and the mission table", "The title is a symmetrical, one-point view of the lodge front; the emblem, the cut wordmark, a few lines of copy and one red button sit in the lower third. The mission table is the day's plan on card stock.")
+    head(sp, "INTERFACE  ·  1", "Title and the mission table", "The title is a poster: the lodge square on, the name in the sky, one red button on the snow. The mission table is the day's plan on card stock.")
     lw, ph = 400, 120
     figure(sp, [M, 196, M + lw, 196 + lw * 0.625], "ui-title", "capture", "ui-title · 1440 x 900 · first launch")
     figure(sp, [M + lw + 16, 196, M + 2 * lw + 16, 196 + lw * 0.625], "ui-board", "capture", "ui-board · calls, the forecast in four periods, avalanche danger")
@@ -428,7 +428,7 @@ def p_ui_title(sp):
     x2 = M + 390
     h3(sp, x2, 500, W - M - x2, "WHAT MAKES IT")
     bullets(sp, [x2, 518, W - M, 750], [
-        "Title: the camera square on to the lodge door, Vince and Koda either side of it, a slow push in and out. In the lower third: the emblem, the cut wordmark, KESSEL VALLEY in blush, two or three lines of Jost, one red button (Start your patrol, or Continue).",
+        "Title: the camera square on to the lodge door, Vince and Koda either side of it, a slow push in and out. A poster: the emblem, the cut wordmark and KESSEL VALLEY in paper stand in the sky; two lines of Jost and one red button (Start your patrol, or Continue) sit on the snow. The type is held off the world by a wash of the snow's own cobalt shadow, top and bottom, never across the lodge.",
         "The table: one burgundy card on the dimmed lodge. Centred title in tracked caps; sentence-case tabs, paper when selected; a paper topo map; the forecast as four periods (sky, temperature, wind); avalanche danger as a mustard number and its name; the next rank above the forecast as one line and a thin mustard bar; the calls as cards, locked ones as dashed open cards with quiet text (never faded below 4.5:1 contrast); the selected call's brief on paper with a red Take this call and a ghost Free patrol.",
         "On a phone the card is one column that fits the width inside the safe area; nothing shrinks below 12 px; every target, the tabs included, is 44 px. Every card button lifts under a mouse, sinks when pressed and shows a 2 px cyan focus ring.",
     ], size=9.5, gap=5)
@@ -585,11 +585,11 @@ def p_valley(sp):
     y2 = y + sm * 0.45 + 42
     bullets(sp, [M, y2, W / 2 - 20, 760], [
         "The ground knows what it is: packed (roads, pistes, yards), powder, wind crust on the steeps, lake ice.",
-        "Exposed granite from about 30 degrees and on wind-scoured crests, snow clinging in streaks down the fall line.",
+        "Exposed granite from about 30 degrees and on wind-scoured crests, its edge broken by the stone's own grain, snow lying on the ledges; roads carry ruts, pistes the groomer's corduroy.",
     ], size=9, gap=3)
     bullets(sp, [W / 2, y2, W - M, 760], [
         "A real avalanche operation: snow fences, remote exploders on Kessel Ridge, warning signs where the road crosses the runout, an old silver-mine headframe.",
-        "Engelmann blue-green spruce in stands, snow-capped on the broad lower tiers; the eroded range rising 2 to 5 km out.",
+        "Engelmann blue-green spruce in stands, every bough loaded with snow and dark at its tips; boulders of cold granite with snow on top and drifted round the foot; the eroded range rising 2 to 5 km out.",
     ], size=9, gap=3)
 
 
@@ -616,7 +616,7 @@ def p_light(sp):
     d.text(sp, [M + 74, y + 110, M + 600, y + 120], "night  ->  day; golden-hour tint at right (blended in at the ends of the day)", P, "Medium", 6.3, INK)
     bullets(sp, [720, y, W - M, 760], [
         "Field Guide Alpine: cold world, warm people. Warmth comes only from what people made: windows, lamps, the headlamp, patrol red.",
-        "Snow is never white: sunlight on it leans cream (peach at golden hour), skylight in its shade cobalt-violet (fieldGuide.ts SNOW_LIGHT).",
+        "Snow is never white: sunlight on it leans cream (peach at golden hour), skylight in its shade cobalt (fieldGuide.ts SNOW_LIGHT), and one film curve under everything keeps sunlit snow bright without burning out (film.ts).",
         "The surround is three ridge bands, timbered foothills, a serrated range, separate summits, each a step further into the haze.",
         "Night is dark but the people read: a cold moon on the snow, a cold fill and sky rim on figures, window light thrown on the snow.",
         "Snow throws light back up: walls, eaves and soffits out of the sun take a bounce from the snow (kit.ts snowBounce), so no building in shade goes to a black block.",
@@ -641,7 +641,7 @@ def p_weather(sp):
         "Sky values per state (weather.ts): cloud 0.05 / 0.7 / 0.85 / 1, fog 0 / 0.25 / 0.5 / 1 for clear, overcast, snow, storm.",
     ], size=9.2, gap=4)
     bullets(sp, [M + cw + 30, y, W - M, 760], [
-        "Effects: powder puff, powder burst, the charge blast and the hearth fire share one flipbook atlas (public/fx/kessel-fx.png).",
+        "Effects are lit by the hour (sunny side, blue underside, moonlit at night): powder puff, powder burst, the charge blast and the hearth fire share one flipbook atlas (public/fx/kessel-fx.png).",
         "The avalanche itself: a slab released from the start zone under the cornice, a powder cloud, debris that settles into the runout.",
         "Weather never changes the interface's colours; only the lens grade (#grade.dim) responds.",
     ], size=9.2, gap=4)
@@ -662,7 +662,7 @@ def p_markers(sp):
     x3 = M + 2 * fw + 32
     bullets(sp, [x3, y, W - M, 760], [
         f"Snow poles: dark {WORLD['poleShaft']} shafts with an orange tip ({WORLD['poleTip']}, picked as #FF7A1A), along every road and track, about 1.6 m tall.",
-        "Beacon: a soft vertical beam and a ground ring. Amber #F2C230 for a call waiting, cyan #5AD1FF for the active objective. Additive, never graded.",
+        "Beacon: a shaft of light, bright down its middle, soft at its edges and spent before it reaches the sky, over a ground ring. Amber #F2C230 for a call waiting, cyan #5AD1FF for the active objective. Additive, never graded.",
         "Route line (assist): dotted along the roads to the objective, on the snow, not on the screen.",
         "Machines: the snowmobile and helicopter carry the patrol red and cream cross; the helicopter is SKYTRACE's. The sled shows how it works: bogie wheels, coil-overs, strapped bags.",
     ], size=9, gap=4)
@@ -785,7 +785,7 @@ def main():
     shots, _ = captures()
     shutil.copy(os.path.join(REPO, "public/og-image.jpg"), os.path.join(CAPS, "share-card.jpg"))
     d = DC(REPO, os.path.join(WORK, "designcraft.log"))
-    d.tool("new_document", {"width": W, "height": H, "pages": PAGES, "facingPages": False, "intent": "print", "margins": 0, "title": "SNOW PATROL: the Kessel art bible, edition 2.7"})
+    d.tool("new_document", {"width": W, "height": H, "pages": PAGES, "facingPages": False, "intent": "print", "margins": 0, "title": "SNOW PATROL: the Kessel art bible, edition 2.8"})
     d.tool("save_document", {"path": DOC})
     r = d.tool("open_document", {"path": DOC})
     print("document fonts:", r.get("documentFonts"))
@@ -813,7 +813,7 @@ def main():
     elif over:
         raise SystemExit(f"overset text: {json.dumps([(s['id'], s.get('preview')) for s in over])[:1500]}")
     d.tool("save_document", {"path": DOC})
-    r = d.x("file.exportPdf", {"path": PDF, "title": "SNOW PATROL: the Kessel art bible, edition 2.7", "author": "The Kessel Patrol (SNOW PATROL)", "compressImages": True})
+    r = d.x("file.exportPdf", {"path": PDF, "title": "SNOW PATROL: the Kessel art bible, edition 2.8", "author": "The Kessel Patrol (SNOW PATROL)", "compressImages": True})
     print("pdf:", r)
     os.makedirs(os.path.join(WORK, "pages"), exist_ok=True)
     for i in range(PAGES):
