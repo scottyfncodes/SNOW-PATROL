@@ -182,7 +182,7 @@ def p_howto(sp):
     x2 = 640
     h3(sp, M, 210, 500, "WHAT IS CANONICAL, IN ORDER")
     d.text(sp, [M, 230, 560, 420], "\n".join([
-        "1.  The running game: rockslide-game.vercel.app. It is the source of truth.",
+        "1.  The running game: snowpatrol.vercel.app. It is the source of truth.",
         "2.  This book: every capture is a frame of that game; every colour value is read from its code by art/bible/tokens.ts.",
         "3.  art/README.md and the comments in src/: how things are built. Where their wording differs from this book, follow this book and fix them.",
         "Edition 1 of this book (dark slate, Inter and JetBrains Mono, a ten-piece kit sheet) is retired. It no longer describes the game.",

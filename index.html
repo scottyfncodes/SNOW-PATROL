@@ -2,6 +2,13 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
+    <!-- a save handed over by the old address (src/progress/moved.ts): out of the URL before anything else runs -->
+    <script>
+      if (location.hash.indexOf('#patrol=') === 0) {
+        window.__arrived = location.hash;
+        history.replaceState(null, '', location.pathname + location.search);
+      }
+    </script>
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <title>SNOW PATROL: Kessel Valley</title>
     <meta name="description" content="Look after an alpine valley: rescue people, control avalanches, fly recon, and build up your mountain patrol station with Koda the husky." />
@@ -19,20 +26,22 @@
     <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png" />
     <link rel="manifest" href="/manifest.webmanifest" />
 
+    <link rel="canonical" href="https://snowpatrol.vercel.app/" />
+
     <!-- sharing -->
     <meta property="og:type" content="website" />
     <meta property="og:site_name" content="SNOW PATROL" />
     <meta property="og:title" content="SNOW PATROL: Kessel Valley" />
     <meta property="og:description" content="An alpine mountain patrol adventure: a snowmobile, a helicopter, skis, a husky called Koda and a valley to look after." />
-    <meta property="og:url" content="https://rockslide-game.vercel.app/" />
-    <meta property="og:image" content="https://rockslide-game.vercel.app/og-image.jpg" />
+    <meta property="og:url" content="https://snowpatrol.vercel.app/" />
+    <meta property="og:image" content="https://snowpatrol.vercel.app/og-image.jpg" />
     <meta property="og:image:width" content="1200" />
     <meta property="og:image:height" content="630" />
     <meta property="og:image:alt" content="The Kessel Patrol emblem and the SNOW PATROL wordmark beside the patrol lodge at dusk, with Vince and Koda in the snow." />
     <meta name="twitter:card" content="summary_large_image" />
     <meta name="twitter:title" content="SNOW PATROL: Kessel Valley" />
     <meta name="twitter:description" content="Your valley, your station, your husky. Keep the mountain safe." />
-    <meta name="twitter:image" content="https://rockslide-game.vercel.app/og-image.jpg" />
+    <meta name="twitter:image" content="https://snowpatrol.vercel.app/og-image.jpg" />
 
     <!-- the fonts are served with the game (src/ui/fonts.css); Jost sets the title card, so it starts loading
          first. Loaded through the FontFace API rather than a <link rel=preload>: same early fetch, but a reload

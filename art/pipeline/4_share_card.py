@@ -41,7 +41,6 @@ x("object.fill", {"swatch": "RS Aubergine", "ids": [bg["id"]]}); x("object.strok
 hero = x("frame.create", {"rect": [420, 0, 1200, 630], "content": "graphic"})
 call("place_image", {"path": f"{W}/shots/dusk.png", "frame": hero["id"]})
 x("object.fit", {"mode": "fillProportionally", "ids": [hero["id"]]}); x("object.stroke", {"weight": 0, "ids": [hero["id"]]})
-x("transform.move", {"dx": 120, "dy": 0, "ids": [hero["id"]], "content": True})  # lodge right of the wordmark
 fade = x("frame.create", {"rect": [418, 0, 720, 630], "content": "graphic"})
 x("object.gradient", {"kind": "linear", "angle": 0, "ids": [fade["id"]], "stops": [
     {"location": 0, "color": "#3A2632", "opacity": 100}, {"location": 35, "color": "#3A2632", "opacity": 82},
@@ -55,7 +54,7 @@ text([60, 226, 760, 318], "SNOW PATROL", {"fontFamily": "Jost", "fontStyle": "Se
 text([66, 322, 700, 352], "KESSEL VALLEY", {"fontFamily": "Jost", "fontStyle": "Medium", "size": 21, "tracking": 520, "fill": "RS Blush"})
 text([66, 392, 520, 520], "Rescues, avalanche control and recon flights in the Kessel valley. A snowmobile, a helicopter, a pair of old skis, and Koda.",
      {"fontFamily": "Courier Prime", "fontStyle": "Regular", "size": 19, "fill": "RS Paper", "leading": {"kind": "points", "value": 27}}, hyphenate=False)
-text([66, 548, 766, 570], "PLAY FREE IN THE BROWSER  ·  ROCKSLIDE-GAME.VERCEL.APP",
+text([66, 548, 766, 570], "PLAY FREE IN THE BROWSER  ·  SNOWPATROL.VERCEL.APP",
      {"fontFamily": "Jost", "fontStyle": "SemiBold", "size": 13, "tracking": 220, "fill": "RS Mustard"}, hyphenate=False)
 missing = [f for f in x("font.list") if f["missing"] or f["matchStatus"] != "exact"]
 if missing: raise SystemExit(f"fonts not resolved: {json.dumps(missing)[:400]}")

@@ -1,9 +1,11 @@
 import { AudioEngine } from './audio/audio';
 import { Game } from './game/game';
+import { arrival, departure } from './progress/moved';
 import { browserStore, loadProfile, mixOf, newProfile } from './progress/profile';
 import { exposeSnapshot } from './game/snapshot';
 import { loadKit } from './render/kitView';
 import { loadPatrolModels } from './render/patrolModels';
+import { askArrival } from './ui/arrivalCard';
 import { TitleScreen } from './ui/title';
 import './ui/fonts.css';
 import './ui/style.css';
@@ -42,7 +44,17 @@ const nextFrame = () => new Promise<void>((r) => requestAnimationFrame(() => set
 /** Hand the main thread back to the browser for a moment (input, the title's animation, a paint). */
 const pause = () => new Promise<void>((r) => setTimeout(r, 0));
 
+/** opened from a home screen icon rather than in a browser tab */
+const installed = () => (navigator as { standalone?: boolean }).standalone === true || matchMedia('(display-mode: standalone), (display-mode: fullscreen)').matches;
+
 async function boot() {
+  // the old address sends the player, and their save, on to the new one
+  const store = browserStore();
+  const next = departure(location.hostname, location.search, store, installed());
+  if (next) {
+    location.replace(next);
+    return;
+  }
   if (!webglAvailable()) {
     fail('WebGL is unavailable', 'SNOW PATROL needs a browser with WebGL. Try a recent Safari, Chrome or Firefox.', false);
     return;
@@ -54,7 +66,12 @@ async function boot() {
   // valley is ready is kept (the sound starts in that tap, as iOS wants) and play begins when it is up.
   const ui = document.getElementById('ui')!;
   const audio = new AudioEngine();
-  const saved = loadProfile(browserStore()) ?? newProfile();
+  const brought = arrival((window as { __arrived?: string }).__arrived ?? '', document.referrer, store);
+  if (brought) {
+    if (brought.welcome || (await askArrival(document.body, brought))) brought.accept();
+    else brought.decline();
+  }
+  const saved = loadProfile(store) ?? newProfile();
   audio.setMix(mixOf(saved.settings));
   // the first touch or key anywhere wakes the sound (iOS will only start it inside a gesture), so the
   // theme is already playing on the title card

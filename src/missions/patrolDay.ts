@@ -173,7 +173,7 @@ export function shareText(plan: DayPlan, rep: DayReport, streak: number): string
     `\u{1F3D4}️ ${KIND_LABEL[plan.kind]} · danger ${plan.danger}`,
     `\u{1F4FB} ${done}/${calls.length} calls · \u{1F415} Koda on duty`,
     `\u{1F525} streak ${streak}`,
-    'rockslide-game.vercel.app',
+    'snowpatrol.vercel.app',
   ].join('\n');
 }
 
