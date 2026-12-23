@@ -273,6 +273,8 @@ def heli():
 
 
 # ------------------------------------------------------------------ the Kessel spruce
+# (retired: the shipped rs_spruce_* files come from spruce.ts beside this script; running this
+# overwrites them with the old three-tier cones)
 # The game's own conifer colours (src/render/conifer.ts, linear rgb) and its snow, so the new trees
 # sit in the same forest light. Spruce / Snow from the palette keep the materials honest on their own.
 DARK, MID, TIP, SNOW = (0.09, 0.2, 0.2), (0.16, 0.32, 0.29), (0.3, 0.46, 0.38), (0.98, 0.965, 0.95)

@@ -1,12 +1,15 @@
 import * as THREE from 'three';
 import { fbm2, mulberry32, ridged2 } from '../sim/noise';
-import { smoothstep } from '../sim/geom';
+import { pathDistance, smoothstep, type PathHit } from '../sim/geom';
 import { JUMPS, LAKE, PADS, WORLD_HALF } from '../world/places';
 import type { Terrain } from '../world/terrain';
 import { NOISE_GLSL } from './shaderChunks';
 import { rangeAt } from '../world/frontRange';
 import { shared } from './materials';
-import { RANGE_BANDS, SNOW_LIGHT } from './fieldGuide';
+import { RANGE_BANDS } from './fieldGuide';
+import { detailTextures, snowUniforms } from './snowLight';
+
+export { snowUniforms };
 
 /**
  * The ground: snow that is a little blue in the shade and warm in the sun, wind-scoured rock on
@@ -14,37 +17,8 @@ import { RANGE_BANDS, SNOW_LIGHT } from './fieldGuide';
  * behind you are culled; a ring of far peaks closes the valley.
  */
 
-export const snowUniforms = {
-  /** fresh snow: brightens and smooths the ground, fills in tracks */
-  fresh: { value: 0.5 },
-  sparkle: { value: 1 },
-  /** Field Guide Alpine: what the sun's light (lit) and the sky's (shade) do to snow, set by the rig */
-  lit: { value: new THREE.Vector3(...SNOW_LIGHT.day.lit) },
-  shade: { value: new THREE.Vector3(...SNOW_LIGHT.day.shade) },
-  /** the prevailing wind on the ground (xz, unit): drifts and sastrugi lie across it */
-  wind: { value: new THREE.Vector2(0.8, 0.6) },
-};
-
-/**
- * Scanned detail for the ground (Poly Haven, CC0; public/tex, see CREDITS.md): a granite cliff's colour
- * and relief for exposed rock, and wind-packed snow's relief for the snowfields. Loaded only in a
- * browser; without them the ground falls back to its procedural relief.
- */
-function detailTextures(): { rock: THREE.Texture; snowN: THREE.Texture } | null {
-  if (typeof document === 'undefined') return null;
-  const base = (import.meta as unknown as { env?: { BASE_URL?: string } }).env?.BASE_URL ?? '/';
-  const load = (f: string, srgb: boolean) => {
-    const t = new THREE.TextureLoader().load(`${base}tex/${f}`);
-    t.wrapS = t.wrapT = THREE.RepeatWrapping;
-    t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace;
-    t.anisotropy = 4;
-    return t;
-  };
-  // the rock in one texture: its relief in red and green, its grain (the scan's brightness) in blue
-  return { rock: load('rock_detail.jpg', false), snowN: load('snow_normal.jpg', false) };
-}
-
-export function createSnowMaterial(): THREE.MeshStandardMaterial {
+/** `lite` (phones): the same ground with fewer reads: rock projected from two sides, the small relief nearer in. */
+export function createSnowMaterial(lite = false): THREE.MeshStandardMaterial {
   const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.92, metalness: 0 });
   const tex = detailTextures();
   m.onBeforeCompile = (shader) => {
@@ -59,8 +33,9 @@ export function createSnowMaterial(): THREE.MeshStandardMaterial {
       shader.uniforms.uSnowN = { value: tex.snowN };
       shader.defines = { ...(shader.defines ?? {}), USE_DETAIL: '' };
     }
+    if (lite) shader.defines = { ...(shader.defines ?? {}), LITE: '' };
     shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', `#include <common>\nvarying vec3 vWP;\nvarying vec3 vWN;\nattribute vec2 aGround;\nattribute vec4 aNz;\nattribute vec2 aNz2;\nvarying vec2 vGround;\nvarying vec4 vNz;\nvarying vec2 vNz2;`)
+      .replace('#include <common>', `#include <common>\nvarying vec3 vWP;\nvarying vec3 vWN;\nattribute vec2 aGround;\nattribute vec4 aNz;\nattribute vec2 aNz2;\nattribute vec3 aLane;\nvarying vec3 vLane;\nvarying vec2 vGround;\nvarying vec4 vNz;\nvarying vec2 vNz2;`)
       .replace(
         '#include <begin_vertex>',
         `#include <begin_vertex>
@@ -70,6 +45,7 @@ export function createSnowMaterial(): THREE.MeshStandardMaterial {
         // the slow noises, baked per vertex when the ground is built (see groundNoise)
         vNz = aNz;
         vNz2 = aNz2;
+        vLane = aLane;
 `,
       );
     shader.fragmentShader = shader.fragmentShader
@@ -82,6 +58,7 @@ export function createSnowMaterial(): THREE.MeshStandardMaterial {
         varying vec2 vGround;
         varying vec4 vNz;
         varying vec2 vNz2;
+        varying vec3 vLane;
         uniform float uFresh;
         uniform float uSparkle;
         uniform vec3 uSnowLit;
@@ -90,8 +67,8 @@ export function createSnowMaterial(): THREE.MeshStandardMaterial {
         #ifdef USE_DETAIL
           uniform sampler2D uRock;
           uniform sampler2D uSnowN;
-          vec3 gRockTex;
         #endif
+        vec3 gRockTex;
         float gRock;
         `,
       )
@@ -99,47 +76,96 @@ export function createSnowMaterial(): THREE.MeshStandardMaterial {
         '#include <color_fragment>',
         `#include <color_fragment>
         vec2 wp = vWP.xz;
+        float sDist = length(vViewPosition);
         float d1 = vNz.x;
-        float d2 = eNoise2(wp * 0.6);
-        // where the rock shows: the per-vertex mask (steepness, scoured crests), shaped by streaks down
-        // the fall line (gullies and ribs) and broken up so it never follows the triangles
-        gRock = smoothstep(0.3, 0.7, vGround.x + vNz.y);
-        // ledges hold a little snow
-        gRock *= 1.0 - smoothstep(0.86, 0.97, vWN.y) * 0.35;
-        // Colorado granite: grey, with iron-stained and lichen-dark patches
-        vec3 rockTint = mix(vec3(0.5, 0.49, 0.5), vec3(0.56, 0.47, 0.4), smoothstep(0.4, 0.75, vNz.z));
-        rockTint *= 0.8 + 0.35 * vNz.w;
-        vec3 rockCol = rockTint;
-        #ifdef USE_DETAIL
-          // a cliff's own colour and grain, projected from the sides (rock faces are steep); only
-          // where there is rock to see
-          gRockTex = vec3(0.0);
-          float rockNear = 1.0 - smoothstep(140.0, 220.0, length(vViewPosition));
-          if (gRock > 0.004 && rockNear > 0.0) {
-            // relief and grain, projected from the sides (rock faces are steep); one read per axis
+        // Where the rock shows: the per-vertex mask (steepness, scoured crests, streaks down the fall
+        // line), then broken up by the rock's own grain at two sizes, so its edge is ribs, chutes and
+        // ledges with snow lying in them rather than a soft-edged stain.
+        float rockM = vGround.x + vNz.y;
+        gRock = 0.0;
+        gRockTex = vec3(0.0);
+        vec3 rockCol = vec3(0.3);
+        if (rockM > 0.14) {
+          #ifdef USE_DETAIL
+            // projected from the sides (rock faces are steep): one read per axis at 48 m for the shape of the
+            // cliff, readable from across the valley, and one at 9 m for the stone itself, near you
             vec3 an = pow(abs(vWN) + 1e-3, vec3(4.0));
+            #ifdef LITE
+              an.y = 0.0;
+            #endif
             an /= an.x + an.y + an.z;
-            vec3 tx = texture2D(uRock, vWP.zy * 0.11).rgb;
-            vec3 tz = texture2D(uRock, vWP.xy * 0.11).rgb;
-            vec3 ty = texture2D(uRock, vWP.xz * 0.11).rgb;
-            float grain = tx.b * an.x + ty.b * an.y + tz.b * an.z;
-            rockCol = rockTint * mix(0.78, 0.3 + grain * 0.95, rockNear);
-            // keep the relief for the normal, already blended into world space
+            // the big shapes lie along tilted beds
+            vec3 mp = vWP * vec3(0.021, 0.03, 0.021);
+            vec3 tx = texture2D(uRock, mp.zy).rgb;
+            vec3 tz = texture2D(uRock, mp.xy).rgb;
+            #ifdef LITE
+              vec3 ty = vec3(0.5);
+            #else
+              vec3 ty = texture2D(uRock, mp.xz).rgb;
+            #endif
+            float macro = tx.b * an.x + ty.b * an.y + tz.b * an.z;
             vec2 rx = tx.rg * 2.0 - 1.0;
             vec2 rz = tz.rg * 2.0 - 1.0;
             vec2 ry = ty.rg * 2.0 - 1.0;
-            gRockTex = (vec3(0.0, rx.y, rx.x) * an.x + vec3(rz.x, rz.y, 0.0) * an.z + vec3(ry.x, 0.0, ry.y) * an.y) * 0.9 * rockNear;
-          }
-        #endif
-        // strata: bands across the faces, lifted and bent by noise
-        float band = sin(vWP.y * 0.55 + vNz2.x * 9.0 + d1 * 3.0);
-        // (only near: far away the bands would alias into stripes)
-        rockCol *= 0.92 + 0.09 * smoothstep(-0.3, 0.9, band) * (1.0 - smoothstep(60.0, 160.0, length(vViewPosition))) + (d1 - 0.5) * 0.25;
-        // snow: wind-packed slabs slightly greyer, fresh drifts brighter; ripples on the open snow
-        vec3 snowCol = diffuseColor.rgb * (0.965 + 0.05 * d1 + 0.02 * d2);
-        float rip = sin(wp.x * 0.9 + wp.y * 0.35 + eNoise2(wp * 0.15) * 6.0);
-        snowCol *= 1.0 - (1.0 - uFresh) * 0.025 * rip * (1.0 - smoothstep(60.0, 180.0, length(vViewPosition)));
-        snowCol *= mix(1.0, 0.93 + 0.07 * vNz2.y, vGround.y);
+            gRockTex = (vec3(0.0, rx.y, rx.x) * an.x + vec3(rz.x, rz.y, 0.0) * an.z + vec3(ry.x, 0.0, ry.y) * an.y) * 1.25;
+            float grain = 0.5;
+            #ifdef LITE
+              float rockNear = 1.0 - smoothstep(50.0, 90.0, sDist);
+            #else
+              float rockNear = 1.0 - smoothstep(110.0, 190.0, sDist);
+            #endif
+            if (rockNear > 0.0) {
+              tx = texture2D(uRock, vWP.zy * 0.11).rgb;
+              tz = texture2D(uRock, vWP.xy * 0.11).rgb;
+              #ifndef LITE
+                ty = texture2D(uRock, vWP.xz * 0.11).rgb;
+              #endif
+              grain = mix(0.5, tx.b * an.x + ty.b * an.y + tz.b * an.z, rockNear);
+              rx = tx.rg * 2.0 - 1.0;
+              rz = tz.rg * 2.0 - 1.0;
+              ry = ty.rg * 2.0 - 1.0;
+              gRockTex += (vec3(0.0, rx.y, rx.x) * an.x + vec3(rz.x, rz.y, 0.0) * an.z + vec3(ry.x, 0.0, ry.y) * an.y) * 0.75 * rockNear;
+              // underfoot, the stone once more at two metres to the tile, on whichever side it faces most
+              float foot = 1.0 - smoothstep(7.0, 20.0, sDist);
+              if (foot > 0.0) {
+                vec3 aw = abs(vWN);
+                vec2 fp = aw.y > 0.62 ? vWP.xz : (aw.x > aw.z ? vWP.zy : vWP.xy);
+                vec3 f = texture2D(uRock, fp * 0.47).rgb;
+                grain = mix(grain, grain * 0.45 + f.b * 0.6, foot);
+                gRockTex += vec3(f.r - 0.5, 0.0, f.g - 0.5) * 1.1 * foot;
+              }
+            }
+          #else
+            float macro = vNz.w;
+            float grain = 0.5;
+          #endif
+          // beds: tilted, bent bands across the faces; snow lies on the ledge at the top of each
+          // (uneven: each bed its own thickness, broken where the grain breaks it, gone in places)
+          float bed = vWP.y * 0.105 + vWP.x * 0.03 - vWP.z * 0.018 + vNz2.x * 3.4 + d1 * 1.6 + macro * 0.9;
+          bed += 0.35 * sin(bed * 2.3 + 1.0);
+          float ledge = fract(bed);
+          float shelf = smoothstep(0.55, 0.78, ledge) * (1.0 - smoothstep(0.88, 1.0, ledge)) * smoothstep(0.3, 0.6, vNz.w + (grain - 0.5) * 0.5);
+          float edge = rockM + (macro - 0.5) * 1.15 + (grain - 0.5) * 0.45 - shelf * (0.4 - 0.28 * smoothstep(0.75, 0.4, vWN.y));
+          gRock = smoothstep(0.42, 0.54, edge);
+          gRock *= 1.0 - smoothstep(0.88, 0.97, vWN.y) * 0.5;
+          // Colorado granite: cold grey, iron-stained in patches, dark in its cracks and under each bed
+          vec3 rockTint = mix(vec3(0.33, 0.335, 0.365), vec3(0.4, 0.33, 0.275), smoothstep(0.42, 0.72, vNz.z) * 0.8);
+          rockCol = rockTint * (0.36 + macro * 0.75 + grain * 0.4) * (0.84 + 0.3 * vNz.w);
+          rockCol *= 0.78 + 0.3 * smoothstep(0.0, 0.35, ledge);
+        }
+        // Snow: wind-packed slabs slightly greyer, fresh drifts brighter
+        vec3 snowCol = diffuseColor.rgb * (0.97 + 0.05 * d1);
+        snowCol *= mix(1.0, 0.94 + 0.06 * vNz2.y, vGround.y);
+        // The worked ground: two packed ruts down a road, their edges ragged; the groomer's corduroy on a
+        // piste is in the normal, below
+        float road = vLane.z;
+        if (road > 0.02) {
+          float wob = (eNoise2(wp * 0.35) - 0.5) * 0.5;
+          float rut = 1.0 - smoothstep(0.28, 0.62, abs(abs(vLane.x + wob) - 1.05));
+          float rough = eNoise2(wp * 1.7) * 0.6 + eNoise2(wp * 5.0) * 0.4;
+          snowCol *= mix(vec3(1.0), vec3(0.83, 0.82, 0.83), road * rut * (0.55 + 0.45 * rough));
+          snowCol *= 1.0 - road * 0.07 * rough;
+        }
         diffuseColor.rgb = mix(snowCol, rockCol, gRock);
         `,
       )
@@ -147,50 +173,69 @@ export function createSnowMaterial(): THREE.MeshStandardMaterial {
         '#include <normal_fragment_maps>',
         `#include <normal_fragment_maps>
         {
-          float th = eFbm2(vWP.xz * 0.35) * 0.5 + eNoise2(vWP.xz * 2.0) * 0.12;
-          // fine bump only where it can be resolved: far off it aliases into stripes
-          normal = ePerturbNormal(-vViewPosition, normal, th, mix(0.08, 0.35, gRock) * (1.0 - smoothstep(70.0, 220.0, length(vViewPosition))));
-          // the snow's own shape, in metres: wind drifts tens of metres long, and up close sastrugi, the
-          // ridges the wind carves across itself. Warped, so neither ever lines up into a pattern. Only
-          // on snow within 420 m (beyond, the relief is below a pixel), sastrugi only within 70 m: on a
-          // phone this costs 4 value noises a pixel near you, 6 at your feet, none further out.
-          float sDist = length(vViewPosition);
-          float h = 0.0;
-          if (sDist < 420.0 && gRock < 0.99) {
+          // The snow's own shape, in metres, lit from its true slope: wind drifts tens of metres long,
+          // softer lumps between them, and up close sastrugi, the ridges the wind carves across itself.
+          // Only on snow within 420 m (beyond, the relief is under a pixel), sastrugi within 60 m.
+          vec3 nw = normalize((vec4(normal, 0.0) * viewMatrix).xyz);
+          vec2 g = vec2(0.0);
+          #ifdef LITE
+            const float REACH = 240.0;
+          #else
+            const float REACH = 420.0;
+          #endif
+          if (sDist < REACH && gRock < 0.99) {
             vec2 p = vWP.xz;
+            vec2 w = uSnowWind;
+            vec2 across = vec2(-w.y, w.x);
+            // warped, slowly, so nothing lines up into a pattern
             float wn = eNoise2(p * 0.013 + 3.1);
             vec2 q = p + vec2(wn, 1.0 - wn) * 38.0;
-            float along = dot(q, uSnowWind);
-            float across = dot(q, vec2(-uSnowWind.y, uSnowWind.x));
-            // drifts: long in the wind's direction, short across it (two octaves are enough this broad)
-            vec2 dq = vec2(along * 0.016, across * 0.042) + wn * 1.5;
-            float drift = (eNoise2(dq) * 0.67 + eNoise2(dq * 2.03 + 5.2) * 0.33) * 0.4 + eNoise2(q * 0.11) * 0.14;
-            h = drift * (1.0 - smoothstep(160.0, 420.0, sDist));
-            if (sDist < 70.0) {
-              // sastrugi: sharp-backed ridges a few metres apart
-              float sz = eNoise2(vec2(along * 0.09, across * 0.55) + eNoise2(q * 0.3) * 0.8);
-              float sg = 1.0 - abs(sz * 2.0 - 1.0);
-              h += sg * sg * 0.14 * (1.0 - smoothstep(18.0, 70.0, sDist));
+            vec2 uv = vec2(dot(q, w), dot(q, across));
+            float far = 1.0 - smoothstep(REACH * 0.38, REACH, sDist);
+            vec3 a = eNoise2D(uv * vec2(0.016, 0.045));
+            g += (w * a.y * 0.016 + across * a.z * 0.045) * 2.1 * far;
+            vec3 b = vec3(0.5, 0.0, 0.0);
+            float mid = 1.0 - smoothstep(REACH * 0.25, REACH * 0.5, sDist);
+            if (mid > 0.0) {
+              b = eNoise2D(uv * vec2(0.075, 0.13) + 5.2);
+              g += (w * b.y * 0.075 + across * b.z * 0.13) * 0.55 * mid;
             }
-            h *= (1.0 - gRock) * (1.0 - uFresh * 0.45);
+            float nearK = 1.0 - smoothstep(16.0, 60.0, sDist);
+            // worked snow is flat: no sastrugi on a road or a groomed run
+            float wild = 1.0 - max(vLane.y, vLane.z) * 0.85;
+            if (nearK > 0.0) {
+              vec3 c = eNoise2D(uv * vec2(0.16, 0.8) + b.x * 1.4);
+              // squared: broad troughs, narrow backs
+              g += (w * c.y * 0.16 + across * c.z * 0.8) * 2.0 * c.x * 0.1 * nearK * wild;
+            }
+            g *= (1.0 - uFresh * 0.4) * mix(1.0, wild, 0.6);
+            // corduroy: the groomer's combed ridges, a hand's width apart, running down the piste
+            float comb = vLane.y * (1.0 - smoothstep(9.0, 26.0, sDist)) * (1.0 - uFresh * 0.55);
+            if (comb > 0.01) {
+              vec2 side = vec2(dFdx(vLane.x), dFdy(vLane.x));
+              vec2 px = vec2(dFdx(p.x), dFdy(p.x));
+              vec2 pz = vec2(dFdx(p.y), dFdy(p.y));
+              float det = px.x * pz.y - px.y * pz.x;
+              // which way is "across the run", from how the lane coordinate changes over the ground
+              vec2 dir = abs(det) > 1e-9 ? vec2(side.x * pz.y - side.y * pz.x, side.y * px.x - side.x * px.y) / det : vec2(1.0, 0.0);
+              float aa = 1.0 - smoothstep(0.35, 1.1, fwidth(vLane.x) * 21.0);
+              g += normalize(dir + 1e-5) * cos(vLane.x * 21.0) * 0.26 * comb * aa;
+            }
+            g *= 1.0 - gRock;
           }
-          // (the derivatives are taken outside the branch, where every pixel of a quad runs them)
-          normal = ePerturbNormal(-vViewPosition, normal, h, 1.0);
+          vec3 bump = vec3(g.x, 0.0, g.y);
+          nw = normalize(nw - (bump - nw * dot(bump, nw)));
           #ifdef USE_DETAIL
-            // the scans' relief, in world space, then back into the view space three lights in
-            vec3 nw = normalize((vec4(normal, 0.0) * viewMatrix).xyz);
+            // the scans' relief: the snow's only up close (it is gone by 70 m), the rock's at every distance
             vec3 pSnow = vec3(0.0);
-            vec3 pRock = vec3(0.0);
-            // the snow's relief only up close (it is gone by 90 m), the rock's only where there is rock
-            float near = 1.0 - smoothstep(25.0, 90.0, length(vViewPosition));
+            float near = 1.0 - smoothstep(18.0, 70.0, sDist);
             if (near > 0.0 && gRock < 0.996) {
-              vec2 sn = texture2D(uSnowN, vWP.xz * 0.2).xy * 2.0 - 1.0;
-              pSnow = vec3(sn.x, 0.0, sn.y) * 0.4 * near;
+              vec2 sn = texture2D(uSnowN, vWP.xz * 0.23).xy * 2.0 - 1.0;
+              pSnow = vec3(sn.x, 0.0, sn.y) * 0.3 * near;
             }
-            pRock = gRockTex;
-            nw = normalize(nw + mix(pSnow, pRock, gRock));
-            normal = normalize((viewMatrix * vec4(nw, 0.0)).xyz);
+            nw = normalize(nw + mix(pSnow, gRockTex, gRock));
           #endif
+          normal = normalize((viewMatrix * vec4(nw, 0.0)).xyz);
         }
         `,
       )
@@ -211,19 +256,26 @@ export function createSnowMaterial(): THREE.MeshStandardMaterial {
           outgoingLight = mix(outgoingLight, dirL * uSnowLit + indL * uSnowShade + totalEmissiveRadiance, snowAmt);
         }
         {
-          // glints: a few crystals catch the light as you move (not on bare rock)
-          vec3 cell = floor(vWP * 3.0);
-          float h = fract(sin(dot(cell, vec3(12.9898, 78.233, 37.719))) * 43758.5453);
-          vec3 v = normalize(vViewPosition);
-          float g = step(0.93, h) * step(0.6, fract(h * 91.0 + dot(v, vec3(3.1, 1.7, 2.3)) * 2.0));
-          g *= step(length(fract(vWP.xz * 3.0) - vec2(0.5)), 0.06);
+          // glints: single crystals that flash as you move, only where the sun is on the snow
           float dist = length(vViewPosition);
-          outgoingLight += vec3(g) * (1.0 - gRock) * uSparkle * smoothstep(60.0, 8.0, dist) * 0.9;
+          if (dist < 34.0 && gRock < 0.5) {
+            vec2 gp = vWP.xz * 5.0;
+            vec2 cell = floor(gp);
+            float h = eHash2(cell);
+            vec3 v = normalize(vViewPosition);
+            float flash = fract(h * 91.7 + dot(v, vec3(3.1, 1.7, 2.3)) * 3.0);
+            vec2 at = vec2(fract(h * 17.3), fract(h * 53.9)) * 0.6 + 0.2;
+            // never smaller than a pixel, or it would crawl
+            float size = max(0.03, 0.75 * length(fwidth(gp)));
+            float g = step(0.9, h) * smoothstep(0.8, 1.0, flash) * (1.0 - smoothstep(size * 0.35, size, length(fract(gp) - at)));
+            float sunny = smoothstep(0.25, 0.6, dot(reflectedLight.directDiffuse, vec3(0.333)));
+            outgoingLight += vec3(1.0, 0.97, 0.9) * g * sunny * uSparkle * smoothstep(34.0, 6.0, dist) * 1.6;
+          }
         }
         #include <opaque_fragment>`,
       );
   };
-  m.customProgramCacheKey = () => 'snow-terrain-v6';
+  m.customProgramCacheKey = () => (lite ? 'snow-terrain-v9-lite' : 'snow-terrain-v9');
   return m;
 }
 
@@ -301,9 +353,32 @@ export function groundMasks(t: Terrain, x: number, z: number, ny: number): [numb
   return [rock, scour];
 }
 
-export function buildTerrain(t: Terrain): THREE.Group {
+/**
+ * The worked ground, per vertex: how far across the lane this is (signed metres, for the ruts and the
+ * groomer's comb), how much of it is groomed piste, and how much is road. The distance is filled in
+ * well past the lane's edge so it interpolates cleanly over the 6 m grid.
+ */
+const _lane: PathHit = { d: 0, t: 0, s: 0, px: 0, pz: 0, tx: 1, tz: 0 };
+export function groundLane(t: Terrain, x: number, z: number, out: Float32Array, o: number) {
+  let best = 1e9;
+  out[o] = out[o + 1] = out[o + 2] = 0;
+  for (const g of t.routes) {
+    const w = g.route.width + 10;
+    const l = g.line;
+    if (x < l.minX - w || x > l.maxX + w || z < l.minZ - w || z > l.maxZ + w) continue;
+    pathDistance(l, x, z, _lane);
+    if (_lane.d > w || _lane.d >= best) continue;
+    best = _lane.d;
+    out[o] = (x - _lane.px) * -_lane.tz + (z - _lane.pz) * _lane.tx;
+    const k = smoothstep(g.route.width + 1.5, g.route.width * 0.6, _lane.d);
+    out[o + 1] = g.route.kind === 'piste' ? k : 0;
+    out[o + 2] = g.route.kind === 'piste' ? 0 : k * (g.route.kind === 'road' ? 1 : 0.7);
+  }
+}
+
+export function buildTerrain(t: Terrain, lite = false): THREE.Group {
   const group = new THREE.Group();
-  const material = createSnowMaterial();
+  const material = createSnowMaterial(lite);
   const n = t.n;
   const chunks = 8;
   const per = (n - 1) / chunks;
@@ -337,6 +412,7 @@ export function buildTerrain(t: Terrain): THREE.Group {
       const ground = new Float32Array(w * h * 2);
       const nz4 = new Float32Array(w * h * 4);
       const nz2 = new Float32Array(w * h * 2);
+      const lane = new Float32Array(w * h * 3);
       for (let j = 0; j < h; j++)
         for (let i = 0; i < w; i++) {
           const gi = i0 + i;
@@ -356,6 +432,7 @@ export function buildTerrain(t: Terrain): THREE.Group {
           ground[(j * w + i) * 2] = rk;
           ground[(j * w + i) * 2 + 1] = sc;
           groundNoise(x, z, nor[k], nor[k + 2], nz4, (j * w + i) * 4, nz2, (j * w + i) * 2);
+          groundLane(t, x, z, lane, k);
           cols[k] = col.r;
           cols[k + 1] = col.g;
           cols[k + 2] = col.b;
@@ -377,6 +454,7 @@ export function buildTerrain(t: Terrain): THREE.Group {
       geo.setAttribute('aGround', new THREE.BufferAttribute(ground, 2));
       geo.setAttribute('aNz', new THREE.BufferAttribute(nz4, 4));
       geo.setAttribute('aNz2', new THREE.BufferAttribute(nz2, 2));
+      geo.setAttribute('aLane', new THREE.BufferAttribute(lane, 3));
       geo.setIndex(idx);
       geo.computeBoundingSphere();
       const mesh = new THREE.Mesh(geo, material);
@@ -405,6 +483,8 @@ function buildJumps(t: Terrain, material: THREE.Material): THREE.Mesh {
   const n = { x: 0, y: 1, z: 0 };
   const a4 = new Float32Array(4);
   const a2 = new Float32Array(2);
+  const a3 = new Float32Array(3);
+  const lane: number[] = [];
   for (const j of JUMPS) {
     if (j.kind !== 'kicker') continue;
     const fx = -Math.sin(j.yaw);
@@ -433,6 +513,8 @@ function buildJumps(t: Terrain, material: THREE.Material): THREE.Mesh {
         groundNoise(x, z, n.x, n.z, a4, 0, a2, 0);
         nz4.push(...a4);
         nz2.push(...a2);
+        groundLane(t, x, z, a3, 0);
+        lane.push(...a3);
       }
     for (let b = 0; b < nv; b++)
       for (let a = 0; a < nu; a++) {
@@ -451,6 +533,7 @@ function buildJumps(t: Terrain, material: THREE.Material): THREE.Mesh {
   geo.setAttribute('aGround', new THREE.Float32BufferAttribute(ground, 2));
   geo.setAttribute('aNz', new THREE.Float32BufferAttribute(nz4, 4));
   geo.setAttribute('aNz2', new THREE.Float32BufferAttribute(nz2, 2));
+  geo.setAttribute('aLane', new THREE.Float32BufferAttribute(lane, 3));
   geo.setIndex(idx);
   geo.computeBoundingSphere();
   const mesh = new THREE.Mesh(geo, material);
@@ -475,7 +558,7 @@ function buildJumps(t: Terrain, material: THREE.Material): THREE.Mesh {
 export const RANGE_RINGS = (() => {
   // dense near the valley's edge, where the range eases up out of the valley floor (see buildBackdrop)
   const r = new Set<number>([0, 25, 60, 105, 160, 225, 300, 380]);
-  for (const b of RANGE_BANDS) for (let i = 0; i <= 12; i++) r.add(Math.round(b.d + b.w * 1.15 * (i / 6 - 1) * Math.abs(i / 6 - 1) ** 0.35));
+  for (const b of RANGE_BANDS) for (let i = 0; i <= 16; i++) r.add(Math.round(b.d + b.w * 1.15 * (i / 8 - 1) * Math.abs(i / 8 - 1) ** 0.35));
   r.add(RANGE_BANDS[2].d + RANGE_BANDS[2].w * 1.25);
   return [...r].filter((v) => v >= 0).sort((a, b) => a - b);
 })();
@@ -492,7 +575,7 @@ function bumps(seed: number, gap: [number, number], width: [number, number], low
   return out;
 }
 /** the far band's summits, the range's teeth and the foothills' rounded tops */
-const SUMMITS = bumps(1414, [0.2, 0.5], [0.06, 0.16], 0.35);
+const SUMMITS = bumps(1414, [0.2, 0.46], [0.13, 0.27], 0.35);
 const TEETH = bumps(2718, [0.05, 0.16], [0.025, 0.07], 0.2);
 const HILLS = bumps(3141, [0.07, 0.22], [0.06, 0.16], 0.3);
 /** the tallest of `set` at azimuth `a`, each shaped p^`sharp` (pointed > 1, rounded < 1) */
@@ -524,9 +607,9 @@ export function crestHeights(a: number): [number, number, number] {
   const teeth = 0.55 * skyline(TEETH, a, 1.3) + 0.45 * ridged2(cx * 5 + 3, cz * 5, 2, 73);
   const h2 = b2.crest[0] + (b2.crest[1] - b2.crest[0]) * (0.4 * swell + 0.6 * teeth) + b2.north * north;
   // the peaks: separate pyramids on a high shoulder
-  const pk = skyline(SUMMITS, a, 1.35);
+  const pk = skyline(SUMMITS, a, 1.08);
   const shoulder = n01(fbm2(cx * 3 + 11, cz * 3, 3, 74));
-  const h3 = b3.crest[0] + (b3.crest[1] - b3.crest[0]) * (0.15 * shoulder + 0.85 * pk) + b3.north * north + (ridged2(cx * 9, cz * 9 + 7, 2, 75) - 0.45) * 60;
+  const h3 = b3.crest[0] + (b3.crest[1] - b3.crest[0]) * (0.15 * shoulder + 0.85 * pk) + b3.north * north + (ridged2(cx * 7, cz * 7 + 7, 2, 75) - 0.45) * 130;
   return [h1, h2, h3];
 }
 
@@ -542,7 +625,7 @@ const smax = (a: number, b: number, k: number) => {
 };
 
 function buildBackdrop(t: Terrain): THREE.Mesh {
-  const seg = 560;
+  const seg = 640;
   const rings = RANGE_RINGS.length;
   const nv = rings * (seg + 1);
   const pos = new Float32Array(nv * 3);
@@ -572,7 +655,7 @@ function buildBackdrop(t: Terrain): THREE.Mesh {
         // the crest line wanders in and out, so no band is a circle
         const dd = b.d + fbm2(Math.cos(a) * 3 + i * 7, Math.sin(a) * 3, 2, 76 + i) * b.w * 0.35;
         const ww = b.w * (0.8 + 0.4 * n01(fbm2(Math.cos(a) * 2.5, Math.sin(a) * 2.5 + i * 3, 2, 79 + i)));
-        const yb = base + crests[s][i] * profile((R - dd) / ww, i === 0 ? 0 : i === 1 ? 0.6 : 0.45);
+        const yb = base + crests[s][i] * profile((R - dd) / ww, i === 0 ? 0 : i === 1 ? 0.3 : 0.16);
         if (yb > bestY) {
           bestY = yb;
           best = i;
@@ -587,6 +670,16 @@ function buildBackdrop(t: Terrain): THREE.Mesh {
       const e = 0.008;
       const hf = (rangeAt(hu, hv) * 2 + rangeAt(hu + e, hv) + rangeAt(hu - e, hv) + rangeAt(hu, hv + e) + rangeAt(hu, hv - e)) / 6;
       y += (hf - 0.45) * 90 * flank;
+      // Spurs and couloirs: a real summit is a knot of ridges, not a cone. Ridged noise, bent so no two
+      // ribs run parallel, cut into the flanks of the range and the peaks and left off the round foothills.
+      if (best > 0) {
+        const tall = crests[s][best];
+        const up = Math.min(1, Math.max(0, (bestY - base) / tall));
+        const wx = x + fbm2(x / 700, z / 700, 2, 81) * 260;
+        const wz = z + fbm2(x / 700, z / 700, 2, 82) * 260;
+        const rib = ridged2(wx / 620, wz / 620, 3, 83) - 0.52;
+        y += rib * tall * (best === 1 ? 0.3 : 0.36) * smoothstep(0.08, 0.45, up) * (1 - 0.45 * up);
+      }
       // Ease up out of the valley: the bands' smooth maximum and the flank erosion lifted the first rings
       // about 100 m within 60 m of the valley's edge, a vertical grey curtain under the foothills seen from
       // the valley floor. The surface now leaves the valley at the valley's own grade and steepens over
@@ -620,10 +713,9 @@ function buildBackdrop(t: Terrain): THREE.Mesh {
   const nor = geo.getAttribute('normal') as THREE.BufferAttribute;
   const cols = new Float32Array(pos.length);
   const rise = new Float32Array(nv);
+  const rockOf = new Float32Array(nv);
   const c = new THREE.Color();
   const SNOW = new THREE.Color(0.93, 0.95, 0.98);
-  const ROCK_A = new THREE.Color(0.33, 0.32, 0.35);
-  const ROCK_B = new THREE.Color(0.42, 0.36, 0.32);
   // Engelmann spruce seen from kilometres away: a dark blue-green, never black. (Character Evolution: a
   // touch bluer and lighter, frosted, so a far forest reads as winter woods behind the snow instead of
   // a muddy smear on a phone)
@@ -634,16 +726,14 @@ function buildBackdrop(t: Terrain): THREE.Mesh {
     const z = pos[i * 3 + 2];
     const ny = nor.getY(i);
     const slope = Math.acos(Math.min(1, Math.max(-1, ny)));
-    const n1 = fbm2(x / 380, z / 380, 3, 41);
     const n2 = fbm2(x / 140, z / 140, 2, 43);
     const band = bandOf[i];
-    // rock: grey granite with iron-stained patches
-    c.copy(ROCK_A).lerp(ROCK_B, smoothstep(-0.2, 0.4, n1)).multiplyScalar(0.88 + n2 * 0.2);
-    // snow lies below a band's own steepness limit: the far peaks are mostly white, the range is
-    // granite with snow in its bowls, the foothills carry snow wherever the trees open
-    const lim = [0.75, 0.62, 0.86][band];
-    const hold = smoothstep(lim + 0.12 + n2 * 0.1, lim - 0.18 + n2 * 0.1, slope);
-    c.lerp(SNOW, hold);
+    // Snow lies below a band's own steepness limit: the far peaks are mostly white, the range is
+    // granite with snow in its bowls, the foothills carry snow wherever the trees open. Where the rock
+    // shows is kept apart (aRock) so the shader can break its edge up with the stone's own grain.
+    const lim = [0.86, 0.6, 0.7][band];
+    rockOf[i] = 1 - smoothstep(lim + 0.2 + n2 * 0.1, lim - 0.22 + n2 * 0.1, slope);
+    c.copy(SNOW);
     // timber: the foothills are dark forest in big patches broken by snowy glades; on the range only
     // its lowest slopes; the peaks none
     const patches = smoothstep(-0.45, -0.05, fbm2(x / 420, z / 420, 3, 49) + n2 * 0.25);
@@ -658,6 +748,7 @@ function buildBackdrop(t: Terrain): THREE.Mesh {
   geo.setAttribute('color', new THREE.BufferAttribute(cols, 3));
   geo.setAttribute('aHaze', new THREE.BufferAttribute(haze, 1));
   geo.setAttribute('aRise', new THREE.BufferAttribute(rise, 1));
+  geo.setAttribute('aRock', new THREE.BufferAttribute(rockOf, 1));
   geo.computeBoundingSphere();
   const m = new THREE.Mesh(geo, createRangeMaterial());
   m.name = 'range';
@@ -673,35 +764,84 @@ export const rangeUniforms = { haze: { value: 1 } };
  */
 export function createRangeMaterial(): THREE.MeshLambertMaterial {
   const m = new THREE.MeshLambertMaterial({ vertexColors: true });
+  const tex = detailTextures();
   m.onBeforeCompile = (shader) => {
     shader.uniforms.uRangeHaze = rangeUniforms.haze;
+    shader.uniforms.uSnowLit = snowUniforms.lit;
+    shader.uniforms.uSnowShade = snowUniforms.shade;
+    if (tex) {
+      shader.uniforms.uRock = { value: tex.rock };
+      shader.defines = { ...(shader.defines ?? {}), USE_DETAIL: '' };
+    }
     shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nattribute float aHaze;\nattribute float aRise;\nvarying float vHaze;\nvarying float vRise;')
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvHaze = aHaze;\nvRise = aRise;');
+      .replace('#include <common>', '#include <common>\nattribute float aHaze;\nattribute float aRise;\nattribute float aRock;\nvarying float vHaze;\nvarying float vRise;\nvarying float vRock;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvHaze = aHaze;\nvRise = aRise;\nvRock = aRock;');
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', `#include <common>\n${NOISE_GLSL}\nvarying float vHaze;\nvarying float vRise;\nuniform float uRangeHaze;`)
+      .replace('#include <common>', `#include <common>\n${NOISE_GLSL}\nvarying float vHaze;\nvarying float vRise;\nvarying float vRock;\nuniform float uRangeHaze;\nuniform vec3 uSnowLit;\nuniform vec3 uSnowShade;\nuniform sampler2D uRock;\nvec3 gRelief;\nfloat gStone;`)
       .replace(
         '#include <color_fragment>',
         `#include <color_fragment>
+        gRelief = vec3(0.0);
+        gStone = 0.0;
         #ifdef USE_FOG
         {
-          // dark timber is a forest, not a smear: snow shows between the stands, finer up close
-          float dark = 1.0 - smoothstep(0.12, 0.3, dot(diffuseColor.rgb, vec3(0.333)));
-          float sp = eNoise2(vFogWorld.xz * 0.045) * 0.6 + eNoise2(vFogWorld.xz * 0.13) * 0.4;
-          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.8, 0.84, 0.9), dark * smoothstep(0.6, 0.85, sp) * 0.45);
+          vec3 wp = vFogWorld;
+          float macro = 0.5, fine = 0.5;
+          #ifdef USE_DETAIL
+            // The granite scan again, a kilometre and a couple of hundred metres to the tile: buttresses,
+            // chutes and snowfields, projected from above and tipped by height so it never smears down a face
+            vec3 a = texture2D(uRock, wp.xz * 0.00105 + wp.y * vec2(0.0004, 0.0003)).rgb;
+            vec3 b = texture2D(uRock, wp.zx * 0.0047 + wp.y * vec2(0.0021, 0.0016)).rgb;
+            macro = a.b;
+            fine = b.b;
+            gRelief = vec3(a.r - 0.5, 0.0, a.g - 0.5) * 1.5 + vec3(b.g - 0.5, 0.0, b.r - 0.5) * 1.3;
+          #endif
+          float cover = 1.0 - smoothstep(0.1, 0.92, dot(diffuseColor.rgb, vec3(0.333)));
+          // timber is a forest, not a smear: the vertices say how thick it stands, and it is dealt out here
+          // as stands, then clumps, then single crowns, thinning to scattered trees at its edges
+          float crowns = 0.5;
+          float dark = 0.0;
+          if (cover > 0.01) {
+            crowns = eNoise2(wp.xz * 0.21 + wp.y * 0.05);
+            float deal = eNoise2(wp.xz * 0.012) * 0.3 + eNoise2(wp.xz * 0.05) * 0.3 + crowns * 0.4;
+            dark = smoothstep(-0.1, 0.12, cover * 0.86 - deal);
+          }
+          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.93, 0.95, 0.98), step(0.001, cover));
+          gStone = smoothstep(0.4, 0.58, vRock + (macro - 0.5) * 1.1 + (fine - 0.5) * 0.7) * (1.0 - dark);
+          vec3 stone = mix(vec3(0.27, 0.285, 0.33), vec3(0.36, 0.31, 0.28), smoothstep(0.4, 0.7, macro)) * (0.55 + fine * 0.9);
+          diffuseColor.rgb = mix(diffuseColor.rgb, stone, gStone);
+          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.055, 0.095, 0.105) * (0.6 + crowns * 1.1), dark * 0.94);
+          gRelief *= 1.0 - dark * 0.6;
         }
         #endif`,
+      )
+      .replace(
+        '#include <normal_fragment_maps>',
+        `#include <normal_fragment_maps>
+        {
+          vec3 nw = normalize((vec4(normal, 0.0) * viewMatrix).xyz);
+          nw = normalize(nw + gRelief * mix(0.45, 1.0, gStone));
+          normal = normalize((viewMatrix * vec4(nw, 0.0)).xyz);
+        }`,
       )
       .replace(
         '#include <lights_lambert_pars_fragment>',
         THREE.ShaderChunk.lights_lambert_pars_fragment.replace(
           'float dotNL = saturate( dot( geometryNormal, directLight.direction ) );',
-          // three soft steps of light instead of a smooth ramp
+          // a hint of the plate's stepped light, over true light
           `float nl = dot( geometryNormal, directLight.direction );
-          float dotNL = smoothstep( -0.02, 0.1, nl ) * 0.42 + smoothstep( 0.32, 0.44, nl ) * 0.36 + smoothstep( 0.62, 0.74, nl ) * 0.22;
-          // the further the band, the flatter its light: distance reads as planes, not modelling
-          dotNL = mix( dotNL, 0.55, smoothstep( 0.1, 0.6, vHaze ) * 0.6 );`,
+          float steps = smoothstep( -0.02, 0.1, nl ) * 0.42 + smoothstep( 0.32, 0.44, nl ) * 0.36 + smoothstep( 0.62, 0.74, nl ) * 0.22;
+          float dotNL = mix( saturate( nl ), steps, 0.35 );`,
         ),
+      )
+      .replace(
+        '#include <opaque_fragment>',
+        `{
+          // the same light on far snow as on the snow at your feet: cream in the sun, cobalt in the shade
+          vec3 lit = reflectedLight.directDiffuse * uSnowLit + reflectedLight.indirectDiffuse * uSnowShade;
+          outgoingLight = mix( lit, outgoingLight, gStone );
+        }
+        #include <opaque_fragment>`,
       )
       .replace(
         '#include <fog_fragment>',
@@ -713,6 +853,6 @@ export function createRangeMaterial(): THREE.MeshLambertMaterial {
         #include <fog_fragment>`,
       );
   };
-  m.customProgramCacheKey = () => 'range-bands-v5';
+  m.customProgramCacheKey = () => 'range-bands-v7';
   return m;
 }

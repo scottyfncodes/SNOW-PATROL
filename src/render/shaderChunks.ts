@@ -26,6 +26,16 @@ float eNoise2(vec2 x) {
   f = f * f * (3.0 - 2.0 * f);
   return mix(mix(eHash2(i), eHash2(i + vec2(1,0)), f.x), mix(eHash2(i + vec2(0,1)), eHash2(i + vec2(1,1)), f.x), f.y);
 }
+// Value noise with its slope: (value, d/dx, d/dy). A surface shaped from this is lit exactly, with no
+// screen-space derivatives, so its relief has no pixel-sized steps in it.
+vec3 eNoise2D(vec2 x) {
+  vec2 i = floor(x); vec2 f = fract(x);
+  vec2 u = f * f * f * (f * (f * 6.0 - 15.0) + 10.0);
+  vec2 du = 30.0 * f * f * (f * (f - 2.0) + 1.0);
+  float a = eHash2(i), b = eHash2(i + vec2(1.0, 0.0)), c = eHash2(i + vec2(0.0, 1.0)), d = eHash2(i + vec2(1.0, 1.0));
+  float k = a - b - c + d;
+  return vec3(a + (b - a) * u.x + (c - a) * u.y + k * u.x * u.y, du * (vec2(b - a, c - a) + k * u.yx));
+}
 float eFbm2(vec2 p) {
   float a = 0.5, s = 0.0;
   for (int i = 0; i < 4; i++) { s += a * eNoise2(p); p *= 2.03; a *= 0.5; }

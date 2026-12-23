@@ -12,11 +12,39 @@ import { pieceGeometry } from './pieceGeometry';
  */
 const ROUTE_DOTS = 64;
 
+/** a shaft of light: bright down its middle, soft at its edges, spent by the time it reaches the sky */
+function beamMaterial(color: number) {
+  return new THREE.ShaderMaterial({
+    uniforms: { uColor: { value: new THREE.Color(color) }, uOpacity: { value: 0.6 } },
+    vertexShader: /* glsl */ `
+      varying float vUp; varying vec3 vN; varying vec3 vV;
+      void main() {
+        vUp = uv.y;
+        vec4 w = modelMatrix * vec4(position, 1.0);
+        vN = mat3(modelMatrix) * vec3(normal.x, 0.0, normal.z);
+        vV = cameraPosition - w.xyz;
+        gl_Position = projectionMatrix * viewMatrix * w;
+      }`,
+    fragmentShader: /* glsl */ `
+      uniform vec3 uColor; uniform float uOpacity;
+      varying float vUp; varying vec3 vN; varying vec3 vV;
+      void main() {
+        float face = clamp(dot(normalize(vN.xz), normalize(vV.xz)), 0.0, 1.0);
+        float core = pow(face, 9.0);
+        float a = (face * face * 0.4 + core * 0.6) * pow(1.0 - vUp, 1.7) * uOpacity;
+        gl_FragColor = vec4(mix(uColor, vec3(1.0), core * 0.3), a);
+        #include <colorspace_fragment>
+      }`,
+    transparent: true,
+    depthWrite: false,
+  });
+}
+
 export class Markers {
   readonly group = new THREE.Group();
   private beacon: THREE.Group;
   private beaconRing: THREE.Mesh;
-  private beaconMat: THREE.MeshBasicMaterial;
+  private beaconMat: THREE.ShaderMaterial;
   private rings: THREE.Mesh[] = [];
   private ringMat: THREE.MeshBasicMaterial;
   private pins = new Map<string, { g: THREE.Group; head: THREE.MeshBasicMaterial; prog: THREE.Mesh }>();
@@ -29,9 +57,9 @@ export class Markers {
   private routeMat: THREE.MeshBasicMaterial;
 
   constructor(private terrain: Terrain) {
-    this.beaconMat = new THREE.MeshBasicMaterial({ color: 0x5ad1ff, transparent: true, opacity: 0.28, depthWrite: false, side: THREE.DoubleSide, fog: false });
+    this.beaconMat = beamMaterial(0x5ad1ff);
     this.beacon = new THREE.Group();
-    const col = new THREE.Mesh(new THREE.CylinderGeometry(0.8, 1.6, 120, 16, 1, true), this.beaconMat);
+    const col = new THREE.Mesh(new THREE.CylinderGeometry(2.6, 1.7, 120, 20, 1, true), this.beaconMat);
     col.position.y = 60;
     this.beaconRing = new THREE.Mesh(new THREE.RingGeometry(4, 4.8, 40), new THREE.MeshBasicMaterial({ color: 0x5ad1ff, transparent: true, opacity: 0.8, depthWrite: false, side: THREE.DoubleSide }));
     this.beaconRing.rotation.x = -Math.PI / 2;
@@ -111,7 +139,7 @@ export class Markers {
     }
     this.beacon.visible = true;
     this.beacon.position.set(x, this.terrain.height(x, z), z);
-    this.beaconMat.color.setHex(color);
+    (this.beaconMat.uniforms.uColor.value as THREE.Color).setHex(color);
     (this.beaconRing.material as THREE.MeshBasicMaterial).color.setHex(color);
   }
 
@@ -220,7 +248,7 @@ export class Markers {
     // whole view: it fades out inside 40 m and is gone inside 12 m (the ring on the snow stays)
     const p = this.beacon.position;
     const near = eye ? Math.min(1, Math.max(0, (Math.hypot(eye.x - p.x, eye.z - p.z) - 12) / 28)) : 1;
-    this.beaconMat.opacity = (0.2 + Math.sin(this.t * 2) * 0.06) * near;
+    this.beaconMat.uniforms.uOpacity.value = (0.62 + Math.sin(this.t * 2) * 0.1) * near;
     this.ringMat.opacity = 0.6 + Math.sin(this.t * 5) * 0.25;
     this.routeMat.opacity = 0.78 + Math.sin(this.t * 2.4) * 0.1;
     for (const [, p] of this.pins) p.g.rotation.y += dt * 0.6;

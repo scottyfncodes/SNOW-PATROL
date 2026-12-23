@@ -449,16 +449,7 @@ export class PatrollerMesh {
         this.pack.add(pocket);
       }
       this.pack.add(packMain, flap, crossBg, crossV, crossH);
-      for (const k of [0, 1]) {
-        // carried diagonally across the pack (as the model: art/3d/scripts/patrol_people.py), tails at the
-        // left hip, tips past the right shoulder below the hat; from behind the hair and cross still read
-        const sk = box(0.075, 1.32, 0.026, this.skiMat, 0.02 + k * 0.03, 0.12 - k * 0.012, 0.37 + k * 0.035);
-        sk.rotation.z = -0.98;
-        const tip = box(0.075, 0.12, 0.026, this.skiMat, 0.57 + k * 0.03, 0.51 - k * 0.012, 0.39 + k * 0.035);
-        tip.rotation.set(-0.35, 0, -0.98);
-        this.skisOnBack.add(sk, tip);
-      }
-      this.skisOnBack.add(box(0.05, 0.03, 0.12, strapMat, 0.02, 0.13, 0.4));
+      this.skisOnBack = this.skiPair();
       this.pack.add(this.skisOnBack);
       this.chest.add(this.pack);
     }
@@ -686,7 +677,12 @@ export class PatrollerMesh {
       this.skisOnBack = new THREE.Group();
       this.goggles = root.getObjectByName('vil_goggles') ?? null;
       this.showGoggles();
-    } else this.skisOnBack = n.pat_skis_back;
+    } else {
+      // the model's carried skis are two boards edge to edge, one plank from behind: hang a proper pair
+      retire([n.pat_skis_back]);
+      this.skisOnBack = this.skiPair();
+      this.pack.add(this.skisOnBack);
+    }
     this.setSkis(onFeet);
     if (!onFeet) this.backSkis(backOn);
     this.modelled = true;
@@ -791,6 +787,48 @@ export class PatrollerMesh {
   }
 
   /** Skis strapped to the pack (hidden while riding, when they would poke the passenger). */
+  /**
+   * The skis carried on the pack: a pair you can count, narrow at the waist, tips turned up, crossed a
+   * little and strapped, diagonally from the left hip to past the right shoulder and below the hat, so
+   * from behind the hair and the cross still read. Two draws.
+   */
+  private skiPair(): THREE.Group {
+    const boards: THREE.BufferGeometry[] = [];
+    const fittings: THREE.BufferGeometry[] = [];
+    for (const k of [-1, 1]) {
+      const ski = new THREE.BoxGeometry(0.074, 1.34, 0.02, 2, 16, 1);
+      const p = ski.attributes.position;
+      for (let i = 0; i < p.count; i++) {
+        const y = p.getY(i) / 0.67;
+        const tip = Math.max(0, (y - 0.72) / 0.28);
+        const tail = Math.max(0, (-y - 0.9) / 0.1);
+        p.setX(i, p.getX(i) * (0.8 + 0.28 * y * y) * (1 - 0.72 * tip * tip));
+        p.setZ(i, p.getZ(i) + tip * tip * 0.075 + tail * 0.012);
+      }
+      const plate = new THREE.BoxGeometry(0.06, 0.2, 0.035).translate(0, -0.06, 0.02);
+      for (const g of [ski, plate]) g.rotateZ(k * 0.045).translate(k * 0.056, 0, 0);
+      boards.push(ski);
+      fittings.push(plate);
+    }
+    for (const y of [-0.24, 0.2]) fittings.push(new THREE.BoxGeometry(0.21, 0.035, 0.034).translate(0, y, 0));
+    const g = new THREE.Group();
+    g.name = 'pat_skis_back';
+    for (const [parts, m] of [
+      [boards, this.skiMat],
+      [fittings, facet(0x2b2f38)],
+    ] as const) {
+      const all = mergeGeometries(parts);
+      all.computeVertexNormals();
+      for (const x of parts) x.dispose();
+      const mesh = new THREE.Mesh(all, m);
+      mesh.castShadow = true;
+      g.add(mesh);
+    }
+    g.position.set(0.03, 0.12, 0.375);
+    g.rotation.z = -0.98;
+    return g;
+  }
+
   backSkis(on: boolean) {
     if (!this.poles[0].visible) this.skisOnBack.visible = on;
   }

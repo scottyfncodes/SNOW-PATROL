@@ -46,7 +46,8 @@ const POOL_FRAG = /* glsl */ `
     // the glazing bars, faint, in the first half of the pool
     float bars = 1.0 - 0.28 * (1.0 - smoothstep(0.02, 0.06, abs(vUv.x))) * (1.0 - smoothstep(0.3, 0.55, vUv.y));
     a *= bars * vGain * uOn * (1.0 - smoothstep(110.0, 220.0, vDist));
-    gl_FragColor = vec4(uColor * a, 1.0);
+    // from ember at the rim to lamp yellow by the wall, the way a lit window lands on snow
+    gl_FragColor = vec4(mix(uColor, sqrt(uColor), smoothstep(0.0, 0.5, a)) * a * 1.5, 1.0);
   }
 `;
 const LAMP_FRAG = /* glsl */ `

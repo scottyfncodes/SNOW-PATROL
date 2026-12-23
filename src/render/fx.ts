@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import type { Terrain } from '../world/terrain';
+import { airLight } from './snowLight';
 
 /**
  * Snow in the air and on the ground: falling snow around the camera, one pooled particle system
@@ -16,10 +17,13 @@ const PARTICLE_VERT = /* glsl */ `
   varying float vAlpha;
   varying vec3 vColor;
   varying vec2 vCell;
+  varying float vLit;
   uniform float uScale;
   void main() {
     vAlpha = aAlpha;
     vColor = aColor;
+    // snow and smoke take the light of the hour; fire and flash are their own
+    vLit = 1.0 - step(1.5, aKind);
     // which flipbook frame: a quadrant per kind, 4x4 frames each, played once over the particle's life
     float frame = min(15.0, floor(aAge * 16.0));
     vec2 quad = vec2(mod(aKind, 2.0), floor(aKind / 2.0));
@@ -33,6 +37,9 @@ const PARTICLE_FRAG = /* glsl */ `
   varying float vAlpha;
   varying vec3 vColor;
   varying vec2 vCell;
+  varying float vLit;
+  uniform vec3 uLit;
+  uniform vec3 uShade;
   uniform vec3 uFogColor;
   uniform float uFogNear;
   uniform float uFogFar;
@@ -52,6 +59,8 @@ const PARTICLE_FRAG = /* glsl */ `
       a = smoothstep(0.5, 0.15, r) * vAlpha;
     }
     if (a < 0.01) discard;
+    // round: sunlit on top, blue underneath
+    col *= mix(vec3(1.0), mix(uLit, uShade, smoothstep(0.25, 0.85, gl_PointCoord.y)), vLit);
     float depth = gl_FragCoord.z / gl_FragCoord.w;
     float f = smoothstep(uFogNear, uFogFar, depth);
     gl_FragColor = vec4(mix(col, uFogColor, f), a);
@@ -124,6 +133,8 @@ export class Particles {
       uScale: { value: 400 },
       uAtlas: { value: null },
       uUseAtlas: { value: 0 },
+      uLit: airLight.lit,
+      uShade: airLight.shade,
       uFogColor: { value: new THREE.Color() },
       uFogNear: { value: 100 },
       uFogFar: { value: 1000 },
@@ -244,7 +255,7 @@ export class Particles {
 
   update(dt: number, fog: THREE.Fog, pixelScale: number) {
     this.uniforms.uScale.value = pixelScale;
-    (this.uniforms.uFogColor.value as THREE.Color).copy(fog.color);
+    (this.uniforms.uFogColor.value as THREE.Color).copy(fog.color).convertLinearToSRGB();
     this.uniforms.uFogNear.value = fog.near;
     this.uniforms.uFogFar.value = fog.far;
     let j = 0;
@@ -290,6 +301,29 @@ export class Particles {
     this.geo.setDrawRange(0, this.n);
     for (const k of ['position', 'aSize', 'aAlpha', 'aColor', 'aKind', 'aAge']) (this.geo.getAttribute(k) as THREE.BufferAttribute).needsUpdate = true;
   }
+}
+
+/**
+ * A streamer of blowing snow: a long soft streak across the middle of the sprite with the rest empty, so
+ * it lies along the ground instead of being a disc the ground cuts in half.
+ */
+function wispSprite(): THREE.DataTexture {
+  const n = 64;
+  const data = new Uint8Array(n * n * 4);
+  for (let y = 0; y < n; y++)
+    for (let x = 0; x < n; x++) {
+      const u = ((x + 0.5) / n) * 2 - 1;
+      const v = ((y + 0.5) / n) * 2 - 1 - Math.sin(u * 2.6) * 0.05;
+      const along = (1 - u * u) ** 2 * (0.72 + 0.28 * Math.sin(u * 9 + 1));
+      const o = (y * n + x) * 4;
+      data[o] = data[o + 1] = data[o + 2] = 255;
+      data[o + 3] = Math.round(255 * along * Math.exp(-((v / 0.1) ** 2)));
+    }
+  const t = new THREE.DataTexture(data, n, n, THREE.RGBAFormat);
+  t.magFilter = THREE.LinearFilter;
+  t.minFilter = THREE.LinearFilter;
+  t.needsUpdate = true;
+  return t;
 }
 
 /** A 32 px soft disc, made in memory (no image to load). */
@@ -547,7 +581,7 @@ export class GroundDrift {
     this.wh = w.h;
     const sprite = flakeSprite();
     this.gMat = new THREE.PointsMaterial({ color: 0xffffff, size: 0.07, map: sprite, transparent: true, opacity: 0.8, depthWrite: false, fog: true });
-    this.wMat = new THREE.PointsMaterial({ color: 0xf4f8ff, size: 2.4, map: sprite, transparent: true, opacity: 0.1, depthWrite: false, fog: true });
+    this.wMat = new THREE.PointsMaterial({ color: 0xf4f8ff, size: 3.2, map: wispSprite(), transparent: true, opacity: 0.1, depthWrite: false, fog: true });
     const geo = (p: Float32Array) => new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(p, 3).setUsage(THREE.DynamicDrawUsage));
     this.grains = new THREE.Points(geo(this.gp), this.gMat);
     this.wisps = new THREE.Points(geo(this.wp), this.wMat);
@@ -572,9 +606,12 @@ export class GroundDrift {
     this.grains.geometry.setDrawRange(0, shownG);
     this.wisps.geometry.setDrawRange(0, shownW);
     this.gMat.opacity = 0.35 + 0.5 * k;
-    this.wMat.opacity = 0.05 + 0.12 * k;
+    this.wMat.opacity = 0.1 + 0.3 * k;
+    // moonlit after dark, never a glow of its own
+    this.wMat.color.copy(airLight.lit.value).convertSRGBToLinear();
+    this.gMat.color.copy(this.wMat.color);
     const R = this.R;
-    const step = (p: Float32Array, h: Float32Array, n: number, sp: number, lift: number) => {
+    const step = (p: Float32Array, h: Float32Array, n: number, sp: number, lift: number, clear = 0) => {
       for (let i = 0; i < n; i++) {
         const o = i * 3;
         // relative to the camera, so the field travels with you
@@ -588,11 +625,11 @@ export class GroundDrift {
         p[o + 2] = z;
         const gx = cam.x + x;
         const gz = cam.z + z;
-        p[o + 1] = this.terrain.height(gx, gz) - cam.y + h[i] * lift + Math.sin(this.t * 4 + i) * 0.04;
+        p[o + 1] = this.terrain.height(gx, gz) - cam.y + clear + h[i] * lift + Math.sin(this.t * 4 + i) * 0.04;
       }
     };
     step(this.gp, this.gh, shownG, speed, 1 + wind);
-    step(this.wp, this.wh, shownW, speed * 0.6, 0.6 + wind * 1.5);
+    step(this.wp, this.wh, shownW, speed * 0.6, 0.6 + wind * 1.5, 0.22);
     this.group.position.copy(cam);
     (this.grains.geometry.getAttribute('position') as THREE.BufferAttribute).needsUpdate = true;
     (this.wisps.geometry.getAttribute('position') as THREE.BufferAttribute).needsUpdate = true;

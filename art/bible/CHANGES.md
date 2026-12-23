@@ -1,3 +1,21 @@
+# Art bible edition 2.8: Visual Evolution (2026-12-23)
+
+The same world and interface, taken further: how light, snow, stone, trees and sky are drawn. Kit colours,
+`grade()`, type and the `:root` tokens are unchanged; the sky, sun and snow-light values moved, so
+`tokens.json` is regenerated.
+
+| Page | What changed in the game | In the bible |
+| --- | --- | --- |
+| Every page with a world capture | One film curve for every material (`film.ts`), exposure metered on the snow; snow relief from true slopes (no contour artefacts), rock edges broken by the stone's grain, road ruts and piste corduroy; new spruce with separate snow-loaded boughs (`art/3d/scripts/spruce.ts`); granite boulders with snow on top and drifted at the foot; broader far summits, forest instead of a smear on the foothills; anti-aliasing on phones | All captures re-taken from the new build (`capture.mjs`) |
+| 5 Colour | Sky, sun and skylight values; the sky is now shown in its true colours (it was written to the screen without its colour conversion) | Swatches |
+| 7 Shapes | Spruce | The shape language |
+| 8 Interface | The title as a poster: the name in the sky, the lodge clear, the button on the snow; no plum wash | The rules of the title |
+| 11 Vince | A real pair of skis on his back (it read as one plank) | Captures |
+| 14 Places | Ledges, ruts, corduroy, spruce, boulders | Captions |
+| 15, 16 Light and air | Sculpted clouds, a sun and moon disc, round stars; spray, smoke and powder take the light of the hour; blowing snow as streamers; timber walls readable by moonlight | Captions |
+| 17 Markers | The beacon is a soft shaft of light | Caption |
+| Running header | Edition | SNOW PATROL · KESSEL ART BIBLE · EDITION 2.8 |
+
 # One capture re-taken for the paid-game polish, phase 3 stage 4: field lessons (2026-12-10)
 
 The first flight, the first time on skis and the first control job each teach their controls with the
