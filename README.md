@@ -6,9 +6,9 @@ You are Vince, twenty, long blonde hair with a bit of a curl, the newest hand on
 
 Third-person, iPhone first, plays in the browser. Colorado high country: exposed granite, blowing snow and a working avalanche operation. Progress saves in the browser and **Continue** picks up exactly where you left off, mid-mission included.
 
-**Play it:** https://rockslide-game.vercel.app/
+**Play it:** https://snowpatrol.vercel.app/
 
-> The game was called **ROCKSLIDE** until November 2026. The save keys (`rockslide.patrol.v1`, `rockslide.stats`), the Vercel project and the `rockslide-game.vercel.app` address keep the old name so saves and links keep working.
+> The game was called **ROCKSLIDE** until November 2026. The save keys (`rockslide.patrol.v1`, `rockslide.stats`) and the Vercel project keep the old name so saves keep working. The old address, `rockslide-game.vercel.app`, sends players on with their save ([`src/progress/moved.ts`](src/progress/moved.ts)): never remove it from the project.
 
 ## A day on patrol
 

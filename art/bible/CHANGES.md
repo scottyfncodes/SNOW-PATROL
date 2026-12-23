@@ -15,6 +15,7 @@ The same world and interface, taken further: how light, snow, stone, trees and s
 | 15, 16 Light and air | Sculpted clouds, a sun and moon disc, round stars; spray, smoke and powder take the light of the hour; blowing snow as streamers; timber walls readable by moonlight | Captions |
 | 17 Markers | The beacon is a soft shaft of light | Caption |
 | Running header | Edition | SNOW PATROL · KESSEL ART BIBLE · EDITION 2.8 |
+| 2, 18 | The game moved to `snowpatrol.vercel.app`; the share card shows today's lodge, with Vince and Koda in front, and the new address | `share-card` from the new `public/og-image.jpg` (`art/pipeline/4_share_card_capture.mjs`) |
 
 # One capture re-taken for the paid-game polish, phase 3 stage 4: field lessons (2026-12-10)
 

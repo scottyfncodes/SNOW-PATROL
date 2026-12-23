@@ -233,6 +233,60 @@ button {
   font-weight: 800;
 }
 
+/* ---------------- a patrol brought over from the old address ---------------- */
+.arrival {
+  z-index: 60;
+  padding: 24px;
+  overflow: auto;
+}
+.arrival-card {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  width: min(400px, 100%);
+  margin: auto;
+  text-align: center;
+}
+.arrival-card h2 {
+  margin: 0;
+  font-weight: 600;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+.arrival-card p {
+  text-wrap: balance;
+  margin: 0 0 10px;
+  line-height: 1.5;
+}
+.arrival-pick {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  min-height: 64px;
+  padding: 10px 16px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text);
+}
+.arrival-pick.red {
+  background: var(--red);
+  border-color: var(--red);
+  color: #fff;
+}
+.arrival-pick strong {
+  font-size: 14px;
+  font-weight: 600;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+.arrival-pick:focus-visible {
+  outline: 2px solid var(--paper);
+  outline-offset: 3px;
+}
+
 /* ---------------- the stick ---------------- */
 .stick {
   position: fixed;

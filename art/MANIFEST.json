@@ -346,11 +346,11 @@
   },
   {
    "path": "../public/og-image.jpg",
-   "bytes": 150672,
+   "bytes": 133710,
    "tools": "DesignCraft layout and JPEG export",
    "status": "shipped",
    "notes": "share card, storybook direction: aubergine card stock with an inset cream rule, the SNOW PATROL Jost wordmark, Courier Prime copy, the lodge at dusk with Vince and Koda (Playwright capture of the game); art/pipeline/4_share_card.py",
-   "sha256": "746e14a864971edf0b783ff7b1004b89d3af06e99d6cdcae6138932ca53938d1"
+   "sha256": "9e764ff0045e6b6eda51e96074a8295ebda583da86c4ac1b2c06ecc742700f58"
   },
   {
    "path": "../public/audio/voice/avy_clear.m4a",
@@ -1170,27 +1170,27 @@
   },
   {
    "path": "kessel-art-bible.pdf",
-   "bytes": 7535026,
+   "bytes": 7518044,
    "tools": "DesignCraft layout and PDF export (Playwright captures of the game, colour tokens from the code)",
    "status": "shipped",
    "notes": "The art bible, edition 2: the canonical visual reference, 20 pages. Built by art/bible/build_bible.py from art/bible/captures (capture.mjs) and art/bible/tokens.json (tokens.ts); fonts pinned in art/bible/fonts.json; review in art/bible/QA.md. Supersedes edition 1 (dark slate).",
-   "sha256": "b51b9bb8acdfb7a30d2a2704103725e2a4ca1778544a03a9335cc842e2f1a277"
+   "sha256": "7e84cdfe430524149cdbc736691659ba7f8c42eac4fd8740145d9b82f743f84a"
   },
   {
    "path": "bible/kessel-art-bible.designcraft",
-   "bytes": 4670559,
+   "bytes": 4677065,
    "tools": "DesignCraft",
    "status": "source",
    "notes": "The editable layout of the art bible (open beside a Document Fonts folder holding the fonts in art/bible/fonts.json)",
-   "sha256": "f1def71c43c9ad4df08484b9bae1fda3eebcc7eedbf667109e22c8d0e6fd08ec"
+   "sha256": "efc7b0abbd736378c28813659d9b217ea956aa692613cc38f6c8a69beff3c12f"
   },
   {
    "path": "bible/qa-contact-sheet.jpg",
-   "bytes": 677515,
+   "bytes": 678472,
    "tools": "Poppler pdftoppm + Pillow",
    "status": "source",
    "notes": "Every page of art/kessel-art-bible.pdf as Poppler renders it: the evidence for art/bible/QA.md",
-   "sha256": "9cb6374a41ceafccd035917cc04e5833183ccb84512ecf886d46a5bb27c07f44"
+   "sha256": "4bb6ba58b7ffec860703587b1d98931f726e3f7d6f79d7f25e392ef5f469798e"
   }
  ],
  "files": 150,

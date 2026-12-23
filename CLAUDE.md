@@ -1,8 +1,10 @@
 # SNOW PATROL: notes for Claude Code
 
 The game was called ROCKSLIDE until November 2026. Persistent identifiers keep the old name on
-purpose: the save keys (`rockslide.patrol.v1`, `rockslide.stats`), the Vercel project `rockslide` and
-its domain `rockslide-game.vercel.app`, `art/rockslide-palette.json` and the report `kind` fields.
+purpose: the save keys (`rockslide.patrol.v1`, `rockslide.stats`), the Vercel project `rockslide`,
+`art/rockslide-palette.json` and the report `kind` fields. It lives at `snowpatrol.vercel.app`; the old
+`rockslide-game.vercel.app` stays on the project and hands players and their saves over
+(`src/progress/moved.ts`).
 
 ## Visual direction: the art bible is canonical
 
