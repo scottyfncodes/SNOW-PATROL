@@ -28,8 +28,10 @@ jobs:
   play:
     runs-on: ubuntu-latest
     if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository
-    # one playthrough takes about 20 minutes on a hosted runner (CPU rendering); a failure runs it twice
-    timeout-minutes: 60
+    # one playthrough takes 18 to 38 minutes on a hosted runner (CPU rendering); a failure runs it twice.
+    # Each run has its own limit, inside the job's: a job that runs out of time loses its log and reports,
+    # and with them the reason.
+    timeout-minutes: 110
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -45,9 +47,9 @@ jobs:
           until curl -sf http://localhost:4173/ >/dev/null; do sleep 1; done
       - name: Playthrough
         run: |
-          if npx tsx scripts/playthrough.ts http://localhost:4173/ qa-out/playthrough; then exit 0; fi
+          if timeout -k 30 45m npx tsx scripts/playthrough.ts http://localhost:4173/ qa-out/playthrough; then exit 0; fi
           echo "::warning::playthrough failed; running it again to tell a real failure from a flaky one"
-          if npx tsx scripts/playthrough.ts http://localhost:4173/ qa-out/playthrough-retry; then
+          if timeout -k 30 45m npx tsx scripts/playthrough.ts http://localhost:4173/ qa-out/playthrough-retry; then
             echo "::error::FLAKY: the playthrough failed, then passed on a second run (see both reports)"
           fi
           exit 1
@@ -73,7 +75,8 @@ jobs:
   compare:
     runs-on: ubuntu-latest
     if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository
-    timeout-minutes: 80
+    # 45 to 76 minutes, by the runner's speed; the slowest seen would need about 100 if every view is shot twice
+    timeout-minutes: 150
     steps:
       - uses: actions/checkout@v4
         with:
