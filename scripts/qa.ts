@@ -167,7 +167,7 @@ async function stagedShots(url: string, size: string): Promise<{ shots: Record<s
     // settle by the game's own clock, not the wall's: the camera eases in over simulated time, and a
     // slow renderer draws fewer frames per wall second, so a wall-clock wait shoots it mid-ease
     const t0 = await page.evaluate(() => (window as unknown as { patrol: { game: { time: number } } }).patrol.game.time);
-    await page.waitForFunction((t) => (window as unknown as { patrol: { game: { time: number } } }).patrol.game.time - t >= 4, t0, { timeout: 120000, polling: 100 });
+    await page.waitForFunction((t) => (window as unknown as { patrol: { game: { time: number } } }).patrol.game.time - t >= 4, t0, { timeout: 300000, polling: 100 }); // the desktop town takes over 120 s on a slow runner
     shots[name] = await page.screenshot();
     state[name] = await viewState(page);
     // progress, so a slow run and a stuck one look different in a CI log
