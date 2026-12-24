@@ -75,8 +75,8 @@ jobs:
   compare:
     runs-on: ubuntu-latest
     if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository
-    # 45 to 76 minutes, by the runner's speed
-    timeout-minutes: 110
+    # 45 to 76 minutes, by the runner's speed; the slowest seen would need about 100 if every view is shot twice
+    timeout-minutes: 150
     steps:
       - uses: actions/checkout@v4
         with:

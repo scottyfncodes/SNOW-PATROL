@@ -69,6 +69,9 @@ async function open(url: string, size: string, query = '') {
   const ctx = await browser.newContext(SIZES[size]);
   await ctx.addInitScript(NAME_SHIM);
   const page = await ctx.newPage();
+  // the desktop views take 2 s a frame or more on a slow runner: a screenshot can outlast Playwright's 30 s,
+  // and settling the town outlasts two minutes
+  page.setDefaultTimeout(300000);
   const errors: string[] = [];
   const warnings: string[] = [];
   page.on('pageerror', (e) => errors.push(`page: ${e.message}`));
@@ -139,10 +142,7 @@ async function stagedShots(url: string, size: string): Promise<{ shots: Record<s
   await page.click('[data-a=new]');
   // wait until the new patrol has actually started (its first patrol is running), not for a wall-clock
   // pause: on a slow runner the start can land after the skip below and put the clock back to 8:00
-  await page.waitForFunction(() => (window as unknown as { patrol: { game: { p?: { active?: { id: string } | null } } } }).patrol.game.p?.active?.id === 'intro', null, {
-    timeout: 120000,
-    polling: 100,
-  });
+  await page.waitForFunction(() => (window as unknown as { patrol: { game: { p?: { active?: { id: string } | null } } } }).patrol.game.p?.active?.id === 'intro', null, { polling: 100 });
   await page.waitForTimeout(500);
   await page.evaluate(() => {
     const P = (window as unknown as { patrol: { game: { skipIntro?: () => void }; closePanel(): void } }).patrol;
@@ -167,7 +167,7 @@ async function stagedShots(url: string, size: string): Promise<{ shots: Record<s
     // settle by the game's own clock, not the wall's: the camera eases in over simulated time, and a
     // slow renderer draws fewer frames per wall second, so a wall-clock wait shoots it mid-ease
     const t0 = await page.evaluate(() => (window as unknown as { patrol: { game: { time: number } } }).patrol.game.time);
-    await page.waitForFunction((t) => (window as unknown as { patrol: { game: { time: number } } }).patrol.game.time - t >= 4, t0, { timeout: 300000, polling: 100 }); // the desktop town takes over 120 s on a slow runner
+    await page.waitForFunction((t) => (window as unknown as { patrol: { game: { time: number } } }).patrol.game.time - t >= 4, t0, { polling: 100 });
     shots[name] = await page.screenshot();
     state[name] = await viewState(page);
     // progress, so a slow run and a stuck one look different in a CI log
