@@ -8,7 +8,7 @@ purpose: the save keys (`rockslide.patrol.v1`, `rockslide.stats`), the Vercel pr
 
 ## Visual direction: the art bible is canonical
 
-`art/kessel-art-bible.pdf` (edition 2.8, built from `art/bible/`) is the visual reference for every
+`art/kessel-art-bible.pdf` (edition 2.9, built from `art/bible/`) is the visual reference for every
 DesignCraft, PixelCraft, PLAYCRAFT and Claude Code task. Before any visual, UI, asset or marketing
 work, check the relevant pages; page 19 is the checklist for new assets.
 

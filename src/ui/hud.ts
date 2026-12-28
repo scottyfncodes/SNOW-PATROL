@@ -486,11 +486,11 @@ export class Hud {
   }
 
   /** The speedo; on skis it carries the style meter (0..1) under it, lit gold while the meter pays out. */
-  setSpeedo(kmh: number | null, sub: string, style: number | null = null, hot = false) {
+  setSpeedo(kmh: number | null, sub: string, style: number | null = null, hot = false, clock = false) {
     this.speedo.classList.toggle('hidden', kmh === null);
     if (kmh === null) return;
     const meter = style === null ? '' : `<span class="style${hot ? ' hot' : ''}" aria-label="Style"><i style="width:${hot ? 100 : Math.round(style * 100)}%"></i><b>${hot ? 'Style x2' : 'Style'}</b></span>`;
-    this.put('speedo', this.speedo, `<span class="v">${Math.round(kmh)}</span><span class="u">km/h</span><span class="u">${sub}</span>${meter}`, true);
+    this.put('speedo', this.speedo, `<span class="v">${Math.round(kmh)}</span><span class="u">km/h</span><span class="u${clock ? ' clock' : ''}">${sub}</span>${meter}`, true);
   }
 
   /**

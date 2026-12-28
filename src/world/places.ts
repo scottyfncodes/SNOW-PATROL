@@ -1,4 +1,4 @@
-import type { Vec2 } from '../sim/geom';
+import { curveThrough, type Vec2 } from '../sim/geom';
 
 /**
  * The Kessel Valley: one alpine region, laid out by hand.
@@ -31,12 +31,15 @@ export const PADS: Pad[] = [
   { id: 'village', name: 'Hollin', x: 528, z: 345, r: 56, blend: 45, h: 99 },
   { id: 'resort', name: 'Lift Base Plaza', x: 470, z: 226, r: 34, blend: 40, h: 118 },
   { id: 'parking', name: 'Parking', x: 452, z: 432, r: 26, blend: 30, h: 90 },
-  { id: 'lifttop', name: 'Tannberg Top Station', x: 590, z: -330, r: 26, blend: 30, h: 455 },
+  { id: 'lifttop', name: 'Tannberg Top Station', x: 590, z: -330, r: 26, blend: 42, h: 425 },
   { id: 'station', name: 'Grauhorn Weather Station', x: -640, z: -300, r: 20, blend: 30, h: 312 },
   { id: 'cabin', name: 'Fernhut Cabin', x: 760, z: -60, r: 18, blend: 26, h: 268 },
   { id: 'ridge', name: 'Kessel Ridge', x: -215, z: -470, r: 26, blend: 30, h: 402 },
   // a ledge in the Weisskopf's bowl: only the helicopter gets there (Snow Safety Director)
   { id: 'helibowl', name: 'Weisskopf Bowl', x: 300, z: -600, r: 11, blend: 22, h: 640 },
+  // the top and bottom of the Weisskopf Downhill
+  { id: 'downhilltop', name: 'Weisskopf Start', x: 182, z: -752, r: 20, blend: 34, h: 690 },
+  { id: 'downhillbase', name: 'Weisskopf Finish', x: 292, z: 176, r: 22, blend: 26, h: 113 },
 ];
 
 export const pad = (id: string): Pad => PADS.find((p) => p.id === id)!;
@@ -51,7 +54,15 @@ export interface Route {
   /** half width of the flattened, packed surface */
   width: number;
   kind: 'road' | 'track' | 'piste';
+  /** the steepest it is graded to (rise over run); its kind decides when unset */
+  grade?: number;
 }
+
+/** The Tannberg Run's line, as it was first cut. */
+const TANNBERG: Vec2[] = [[590, -330], [560, -250], [600, -170], [560, -80], [520, 10], [560, 90], [518, 150], [482, 204]];
+
+/** The Tannberg Back Track as it was first cut; today its corners are rounded. */
+const BACK: Vec2[] = [[598, -330], [622, -326], [642, -316], [656, -300], [662, -280]];
 
 export const ROUTES: Route[] = [
   {
@@ -97,14 +108,15 @@ export const ROUTES: Route[] = [
     name: 'Tannberg Run',
     kind: 'piste',
     width: 16,
-    pts: [[590, -330], [560, -250], [600, -170], [560, -80], [520, 10], [560, 90], [518, 150], [482, 204]],
+    grade: 0.6,
+    pts: curveThrough(TANNBERG),
   },
   {
     id: 'backside',
     name: 'Tannberg Back Track',
     kind: 'track',
     width: 3,
-    pts: [[598, -330], [622, -326], [642, -316], [656, -300], [662, -280]],
+    pts: curveThrough([[598, -330], [620, -328], [640, -320], [655, -305], [662, -280]]),
   },
   {
     id: 'lake',
@@ -113,12 +125,26 @@ export const ROUTES: Route[] = [
     width: 3,
     pts: [[120, 330], [20, 380], [-120, 420], [-260, 450], [-330, 460]],
   },
+  {
+    // the long one: down the Weisskopf's west spur, over a kilometre and nearly 600 m of fall
+    id: 'downhill',
+    name: 'Weisskopf Downhill',
+    kind: 'piste',
+    width: 19,
+    grade: 0.82,
+    pts: curveThrough([
+      [180, -745], [150, -660], [184, -575], [150, -490], [184, -405], [152, -320], [188, -230],
+      [236, -150], [208, -62], [206, 20], [238, 95], [276, 146], [292, 184],
+    ]),
+  },
 ];
 
 export const route = (id: string): Route => ROUTES.find((r) => r.id === id)!;
 
 /** The Tannberg chairlift: base to top station. */
 export const LIFT = { from: [470, 210] as Vec2, to: [588, -310] as Vec2 };
+/** The Weisskopf chair, up the east side of the downhill. */
+export const DOWNHILL_LIFT = { from: [314, 164] as Vec2, to: [204, -746] as Vec2 };
 
 /**
  * Kessel Bowl: a classic avalanche path above the pass road.
@@ -300,13 +326,35 @@ export const JUMPS: Jump[] = [
   { id: 'park-s', kind: 'kicker', x: 404, z: 132, yaw: Math.PI, len: 7, w: 6, h: 1.4 },
   { id: 'park-m', kind: 'kicker', x: 410, z: 160, yaw: Math.PI, len: 9, w: 7, h: 2.2 },
   { id: 'park-l', kind: 'kicker', x: 416, z: 188, yaw: Math.PI, len: 11, w: 8, h: 3.0 },
-  // natural rollers down the Tannberg run and a cornice off the shelf
-  { id: 'roll-1', kind: 'roller', x: 573, z: -210, yaw: Math.PI, len: 22, w: 28, h: 3 },
-  { id: 'roll-2', kind: 'roller', x: 582, z: -125, yaw: Math.PI, len: 22, w: 28, h: 2.8 },
-  { id: 'roll-3', kind: 'roller', x: 540, z: -35, yaw: Math.PI, len: 22, w: 28, h: 3.2 },
-  { id: 'roll-4', kind: 'roller', x: 540, z: 50, yaw: Math.PI, len: 24, w: 30, h: 3.4 },
-  { id: 'cornice-1', kind: 'cornice', x: 548, z: 122, yaw: Math.PI, len: 18, w: 24, h: 3.6 },
+  // natural rollers down the Tannberg run and a cornice off the shelf: long and low, so that at racing
+  // speed they throw you for a second or so and hand you back to the piste
+  { id: 'roll-1', kind: 'roller', x: 573, z: -210, yaw: Math.PI, len: 34, w: 30, h: 1.9 },
+  { id: 'roll-2', kind: 'roller', x: 582, z: -125, yaw: Math.PI, len: 34, w: 30, h: 1.8 },
+  { id: 'roll-3', kind: 'roller', x: 540, z: -35, yaw: Math.PI, len: 36, w: 30, h: 1.5 },
+  { id: 'roll-4', kind: 'roller', x: 540, z: 50, yaw: Math.PI, len: 36, w: 30, h: 1.7 },
+  { id: 'cornice-1', kind: 'cornice', x: 548, z: 122, yaw: Math.PI, len: 18, w: 24, h: 2.6 },
 ];
+
+/**
+ * The mountain when the forest was planted: before the Weisskopf Downhill was cut, the Tannberg's top station
+ * lowered onto its saddle and the run below it regraded. The trees and rocks are laid out on this one, then
+ * cleared off the new runs, so every other tree on the mountain stands where it always has.
+ */
+export const BEFORE: { pads: Pad[]; routes: Route[]; jumps: Jump[] } = {
+  pads: PADS.filter((p) => !p.id.startsWith('downhill')).map((p) => (p.id === 'lifttop' ? { ...p, h: 455, blend: 30 } : p)),
+  routes: ROUTES.filter((r) => r.id !== 'downhill').map((r) => {
+    const pts = { piste: TANNBERG, backside: BACK }[r.id];
+    return pts ? { ...r, pts, grade: undefined } : r;
+  }),
+  jumps: [
+    ...JUMPS.filter((j) => j.kind === 'kicker'),
+    { id: 'roll-1', kind: 'roller', x: 573, z: -210, yaw: Math.PI, len: 22, w: 28, h: 3 },
+    { id: 'roll-2', kind: 'roller', x: 582, z: -125, yaw: Math.PI, len: 22, w: 28, h: 2.8 },
+    { id: 'roll-3', kind: 'roller', x: 540, z: -35, yaw: Math.PI, len: 22, w: 28, h: 3.2 },
+    { id: 'roll-4', kind: 'roller', x: 540, z: 50, yaw: Math.PI, len: 24, w: 30, h: 3.4 },
+    { id: 'cornice-1', kind: 'cornice', x: 548, z: 122, yaw: Math.PI, len: 18, w: 24, h: 3.6 },
+  ],
+};
 
 /**
  * Extra height of a jump at a point (m): a kicker's ramp rises on a curved transition to the lip and

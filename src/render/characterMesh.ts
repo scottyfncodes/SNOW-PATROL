@@ -11,6 +11,9 @@ const SKIN = 0xf2c9a8;
 const TAU = Math.PI * 2;
 const clamp = (x: number, a: number, b: number) => Math.max(a, Math.min(b, x));
 const mix = (a: number, b: number, t: number) => a + (b - a) * t;
+/** A ski pole, glove to tip (m). */
+const POLE = 1.08;
+const DOWN = new THREE.Vector3(0, -1, 0);
 /** How long a goodbye wave lasts, seconds. */
 export const WAVE = 1.6;
 
@@ -189,9 +192,10 @@ export class PatrollerMesh {
   crouch = 0;
   /**
    * On skis, what the pose needs from the game: in the air; spinning or flipping (the rotation's sign, 0
-   * when it has stopped); which grab; the butter's press on the snow (-1 tail .. 1 nose).
+   * when it has stopped); which grab; the butter's press on the snow (-1 tail .. 1 nose); how deep in a tuck
+   * (0..1), how hard skating off (0..1), and a hockey stop (-1..1, the side the skis are thrown to).
    */
-  readonly ski = { air: false, spin: 0, flip: 0, grabKind: 'mute' as 'mute' | 'safety' | 'tail' | 'japan' | 'blunt', press: 0 };
+  readonly ski = { air: false, spin: 0, flip: 0, grabKind: 'mute' as 'mute' | 'safety' | 'tail' | 'japan' | 'blunt', press: 0, tuck: 0, skate: 0, stop: 0 };
   /** the pole plant at each turn's start: which hand, how far through (s), the side of the last turn */
   private plantT = 9;
   private plantR = false;
@@ -555,12 +559,7 @@ export class PatrollerMesh {
       g.visible = false;
       s.ankle.add(g);
       this.feetSkis.push(g);
-      const p = new THREE.Group();
-      p.add(cyl(0.012, 0.012, 1.2, 5, facet(PAL.metal), 0, -0.85, -0.04), cyl(0.05, 0.05, 0.015, 6, dark, 0, -1.38, -0.04));
-      p.position.y = -0.31;
-      p.visible = false;
-      s.elbow.add(p);
-      this.poles.push(p);
+      this.poles.push(this.pole(s.elbow, s === this.L ? 'L' : 'R'));
     }
     this.R.elbow.add(this.held);
     this.held.position.set(-0.2, -0.3, -0.2);
@@ -670,7 +669,9 @@ export class PatrollerMesh {
     this.hats = { 'hat-beanie': n.pat_hat_beanie, 'hat-helmet': n.pat_hat_helmet, 'hat-trapper': n.pat_hat_trapper, 'hat-bobble': n.pat_hat_bobble };
     for (const [k, h] of Object.entries(this.hats)) h.visible = k === hat;
     this.feetSkis = [n.pat_ski_L, n.pat_ski_R];
-    this.poles = [n.pat_pole_L, n.pat_pole_R];
+    // the model's poles are welded to the forearms: these are held, so they can trail and plant
+    retire([n.pat_pole_L, n.pat_pole_R]);
+    this.poles = [this.pole(n.elbow_L, 'L'), this.pole(n.elbow_R, 'R')];
     if (this.civilian) {
       // the villagers carry no pack, straps or cross (and so no skis on their backs)
       retire(['pat_gear', 'pat_skis_back'].map((k) => root.getObjectByName(k)).filter((o): o is THREE.Object3D => !!o));
@@ -687,6 +688,50 @@ export class PatrollerMesh {
     if (!onFeet) this.backSkis(backOn);
     this.modelled = true;
     return true;
+  }
+
+  /** A ski pole in a glove: gripped at its own origin, hanging along -y, aimed by aimPoles(). */
+  private pole(elbow: THREE.Object3D, side: 'L' | 'R'): THREE.Object3D {
+    const p = new THREE.Group();
+    p.add(cyl(0.013, 0.011, POLE, 5, facet(PAL.metal), 0, -POLE / 2, 0), cyl(0.019, 0.017, 0.16, 6, facet(PAL.dark), 0, 0.02, 0), cyl(0.05, 0.05, 0.015, 6, facet(PAL.dark), 0, -POLE + 0.07, 0));
+    p.name = `pat_pole_${side}`;
+    p.position.y = -0.33;
+    p.visible = false;
+    p.traverse((o) => ((o as THREE.Mesh).castShadow = true));
+    elbow.add(p);
+    return p;
+  }
+
+  /** what the poles are doing this frame (written by the ski pose) */
+  private poleCue = { tuck: 0, still: 0, plantL: 0, plantR: 0, air: false };
+  private readonly pv = new THREE.Vector3();
+  private readonly pq = new THREE.Quaternion();
+  private readonly gq = new THREE.Quaternion();
+  /**
+   * The poles trail: whatever the arms do, they run back from the gloves with their tips just clear of the
+   * snow; along the ribs in a tuck, planted beside him when he stands, swung forward to touch at each new turn.
+   */
+  private aimPoles() {
+    const c = this.poleCue;
+    this.group.updateWorldMatrix(true, false);
+    this.group.getWorldQuaternion(this.gq);
+    this.poles.forEach((p, i) => {
+      const side = i ? 1 : -1;
+      p.updateWorldMatrix(true, false);
+      const h = this.group.worldToLocal(p.getWorldPosition(this.pv)).y;
+      const plant = i ? c.plantR : c.plantL;
+      const down = c.air ? 0.5 : clamp((h - 0.1) / POLE, -0.25, 0.96);
+      let y = mix(-down, 0.02, c.tuck);
+      let z = Math.sqrt(Math.max(0.05, 1 - y * y));
+      let x = side * mix(0.14, 0.03, c.tuck);
+      // standing, or planting: the tip comes forward to the snow
+      const fore = Math.max(c.still, plant);
+      x = mix(x, side * 0.22, fore);
+      y = mix(y, -0.95, fore);
+      z = mix(z, -0.2 - 0.25 * plant, fore);
+      const parent = p.parent!.getWorldQuaternion(this.pq).invert().multiply(this.gq);
+      p.quaternion.setFromUnitVectors(DOWN, this.pv.set(x, y, z).normalize().applyQuaternion(parent));
+    });
   }
 
   private lamp: THREE.Mesh | null = null;
@@ -904,6 +949,8 @@ export class PatrollerMesh {
     let pitchR = 0;
     // how hard the wind of moving catches the scarf, 0..1
     let blow = 0;
+    // the skis turned out in a V (skating), radians each
+    let splay = 0;
 
     const locomotion = pose === 'walk' || pose === 'run' || pose === 'carry';
     this.footfall = null;
@@ -1016,29 +1063,40 @@ export class PatrollerMesh {
       ik = true;
       const sk = this.ski;
       const k = Math.min(1, speed / 12);
-      const e = clamp(lean, -1, 1);
+      const stop = sk.air ? 0 : clamp(sk.stop, -1, 1);
+      const as = Math.abs(stop);
+      // over on the edges: the whole figure tips into the turn, up to about 48 degrees, and in a hockey
+      // stop back up the hill, away from the way he is sliding
+      const e = clamp(lean * k + stop * 0.8, -1, 1);
       const ae = Math.abs(e);
-      // a tall, relaxed athletic stance; it flexes deeper through the turn and rises a touch between turns
-      y = LEG - 0.1 - 0.12 * k - 0.11 * ae * k + 0.03 * (1 - ae) * k;
-      spine = -0.3 - 0.12 * k;
-      chest = -0.04;
-      // angulation: the hips and knees go into the turn, the shoulders stay nearly level over the skis
-      sway = e * 0.1 * k;
-      bank = -e * 0.42 * k;
-      spineRoll = e * 0.3 * k;
-      // the upper body stays quiet, facing a little down the hill (counter to the skis); the eyes go
-      // where the turn goes
-      pyaw = e * 0.16 * k;
-      chestYaw = e * 0.12 * k;
-      headY = -e * 0.42 * k;
-      headZ = e * 0.12 * k;
-      // the inside ski leads, the feet hip-width and parallel
-      fwdL = 0.03 - e * 0.1;
-      fwdR = 0.03 + e * 0.1;
+      const over = 0.84 * e;
+      // flexed deep in the middle of the turn, rising light through the change of edge
+      y = LEG - 0.12 - 0.1 * k - 0.15 * ae - 0.07 * as + 0.05 * (1 - ae) * k;
+      spine = -0.34 - 0.16 * k - 0.1 * ae;
+      chest = -0.05;
+      bank = -over;
+      // angulation: the hips go into the turn, the shoulders stay nearer level over the outside ski
+      sway = e * 0.09;
+      spineRoll = e * 0.46;
+      // the upper body stays quiet, facing down the hill (counter to the skis); the eyes go where the
+      // turn goes. In a stop the skis swing under a chest that still faces the way he was going
+      pyaw = e * 0.16 * k * (1 - as) + stop * 0.35;
+      chestYaw = e * 0.14 * k * (1 - as) + stop * 0.45;
+      headY = -e * 0.4 * k * (1 - as) + stop * 0.35;
+      headZ = e * 0.22;
+      // the figure tips about the snow between his boots: the inside knee folds, the outside leg runs long,
+      // and both edges stay in the snow. The inside ski leads.
+      const drop = Math.tan(over) * (this.R.hip.position.x + 0.02);
+      liftL = -drop;
+      liftR = drop;
+      fwdL = 0.05 - e * 0.13;
+      fwdR = 0.05 + e * 0.13;
       pitchL = pitchR = 0;
-      // hands out in front, wide, as if carrying a tray
-      arm.L = { arm: 0.58, roll: -0.52, elbow: 0.72 };
-      arm.R = { arm: 0.58, roll: 0.52, elbow: 0.72 };
+      // hands out in front, wide, as if carrying a tray; in a hard turn the inside hand drops towards the
+      // snow and the outside one comes up
+      const hand = Math.max(0, ae - 0.35) * 1.1;
+      arm.L = { arm: 0.62 - (e < 0 ? hand * 0.25 : 0), roll: -0.52 - (e < 0 ? hand * 0.5 : hand * 0.35), elbow: 0.78 - hand * 0.45 };
+      arm.R = { arm: 0.62 - (e > 0 ? hand * 0.25 : 0), roll: 0.52 + (e > 0 ? hand * 0.5 : hand * 0.35), elbow: 0.78 - hand * 0.45 };
       blow = Math.min(1, speed / 9);
       if (!sk.air && speed >= 5) {
         // the pole plant: as one turn hands over to the next, the new inside hand flicks forward, touches
@@ -1053,36 +1111,66 @@ export class PatrollerMesh {
         }
       }
       this.plantT += dt;
+      const cue = this.poleCue;
+      cue.plantL = cue.plantR = cue.still = 0;
+      cue.air = sk.air;
       if (this.plantT < 0.5) {
         const p = this.plantT / 0.5;
         const reach = Math.sin(Math.PI * Math.min(1, p / 0.5)) - Math.max(0, p - 0.5) * 0.6;
         const a = this.plantR ? arm.R : arm.L;
+        cue[this.plantR ? 'plantR' : 'plantL'] = clamp(reach, 0, 1);
         a.arm += 0.38 * reach;
         a.elbow -= 0.25 * reach;
         a.roll += (this.plantR ? -1 : 1) * 0.15 * reach;
       }
-      // the tuck: flat out and running straight, fold up small, fists together under the chin
-      const tuck = clamp((speed - 15) / 7, 0, 1) * clamp(1 - ae / 0.45, 0, 1) * (sk.air ? 0 : 1);
+      // the tuck: thighs level, chest on the knees, fists together under the chin, poles along the ribs
+      const tuck = sk.air ? 0 : sk.tuck;
+      cue.tuck = tuck;
       if (tuck > 0) {
-        y -= 0.3 * tuck;
-        spine -= 0.55 * tuck;
-        arm.L = { arm: mix(arm.L.arm, 1.15, tuck), roll: mix(arm.L.roll, 0.18, tuck), elbow: mix(arm.L.elbow, 1.75, tuck) };
-        arm.R = { arm: mix(arm.R.arm, 1.15, tuck), roll: mix(arm.R.roll, -0.18, tuck), elbow: mix(arm.R.elbow, 1.75, tuck) };
+        y = mix(y, LEG - 0.42, tuck);
+        spine = mix(spine, -1.12, tuck);
+        chest = mix(chest, -0.16, tuck);
+        fwdL = mix(fwdL, 0.09, tuck);
+        fwdR = mix(fwdR, 0.09, tuck);
+        spineRoll *= 1 - tuck * 0.7;
+        arm.L = { arm: mix(arm.L.arm, 1.5, tuck), roll: mix(arm.L.roll, 0.26, tuck), elbow: mix(arm.L.elbow, 1.5, tuck) };
+        arm.R = { arm: mix(arm.R.arm, 1.5, tuck), roll: mix(arm.R.roll, -0.26, tuck), elbow: mix(arm.R.elbow, 1.5, tuck) };
         headY *= 1 - tuck;
+        // the snow chattering up through the skis at speed
+        const chatter = clamp((speed - 18) / 18, 0, 1) * tuck;
+        y += Math.sin(t * 31) * Math.sin(t * 7.3) * 0.011 * chatter;
+        chest += Math.sin(t * 27 + 1) * 0.012 * chatter;
+      }
+      // skating off: long pushes from one ski to the other, the skis in a V, the arms driving
+      const skate = sk.air ? 0 : sk.skate * (1 - tuck);
+      if (skate > 0.02 && speed > 0.25) {
+        this.phase = (this.phase + dt * (0.95 + 0.5 * skate)) % 1;
+        const sn = Math.sin(TAU * this.phase);
+        const cs = Math.cos(TAU * this.phase);
+        // weight across onto the gliding ski, the other leg pushed out behind it and swung back in
+        sway += sn * 0.13 * skate;
+        bank += -sn * 0.13 * skate;
+        spineRoll += sn * 0.1 * skate;
+        spine -= 0.14 * skate + Math.abs(cs) * 0.08 * skate;
+        y -= 0.05 * skate * Math.abs(cs);
+        const freeL = Math.max(0, sn);
+        const freeR = Math.max(0, -sn);
+        liftL += 0.11 * freeL * skate;
+        liftR += 0.11 * freeR * skate;
+        fwdL += (-0.24 * freeL + 0.1 * freeR) * skate;
+        fwdR += (-0.24 * freeR + 0.1 * freeL) * skate;
+        splay = 0.34 * skate;
+        chestYaw += sn * 0.2 * skate;
+        const drive = Math.sin(TAU * this.phase * 2);
+        for (const a of [arm.L, arm.R]) {
+          a.arm = mix(a.arm, 0.5 + drive * 0.75, skate);
+          a.elbow = mix(a.elbow, 0.55 + Math.max(0, drive) * 0.6, skate);
+        }
       }
       if (!sk.air && speed < 3) {
         const still = clamp(1 - speed / 0.6, 0, 1);
-        if (speed > 0.3) {
-          // poling along: a real push, the body dipping into each plant
-          this.phase = (this.phase + ds / 2.2) % 1;
-          const sn = Math.sin(TAU * this.phase);
-          arm.L.arm = 0.45 + sn * 0.8;
-          arm.R.arm = 0.45 - sn * 0.8;
-          arm.L.elbow = 0.5 + Math.max(0, sn) * 0.5;
-          arm.R.elbow = 0.5 + Math.max(0, -sn) * 0.5;
-          spine += Math.abs(sn) * -0.14;
-        }
         if (still > 0) {
+          cue.still = still;
           // stood still: hip cocked, poles planted wide, a slow bounce in the knees, the head nodding along
           const b = Math.sin(t * 2.4);
           y = mix(y, LEG - 0.1 + b * 0.018, still);
@@ -1222,7 +1310,7 @@ export class PatrollerMesh {
         arm.L.arm += 0.7 * x;
         arm.R.arm += 0.7 * x;
       }
-      if (!(sk.air && sk.flip)) headX += -(spine + chest) * 0.9;
+      if (!(sk.air && sk.flip)) headX += -(spine + chest) * (0.9 - 0.12 * tuck);
     } else if (pose === 'ride' || pose === 'pilot') {
       y = pose === 'ride' ? 0.62 : 0.5;
       leg.L = { hip: 1.45, hipRoll: -0.1, knee: -1.5, ankle: 0.05 };
@@ -1383,7 +1471,7 @@ export class PatrollerMesh {
     this.pelvis.position.x = S.sway.step(sway, dt, 0.12);
     this.pelvis.rotation.z = S.roll.step(roll, dt, 0.12);
     this.pelvis.rotation.y = S.yaw.step(pyaw, dt, 0.08);
-    this.body.rotation.z = S.bank.step(bank, dt, 0.25);
+    this.body.rotation.z = S.bank.step(bank, dt, pose === 'ski' ? 0.09 : 0.25);
     this.spine.rotation.x = S.spine.step(spine, dt, slow ? 0.3 : 0.14);
     this.spine.rotation.z = S.spineRoll.step(spineRoll, dt, 0.18);
     this.chest.rotation.x = S.chest.step(chest, dt, 0.12);
@@ -1459,7 +1547,7 @@ export class PatrollerMesh {
       }
       // each leg swings in the line of travel whatever the hips are doing (feet do not twist on the snow)
       if (s.hip.rotation.order !== 'YXZ') s.hip.rotation.reorder('YXZ');
-      s.hip.rotation.y = ik ? -this.pelvis.rotation.y : 0;
+      s.hip.rotation.y = ik ? -this.pelvis.rotation.y + (s === this.L ? splay : -splay) : 0;
       s.hip.rotation.x = s.s.hip.step(l.hip, dt, legTime);
       s.hip.rotation.z = s.s.hipRoll.step(l.hipRoll, dt, legTime);
       s.knee.rotation.x = s.s.knee.step(l.knee, dt, legTime);
@@ -1469,6 +1557,8 @@ export class PatrollerMesh {
       s.shoulder.rotation.z = s.s.armRoll.step(a.roll, dt, 0.15);
       s.elbow.rotation.x = s.s.elbow.step(a.elbow, dt, slow ? 0.25 : 0.13);
     }
+
+    if (pose === 'ski') this.aimPoles();
 
     // blink
     this.blinkT -= dt;

@@ -1,11 +1,12 @@
-// Jump lab: the real ski model (src/actors/glide.ts) and the jump (src/actors/jump.ts) on the real valley,
+// Jump lab: the real ski model (src/actors/ski.ts) and the jump (src/actors/jump.ts) on the real valley,
 // at the game's fixed 60 Hz. Measures the air a pop gives on the flat (by how long JUMP was held) and off
 // the terrain park's big kicker (by where it was let go, in metres from the lip), against no pop at all.
 //
 //   npx tsx scripts/jumplab.ts
 //
 // "air" is seconds off the snow, "peak" the highest the skis got above the snow under them.
-import { newGlider, SKIS, stepGlider } from '../src/actors/glide';
+import { newGlider } from '../src/actors/glide';
+import { newSki, stepSkis } from '../src/actors/ski';
 import { newJump, stepJump } from '../src/actors/jump';
 import { JUMPS } from '../src/world/places';
 import { buildColliders } from '../src/world/station';
@@ -20,6 +21,7 @@ function run(x: number, z: number, yaw: number, v: number, letGo: ((g: ReturnTyp
   const g = newGlider(x, z, yaw, t);
   g.vx = -Math.sin(yaw) * v;
   g.vz = -Math.cos(yaw) * v;
+  const sk = newSki();
   const j = newJump();
   let gone = !letGo;
   let air = 0;
@@ -34,7 +36,7 @@ function run(x: number, z: number, yaw: number, v: number, letGo: ((g: ReturnTyp
       g.air = 0;
     }
     const was = g.airborne;
-    stepGlider(g, SKIS, 0, 0, DT, t, solid, null, 1);
+    stepSkis(g, sk, { steer: 0, throttle: 0 }, DT, t, solid, null);
     if (g.airborne) {
       air += DT;
       peak = Math.max(peak, g.y - t.height(g.x, g.z));

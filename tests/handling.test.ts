@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { CARRY, forwardSpeed, glideSpeed, newGlider, SKIS, SLED, sledThrottle, stepGlider, type GlideProfile, type Glider } from '../src/actors/glide';
+import { CARRY, forwardSpeed, glideSpeed, newGlider, SLED, sledThrottle, stepGlider, type GlideProfile, type Glider } from '../src/actors/glide';
 import type { Colliders } from '../src/world/colliders';
 import type { Terrain } from '../src/world/terrain';
 
@@ -83,12 +83,5 @@ describe('sled handling', () => {
     expect(sledThrottle(1, 0, CARRY.from + 1)).toBeCloseTo(CARRY.share);
     expect(sledThrottle(1, -1, 20)).toBe(-1);
     expect(sledThrottle(0.2, 1, 20)).toBe(1);
-  });
-
-  it('leaves the skis as they were: their turn is immediate', () => {
-    const g = newGlider(0, 0, 0, flat);
-    g.vz = -8;
-    const r = drive(g, SKIS, 1, 0, 10);
-    expect(r[0]).toBeGreaterThan(mean(r.slice(5)) * 0.9);
   });
 });

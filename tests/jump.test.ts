@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { newGlider, SKIS, stepGlider } from '../src/actors/glide';
+import { newGlider } from '../src/actors/glide';
+import { newSki, stepSkis } from '../src/actors/ski';
 import { crouchOf, JUMP, newJump, stepJump, type JumpPop, type JumpState } from '../src/actors/jump';
 import { buildColliders } from '../src/world/station';
 import { getTerrain } from '../src/world/terrain';
@@ -86,6 +87,7 @@ describe('the jump on skis', () => {
       const g = newGlider(x, z, yaw, t);
       g.vx = -Math.sin(yaw) * v;
       g.vz = -Math.cos(yaw) * v;
+      const k2 = newSki();
       const j = newJump();
       let gone = !letGo;
       let air = 0;
@@ -99,7 +101,7 @@ describe('the jump on skis', () => {
           g.air = 0;
         }
         const was = g.airborne;
-        stepGlider(g, SKIS, 0, 0, dt, t, solid, null, 1);
+        stepSkis(g, k2, { steer: 0, throttle: 0 }, dt, t, solid, null);
         if (g.airborne) air += dt;
         else if (was && air > 0.1) break;
       }

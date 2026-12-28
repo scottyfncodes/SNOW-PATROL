@@ -1,5 +1,6 @@
 import type { Terrain } from '../world/terrain';
-import { LAKE, PADS, PEAKS, ROUTES, LIFT, BOWL, WORLD_HALF, elevation, DISTRICTS } from '../world/places';
+import { LAKE, PADS, PEAKS, ROUTES, BOWL, WORLD_HALF, elevation, DISTRICTS } from '../world/places';
+import { LIFTS } from '../world/lifts';
 
 /** pads inside the town: the districts label them */
 const TOWN_PADS = ['hq', 'village', 'resort', 'parking'];
@@ -134,18 +135,17 @@ export function topoJob(t: Terrain, size: number): { canvas: HTMLCanvasElement; 
     }
   }
   g.setLineDash([]);
-  // the lift
-  g.strokeStyle = '#2b2b2b';
-  g.lineWidth = 1.2 * k;
-  g.beginPath();
-  g.moveTo(S(LIFT.from[0]), S(LIFT.from[1]));
-  g.lineTo(S(LIFT.to[0]), S(LIFT.to[1]));
-  g.stroke();
-  for (let i = 0; i <= 8; i++) {
-    const x = S(LIFT.from[0] + ((LIFT.to[0] - LIFT.from[0]) * i) / 8);
-    const z = S(LIFT.from[1] + ((LIFT.to[1] - LIFT.from[1]) * i) / 8);
+  // the lifts
+  for (const l of LIFTS) {
+    g.strokeStyle = '#2b2b2b';
+    g.lineWidth = 1.2 * k;
+    g.beginPath();
+    g.moveTo(S(l.from[0]), S(l.from[1]));
+    g.lineTo(S(l.to[0]), S(l.to[1]));
+    g.stroke();
+    const n = Math.round(Math.hypot(l.to[0] - l.from[0], l.to[1] - l.from[1]) / 66);
     g.fillStyle = '#2b2b2b';
-    g.fillRect(x - 1.5 * k, z - 1.5 * k, 3 * k, 3 * k);
+    for (let i = 0; i <= n; i++) g.fillRect(S(l.from[0] + ((l.to[0] - l.from[0]) * i) / n) - 1.5 * k, S(l.from[1] + ((l.to[1] - l.from[1]) * i) / n) - 1.5 * k, 3 * k, 3 * k);
   }
   // peaks
   g.font = `600 ${11 * k}px "Jost", sans-serif`;

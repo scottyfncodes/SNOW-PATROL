@@ -1,11 +1,38 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { mulberry32 } from '../sim/noise';
-import { BC_GATE, BOWL, BUNKER, DISTRICTS, FUEL, LAKE, LIFT, LZS, pad, ROPE_TOW, SIGNPOSTS, streetLights, VILLAGE } from '../world/places';
+import { BC_GATE, BOWL, BUNKER, DISTRICTS, FUEL, LAKE, LZS, pad, ROPE_TOW, SIGNPOSTS, streetLights, VILLAGE } from '../world/places';
+import { cableAt, LIFTS, liftTowers, type Lift, type Tower } from '../world/lifts';
+import { COURSES, gates, nets, runLine } from '../world/raceway';
+import { pathPointAt } from '../sim/geom';
 import { routeSamples, type Terrain } from '../world/terrain';
 import { bakeInPlace, ball, bake, box, cyl, gable, glow, logWall, mat, PAL, shade, snowRoof, windowPane } from './kit';
 import { BUILDING_IDS, LIFT_IDS, mountAtPivot, paintModel, roleOf, type BuildingId, type PatrolModels } from './patrolModels';
 import { sign } from './stationView';
+
+/** Knotted safety netting, half a metre of it: cords you can count close by that melt into a red veil further off. */
+function netting(): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = c.height = 64;
+  const x = c.getContext('2d')!;
+  x.fillStyle = 'rgba(255,255,255,0.3)';
+  x.fillRect(0, 0, 64, 64);
+  x.strokeStyle = '#ffffff';
+  x.lineWidth = 5;
+  for (const o of [-64, -32, 0, 32, 64]) {
+    x.beginPath();
+    x.moveTo(o, 0);
+    x.lineTo(o + 64, 64);
+    x.moveTo(o + 64, 0);
+    x.lineTo(o, 64);
+    x.stroke();
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 4;
+  return tex;
+}
 
 /**
  * The rest of the valley's hand-made places: Hollin village with its chapel and the Kettle,
@@ -15,8 +42,10 @@ import { sign } from './stationView';
 export class WorldView {
   readonly group = new THREE.Group();
   readonly smokeSources: THREE.Vector3[] = [];
-  private chairs: { m: THREE.Object3D; s: number }[] = [];
-  private liftLine: { a: THREE.Vector3; b: THREE.Vector3; len: number; dir: THREE.Vector3 } | null = null;
+  /** the chairlifts: their cable, and the chairs on it, `phase` round the loop */
+  private lifts: { lift: Lift; towers: Tower[]; chairs: THREE.Object3D[]; inst: THREE.InstancedMesh[]; phase: number }[] = [];
+  /** you, on a chair: which lift, and how far up it (0..1). The whole lift keeps your pace */
+  carry: { id: Lift['id']; f: number } | null = null;
   private windows: THREE.MeshLambertMaterial;
   /** the lit windows' material (the lamplight finds the panes by it) */
   get windowMaterial(): THREE.Material {
@@ -44,8 +73,6 @@ export class WorldView {
   get liftModelled() {
     return !!this.lift;
   }
-  /** the chairs as one instanced mesh per material (the model's chairs): the cable moves them all */
-  private chairInst: THREE.InstancedMesh[] = [];
 
   constructor(
     private terrain: Terrain,
@@ -67,7 +94,9 @@ export class WorldView {
       bakeInPlace(g, keep());
     };
     region(() => this.buildVillage());
-    region(() => this.buildResort(), () => this.chairs.map((c) => c.m));
+    region(() => this.buildResort());
+    for (const l of LIFTS) region(() => this.buildLift(l), () => this.lifts.flatMap((v) => v.chairs));
+    region(() => this.buildRuns());
     region(() => this.buildWeatherStation(), () => [this.anemo!, this.stationIce!, this.stationLight!]);
     region(() => this.buildCabin());
     region(() => this.buildBoathouse());
@@ -492,7 +521,12 @@ export class WorldView {
 
   private buildResort() {
     const top = pad('lifttop');
-    // top station hut
+    this.buildHut(top.x + 10, top.z - 4, 'TOP STATION');
+  }
+
+  /** A log hut at the top of a lift, its sign over the door side (south). */
+  private buildHut(x: number, z: number, name: string) {
+    const y = this.ground(x, z);
     if (this.bm) {
       // the MeshCraft log cabin fitted to the hut: 6 x 4 m, walls 2.6 m, its roof 7 x 5.4 m, pitch 1.6
       const hut = this.building('rs_cabin');
@@ -500,7 +534,7 @@ export class WorldView {
       const roof = hut.getObjectByName('roof')!;
       roof.position.y = 2.6;
       roof.scale.set(7 / 6, 1.6 / 1.7, 5.4 / 5.6);
-      hut.position.set(top.x + 10, this.ground(top.x, top.z), top.z - 6 + 2);
+      hut.position.set(x, y, z);
       this.group.add(hut);
     } else {
     const hut = new THREE.Group();
@@ -518,42 +552,48 @@ export class WorldView {
     const r = snowRoof(7, 5.4, 1.6);
     r.position.set(0, 2.6, 2);
     hut.add(r);
-    hut.position.set(top.x + 10, this.ground(top.x, top.z), top.z - 6);
+    hut.position.set(x, y, z - 2);
     this.group.add(hut);
     }
-    const ts = sign('TOP STATION', 3, 0.6, { bg: '#2f5f9e', fg: '#f3efe6' });
-    ts.position.set(top.x + 10, this.ground(top.x, top.z) + 3.4, top.z - 1.8);
+    const ts = sign(name, 3, 0.6, { bg: '#2f5f9e', fg: '#f3efe6' });
+    ts.position.set(x, y + 3.4, z + 2.2);
     this.group.add(ts);
-    // the chairlift: towers, a cable loop, chairs that move
-    const a = new THREE.Vector3(LIFT.from[0], 0, LIFT.from[1]);
-    const b = new THREE.Vector3(LIFT.to[0], 0, LIFT.to[1]);
-    const n = 10;
-    const towers: THREE.Vector3[] = [];
-    for (let i = 0; i <= n; i++) {
-      const p = a.clone().lerp(b, i / n);
-      const y = this.ground(p.x, p.z);
-      const hgt = i === 0 || i === n ? 6 : 10;
-      const end = i === 0 || i === n;
+  }
+
+  /** A chairlift: its towers, a cable loop, and chairs that ride it. */
+  private buildLift(l: Lift) {
+    const towers = liftTowers(this.terrain, l);
+    const a = towers[0];
+    const b = towers[towers.length - 1];
+    const heading = Math.atan2(b.x - a.x, b.z - a.z);
+    for (const t of towers) {
+      const end = t === a || t === b;
       const tw = this.lift ? paintModel(end ? this.lift.end : this.lift.tower, {}, (hex) => mat(hex)) : new THREE.Group();
       if (!this.lift) {
-        tw.add(box(0.5, hgt, 0.5, 0x6e7a85, 0, hgt / 2, 0), box(3.2, 0.3, 0.4, 0x6e7a85, 0, hgt, 0));
-        if (end) tw.add(new THREE.Mesh(new THREE.TorusGeometry(1.5, 0.15, 6, 16), mat(0x262a30)).rotateX(Math.PI / 2).translateZ(-hgt));
+        tw.add(box(0.5, t.h, 0.5, 0x6e7a85, 0, t.h / 2, 0), box(3.2, 0.3, 0.4, 0x6e7a85, 0, t.h, 0));
+        if (end) tw.add(new THREE.Mesh(new THREE.TorusGeometry(1.5, 0.15, 6, 16), mat(0x262a30)).rotateX(Math.PI / 2).translateZ(-t.h));
+      } else if (!end) {
+        // the model is a 10 m tower: a taller one stands on a longer mast, its foot under the snow line
+        if (t.h > 10.05) tw.add(cyl(0.34, 0.42, t.h - 9.6, 10, 0x6e7a85, 0, (10 - t.h + 0.4) / 2, 0));
       }
-      tw.position.set(p.x, y, p.z);
-      tw.rotation.y = Math.atan2(b.x - a.x, b.z - a.z);
+      tw.position.set(t.x, t.y + 0.2 - (this.lift && !end ? 10 : t.h), t.z);
+      tw.rotation.y = heading;
       this.group.add(tw);
-      towers.push(new THREE.Vector3(p.x, y + hgt - 0.2, p.z));
     }
-    const dir = b.clone().sub(a).normalize();
-    const side = new THREE.Vector3(dir.z, 0, -dir.x).multiplyScalar(1.5);
+    // the cable, with its sag, up one side and down the other
+    const sx = Math.cos(heading) * 1.5;
+    const sz = -Math.sin(heading) * 1.5;
     for (const s2 of [-1, 1]) {
-      const pts = towers.map((t) => t.clone().addScaledVector(side, s2));
-      const geo = new THREE.BufferGeometry().setFromPoints(pts);
-      this.group.add(new THREE.Line(geo, new THREE.LineBasicMaterial({ color: 0x1d1f22 })));
+      const pts: THREE.Vector3[] = [];
+      const n = towers.length * 6;
+      for (let i = 0; i <= n; i++) {
+        const p = cableAt(towers, i / n);
+        pts.push(new THREE.Vector3(p.x + sx * s2, p.y, p.z + sz * s2));
+      }
+      this.group.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), new THREE.LineBasicMaterial({ color: 0x1d1f22 })));
     }
-    this.liftLine = { a: towers[0], b: towers[n], len: towers[0].distanceTo(towers[n]), dir };
-    const chairMat = mat(0x2f5f9e);
-    const chairs = 22;
+    const view = { lift: l, towers, chairs: [] as THREE.Object3D[], inst: [] as THREE.InstancedMesh[], phase: 0 };
+    this.lifts.push(view);
     if (this.lift) {
       // the MeshCraft chair, drawn as one instanced mesh per material: every chair in a few draw
       // calls. Each chair's place still comes from the cable (update()), through a stand-in object.
@@ -569,30 +609,116 @@ export class WorldView {
       });
       for (const [material, geos] of byMat) {
         const geo = geos.length === 1 ? geos[0] : mergeGeometries(geos.map((g) => (g.index ? g.toNonIndexed() : g)), false)!;
-        const inst = new THREE.InstancedMesh(geo, material, chairs);
+        const inst = new THREE.InstancedMesh(geo, material, l.chairs);
         inst.castShadow = true;
         // the chairs travel the whole line: cull them as a lot, by a sphere round the whole lift
-        inst.boundingSphere = new THREE.Sphere(towers[0].clone().lerp(towers[n], 0.5), towers[0].distanceTo(towers[n]) / 2 + 6);
-        this.chairInst.push(inst);
+        inst.boundingSphere = new THREE.Sphere(new THREE.Vector3((a.x + b.x) / 2, (a.y + b.y) / 2, (a.z + b.z) / 2), Math.hypot(b.x - a.x, b.y - a.y, b.z - a.z) / 2 + 20);
+        view.inst.push(inst);
         this.group.add(inst);
       }
-      for (let i = 0; i < chairs; i++) this.chairs.push({ m: new THREE.Object3D(), s: i / chairs });
-    } else
-    for (let i = 0; i < chairs; i++) {
-      const c = new THREE.Group();
-      c.add(cyl(0.03, 0.03, 1.6, 4, 0x262a30, 0, -0.8, 0), box(1.2, 0.1, 0.5, chairMat, 0, -1.6, 0), box(1.2, 0.6, 0.08, chairMat, 0, -1.3, 0.25));
-      this.group.add(c);
-      this.chairs.push({ m: c, s: i / chairs });
-    }
-    // fences and piste markers along the run
-    for (const p of routeSamples(this.terrain, 'piste', 26)) {
-      for (const s2 of [-1, 1]) {
-        const x = p.x - p.tz * s2 * 17;
-        const z = p.z + p.tx * s2 * 17;
-        const pole = cyl(0.05, 0.05, 1.6, 4, s2 < 0 ? 0x2f5f9e : 0xf3efe6, x, this.ground(x, z) + 0.8, z);
-        const tip = box(0.12, 0.3, 0.12, s2 < 0 ? 0x2f5f9e : 0xd8382a, x, this.ground(x, z) + 1.6, z);
-        this.group.add(pole, tip);
+      for (let i = 0; i < l.chairs; i++) view.chairs.push(new THREE.Object3D());
+    } else {
+      const chairMat = mat(0x2f5f9e);
+      for (let i = 0; i < l.chairs; i++) {
+        const c = new THREE.Group();
+        c.add(cyl(0.03, 0.03, 1.6, 4, 0x262a30, 0, -0.8, 0), box(1.2, 0.1, 0.5, chairMat, 0, -1.6, 0), box(1.2, 0.6, 0.08, chairMat, 0, -1.3, 0.25));
+        this.group.add(c);
+        view.chairs.push(c);
       }
+    }
+  }
+
+  /** The two ski runs: edge markers, the timed courses' start and finish, and the downhill's gates and nets. */
+  private buildRuns() {
+    const g = this.group;
+    const blue = 0x2f5f9e;
+    const white = 0xf3efe6;
+    for (const c of COURSES) {
+      const line = runLine(c.id);
+      const off = this.terrain.routes.find((r) => r.route.id === c.id)!.route.width + 1;
+      for (const p of routeSamples(this.terrain, c.id, 26))
+        for (const s2 of [-1, 1]) {
+          const x = p.x - p.tz * s2 * off;
+          const z = p.z + p.tx * s2 * off;
+          const y = this.ground(x, z);
+          g.add(cyl(0.05, 0.05, 1.6, 4, s2 < 0 ? blue : white, x, y + 0.8, z), box(0.12, 0.3, 0.12, s2 < 0 ? blue : PAL.red, x, y + 1.6, z));
+        }
+      // the start: a timing gate, two posts and a board over them; the finish, wider, with its line in the snow
+      for (const [s, half, text] of [[c.start, 4.5, c.name.toUpperCase()], [c.finish, 10, 'FINISH']] as const) {
+        const p = pathPointAt(line, s);
+        const y = this.ground(p.x, p.z);
+        const arch = new THREE.Group();
+        const h = s === c.start ? 4 : 5.2;
+        const board = s === c.start ? 0.8 : 1.3;
+        for (const s2 of [-1, 1]) {
+          const px = p.x + p.tz * half * s2;
+          const pz = p.z - p.tx * half * s2;
+          const drop = y - this.ground(px, pz);
+          arch.add(box(0.34, h + drop + 0.6, 0.34, PAL.red, half * s2, (h - drop - 0.6) / 2, 0), box(0.46, 0.18, 0.46, PAL.roofSnow, half * s2, h + 0.08, 0));
+        }
+        arch.add(box(half * 2, 0.2, 0.24, PAL.logDark, 0, h - 0.1, 0), box(half * 2 - 0.4, board, 0.1, PAL.red, 0, h - 0.25 - board / 2, 0));
+        for (const back of [0, 1]) {
+          const w = s === c.finish ? 7 : 8.2;
+          const b = sign(text, w, board * 0.86, { bg: '#c0352a', fg: '#f3efe6' });
+          b.position.set(0, h - 0.25 - board / 2, back ? -0.07 : 0.07);
+          b.rotation.y = back * Math.PI;
+          arch.add(b);
+        }
+        if (s === c.finish) {
+          const paint = new THREE.Mesh(new THREE.PlaneGeometry(half * 2, 0.7).rotateX(-Math.PI / 2), mat(PAL.red));
+          paint.position.y = 0.05;
+          paint.rotation.x = Math.asin(Math.max(-0.6, Math.min(0.6, (this.ground(p.x - p.tx, p.z - p.tz) - this.ground(p.x + p.tx, p.z + p.tz)) / 2)));
+          arch.add(paint);
+        }
+        arch.position.set(p.x, y, p.z);
+        arch.rotation.y = Math.atan2(p.tx, p.tz);
+        g.add(arch);
+      }
+    }
+    // the race gates: a panel between two short poles either side of the line, red and blue in turn
+    for (const p of gates())
+      for (const s2 of [-1, 1]) {
+        const x = p.x + p.tz * p.half * s2;
+        const z = p.z - p.tx * p.half * s2;
+        const gate = new THREE.Group();
+        const col = p.red ? PAL.red : blue;
+        gate.add(cyl(0.035, 0.035, 2.1, 5, col, -0.42, 0.95, 0), cyl(0.035, 0.035, 2.1, 5, col, 0.42, 0.95, 0), box(0.8, 0.55, 0.03, col, 0, 1.45, 0), box(0.8, 0.1, 0.035, white, 0, 1.45, 0));
+        gate.position.set(x, this.ground(x, z), z);
+        gate.rotation.y = Math.atan2(p.tx, p.tz);
+        g.add(gate);
+      }
+    // the safety nets on the outside of the bends: red mesh between posts, a white band along the top
+    const net = new THREE.MeshLambertMaterial({ color: mat(PAL.red).color, map: netting(), transparent: true, side: THREE.DoubleSide, depthWrite: false });
+    const band = new THREE.MeshLambertMaterial({ color: mat(PAL.white).color, side: THREE.DoubleSide });
+    const quad = (n: { ax: number; az: number; bx: number; bz: number }, lo: number, hi: number) => {
+      const ya = this.ground(n.ax, n.az);
+      const yb = this.ground(n.bx, n.bz);
+      // the mesh is knotted every 25 cm
+      const u = Math.round(Math.hypot(n.bx - n.ax, n.bz - n.az) * 2);
+      const v = (hi - lo) * 2;
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.Float32BufferAttribute([n.ax, ya + lo, n.az, n.bx, yb + lo, n.bz, n.bx, yb + hi, n.bz, n.ax, ya + hi, n.az], 3));
+      geo.setAttribute('uv', new THREE.Float32BufferAttribute([0, 0, u, 0, u, v, 0, v], 2));
+      geo.setIndex([0, 1, 2, 0, 2, 3]);
+      geo.computeVertexNormals();
+      return geo;
+    };
+    for (const n of nets()) {
+      g.add(new THREE.Mesh(quad(n, 0, 1.9), net), new THREE.Mesh(quad(n, 1.75, 2), band), cyl(0.05, 0.05, 2.3, 5, PAL.metal, n.ax, this.ground(n.ax, n.az) + 1, n.az));
+    }
+    const top = pad('downhilltop');
+    this.buildHut(top.x - 11, top.z - 8, 'WEISSKOPF');
+    // at the plaza, and at the chair itself: where the long one is
+    for (const [x, z, yaw, text] of [[452, 208, 0.35, 'WEISSKOPF CHAIR  150 m  >'], [322, 172, 0.5, 'WEISSKOPF DOWNHILL']] as const) {
+      const y = this.ground(x, z);
+      const board = new THREE.Group();
+      board.add(cyl(0.09, 0.11, 2.9, 6, PAL.logDark, -1.5, 1.4, 0), cyl(0.09, 0.11, 2.9, 6, PAL.logDark, 1.5, 1.4, 0), box(3.5, 0.75, 0.1, PAL.logDark, 0, 2.35, 0), box(3.7, 0.14, 0.4, PAL.roofSnow, 0, 2.82, 0));
+      const t = sign(text, 3.3, 0.6, { bg: '#2f5f9e', fg: '#f3efe6' });
+      t.position.set(0, 2.35, 0.07);
+      board.add(t);
+      board.position.set(x, y, z);
+      board.rotation.y = yaw;
+      g.add(board);
     }
   }
 
@@ -804,28 +930,24 @@ export class WorldView {
     this.windows.emissiveIntensity = 0.25 + night * 1.6;
     this.streetLights.color.setHex(night > 0.3 ? 0xffd9a0 : 0xc9c2b4);
     if (this.anemo && this.stationWorking) this.anemo.rotation.y += dt * (3 + wind * 10);
-    if (this.liftLine) {
-      const L = this.liftLine;
-      for (const c of this.chairs) {
-        c.s = (c.s + dt * 0.006) % 1;
+    for (const l of this.lifts) {
+      if (this.carry?.id === l.lift.id) l.phase = this.carry.f / 2;
+      else l.phase = (l.phase + dt * 0.006) % 1;
+      const a = l.towers[0];
+      const b = l.towers[l.towers.length - 1];
+      const heading = Math.atan2(b.x - a.x, b.z - a.z);
+      l.chairs.forEach((c, i) => {
+        const at = (l.phase + i / l.chairs.length) % 1;
         // up one side, down the other
-        const up = c.s < 0.5;
-        const f = up ? c.s * 2 : (1 - c.s) * 2;
-        const p = L.a.clone().lerp(L.b, f);
-        const side = new THREE.Vector3(L.dir.z, 0, -L.dir.x).multiplyScalar(up ? 1.5 : -1.5);
-        p.add(side);
-        // sag between towers
-        p.y -= Math.sin(f * Math.PI * 10) ** 2 * 0.8;
-        c.m.position.copy(p);
-        c.m.rotation.y = Math.atan2(L.dir.x, L.dir.z) + (up ? 0 : Math.PI);
-      }
-      if (this.chairInst.length) {
-        this.chairs.forEach((c, i) => {
-          c.m.updateMatrix();
-          for (const inst of this.chairInst) inst.setMatrixAt(i, c.m.matrix);
-        });
-        for (const inst of this.chairInst) inst.instanceMatrix.needsUpdate = true;
-      }
+        const up = at < 0.5;
+        const p = cableAt(l.towers, up ? at * 2 : (1 - at) * 2);
+        const side = up ? 1.5 : -1.5;
+        c.position.set(p.x + Math.cos(heading) * side, p.y, p.z - Math.sin(heading) * side);
+        c.rotation.y = heading + (up ? 0 : Math.PI);
+        c.updateMatrix();
+        for (const inst of l.inst) inst.setMatrixAt(i, c.matrix);
+      });
+      for (const inst of l.inst) inst.instanceMatrix.needsUpdate = true;
     }
   }
 }

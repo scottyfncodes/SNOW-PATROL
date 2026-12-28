@@ -128,7 +128,7 @@ const SKY_FRAG = /* glsl */ `
 `;
 
 /** what the exposure puts open, sunlit snow at (scene brightness before the film's curve) */
-const EXPOSURE_KEY = 0.86;
+const EXPOSURE_KEY = 1.04;
 
 const _sd = new THREE.Vector3();
 const _md = new THREE.Vector3();

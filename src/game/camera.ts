@@ -15,7 +15,7 @@ export type CamMode = 'foot' | 'sled' | 'skis' | 'heli' | 'indoor' | 'watch';
 export const PROFILE: Record<CamMode, { dist: number; pitch: number; lift: number; follow: number; ahead: number; portrait: number; aheadPortrait?: number }> = {
   foot: { dist: 5.6, pitch: 0.3, lift: 1.5, follow: 0.6, ahead: 0.32, portrait: 0.1, aheadPortrait: 0.24 },
   sled: { dist: 8.6, pitch: 0.26, lift: 1.6, follow: 3.2, ahead: 0.5, portrait: 0.16, aheadPortrait: 0.42 },
-  skis: { dist: 7.2, pitch: 0.3, lift: 1.4, follow: 2.6, ahead: 0.5, portrait: 0.14, aheadPortrait: 0.42 },
+  skis: { dist: 6.6, pitch: 0.2, lift: 1.25, follow: 5, ahead: 0.3, portrait: 0.1, aheadPortrait: 0.44 },
   heli: { dist: 19, pitch: 0.36, lift: 2.5, follow: 1.4, ahead: 0.4, portrait: 0.4 },
   indoor: { dist: 9.5, pitch: 0.95, lift: 0.8, follow: 0, ahead: 0, portrait: 0.15 },
   watch: { dist: 115, pitch: 0.2, lift: 4, follow: 0, ahead: 0, portrait: 0.35 },
@@ -90,25 +90,43 @@ export class FollowCamera {
   /** Lift the aim toward the skyline (0 to 1) with the lean: a landmark is up there, not on the road. */
   raise = 0;
   private raised = 0;
+  /** on skis: how steeply the slope falls away the way you face (sine, 0 on the flat), and the lean of the turn (-1..1) */
+  fall = 0;
+  bank = 0;
+  /** up on a chairlift: beside the cable, the hill going by below and the line ahead */
+  aloft = false;
+  private tilt = 0;
+  private roll = 0;
 
   update(dt: number, pos: THREE.Vector3, heading: number, speed: number) {
     const p = PROFILE[this.mode];
     this.idle += dt;
+    // looking down a run: the camera tips with most of the slope, so it stays over the snow behind you and
+    // sees where you are going
+    this.tilt += (Math.asin(THREE.MathUtils.clamp(this.fall, -0.6, 0.8)) * 0.8 - this.tilt) * Math.min(1, dt * 3);
+    const level = p.pitch + this.tilt;
     // settle behind the heading when moving and not being steered by hand
-    if (p.follow > 0 && this.idle > 1.6 && speed > 1.2) {
+    if (this.aloft) {
+      if (this.idle > 1.6) {
+        let d = heading + 0.42 - this.yaw;
+        d = Math.atan2(Math.sin(d), Math.cos(d));
+        this.yaw += d * Math.min(1, dt * 2.5);
+        this.pitch += (0.06 - this.pitch) * Math.min(1, dt * 2.5);
+      }
+    } else if (p.follow > 0 && this.idle > 1.6 && speed > 1.2) {
       let d = heading + this.lean - this.yaw;
       while (d > Math.PI) d -= Math.PI * 2;
       while (d < -Math.PI) d += Math.PI * 2;
       const k = Math.min(1, dt * p.follow * Math.min(1, speed / 8));
       this.yaw += d * k;
-      this.pitch += (p.pitch - this.pitch) * k * 0.5;
+      this.pitch += (level - this.pitch) * k * 0.5;
     }
     if (this.recover > 0) {
       this.recover -= dt;
-      if (this.idle > 0.3) this.pitch += (p.pitch - this.pitch) * Math.min(1, dt * 3.5);
+      if (this.idle > 0.3) this.pitch += (level - this.pitch) * Math.min(1, dt * 3.5);
     }
     // vehicles and a running patroller pull the camera back a little: more ground ahead at speed
-    const pull = this.mode === 'sled' ? Math.min(0.25, speed / 120) : this.mode === 'foot' ? Math.min(0.14, Math.max(0, speed - 2.2) * 0.04) : 0;
+    const pull = this.mode === 'sled' ? Math.min(0.25, speed / 120) : this.mode === 'foot' ? Math.min(0.14, Math.max(0, speed - 2.2) * 0.04) : this.mode === 'skis' ? -0.2 * THREE.MathUtils.smoothstep(speed, 9, 32) : 0;
     const wantDist = p.dist * (1 + p.portrait * this.portrait) * (1 + pull);
     // out gently as you speed up, back in a little quicker when you stop
     this.dist += (wantDist - this.dist) * Math.min(1, dt * (this.mode !== 'foot' ? 3 : wantDist > this.dist ? 1.6 : 2.6));
@@ -117,7 +135,7 @@ export class FollowCamera {
     const lead = this.mode === 'sled' || this.mode === 'skis' ? Math.min(3, speed * 0.12) : 0;
     this.tmp.set(pos.x - Math.sin(heading) * lead, pos.y + p.lift, pos.z - Math.cos(heading) * lead);
     if (this.target.lengthSq() === 0 || this.target.distanceToSquared(this.tmp) > 400) this.target.copy(this.tmp);
-    this.target.lerp(this.tmp, Math.min(1, dt * (this.mode === 'heli' ? 6 : 12)));
+    this.target.lerp(this.tmp, this.aloft ? 1 : Math.min(1, dt * (this.mode === 'heli' ? 6 : 12)));
     // pull in rather than sit inside a slope
     let dist = this.dist;
     const cp = Math.cos(this.pitch);
@@ -165,10 +183,13 @@ export class FollowCamera {
     const reach = this.ahead * dist;
     this.aim.set(this.target.x - Math.sin(this.yaw) * reach, this.target.y, this.target.z - Math.cos(this.yaw) * reach);
     // over a crest the ground ahead falls away: never aim below the character's own feet
-    this.aim.y = Math.max(this.target.y - p.lift, Math.min(this.target.y, this.terrain.height(this.aim.x, this.aim.z) + p.lift));
+    this.aim.y = this.aloft ? this.target.y : Math.max(this.target.y - p.lift, Math.min(this.target.y, this.terrain.height(this.aim.x, this.aim.z) + p.lift));
     this.raised += (this.raise - this.raised) * Math.min(1, dt * 2.5);
     this.aim.y += this.raised * dist * 0.3;
     this.cam.lookAt(this.aim);
+    // leaning into the turn with you, a few degrees
+    this.roll += ((this.reduced ? 0 : this.bank * 0.085 * Math.min(1, speed / 14)) - this.roll) * Math.min(1, dt * 5);
+    if (Math.abs(this.roll) > 1e-4) this.cam.rotateZ(-this.roll);
   }
 
   /** The camera's ground-plane forward, for camera-relative movement. */

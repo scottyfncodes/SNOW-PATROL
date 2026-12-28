@@ -108,7 +108,7 @@ describe('the first time on skis', () => {
     expect(frame({ ...base, mode: 'skis', skied: 40 }, seen)).toBeNull();
   });
 
-  it('a skier slowed by their own snowplough is not stuck: no skate prompt while the stick is held back', () => {
+  it('a skier slowed by their own hockey stop is not stuck: no skate prompt while the stick is held back', () => {
     const seen = new Set<FieldId>();
     expect(frame({ ...base, mode: 'skis', speed: 0.8, braking: true }, seen)).toBeNull();
     expect(frame({ ...base, mode: 'skis', speed: 0.8 }, seen)?.id).toBe('ski-skate');
@@ -132,7 +132,7 @@ describe('the first time on skis', () => {
   it('a stop is taught in the words for each input', () => {
     const seen = new Set<FieldId>(['ski-skate', 'ski-carve']);
     expect(frame({ ...base, mode: 'skis', speed: 10 }, seen)?.text).toMatch(/Pull back/);
-    expect(frame({ ...base, mode: 'skis', speed: 10, device: 'keys' }, seen)?.text).toMatch(/^S to snowplough/);
+    expect(frame({ ...base, mode: 'skis', speed: 10, device: 'keys' }, seen)?.text).toMatch(/^S for a hockey stop/);
   });
 });
 

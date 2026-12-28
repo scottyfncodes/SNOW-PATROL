@@ -137,7 +137,7 @@ export interface FieldState {
   assist: boolean;
   /** helicopter: distance to the pad when the step is to land there (Infinity otherwise) */
   padDist: number;
-  /** skis: speed (m/s), the stick held back (a snowplough), metres skied, seconds carving, a snowplough
+  /** skis: speed (m/s), the stick held back (stopping), metres skied, seconds carving, a hockey stop
    * stop made, jumps popped */
   speed: number;
   braking: boolean;
@@ -161,9 +161,9 @@ export const FIELD_WORDS: Record<FieldId, Record<Device, string>> = {
     pad: 'Let go of the stick and she holds a hover',
   },
   'heli-land': { touch: 'Over the pad, hold Descend to set down', keys: 'Over the pad, hold C or Ctrl to set down', pad: 'Over the pad, hold the left trigger to set down' },
-  'ski-skate': { touch: 'Push up to skate along', keys: 'W to skate along', pad: 'Left stick up to skate along' },
+  'ski-skate': { touch: 'Push up to skate, then tuck', keys: 'W to skate, then tuck', pad: 'Left stick up to skate, then tuck' },
   'ski-carve': { touch: 'Sideways to carve turns', keys: 'A and D to carve turns', pad: 'Left stick sideways to carve' },
-  'ski-stop': { touch: 'Pull back to stop', keys: 'S to snowplough to a stop', pad: 'Left stick back to snowplough to a stop' },
+  'ski-stop': { touch: 'Pull back for a hockey stop', keys: 'S for a hockey stop', pad: 'Left stick back for a hockey stop' },
   'ski-jump': { touch: 'Hold Jump, let go to pop', keys: 'Hold Space, let go to pop', pad: 'Hold A, let go to pop' },
   'ctl-charge': { touch: 'Walk to each marked slope and set a charge', keys: 'Walk to each marked slope and set a charge', pad: 'Walk to each marked slope and set a charge' },
   'ctl-read': { touch: 'Charge only the slopes you judge loaded', keys: 'Charge only the slopes you judge loaded', pad: 'Charge only the slopes you judge loaded' },

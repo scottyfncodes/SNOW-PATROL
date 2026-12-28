@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { getTerrain } from '../src/world/terrain';
-import { plantForest, TreeGrid } from '../src/world/forest';
+import { clearRuns, layForest, TreeGrid } from '../src/world/forest';
 import { BADGES } from '../src/progress/catalog';
 import { CHARGE_SPOTS, LAKE, PADS } from '../src/world/places';
 import { buildColliders, SPOTS } from '../src/world/station';
@@ -11,8 +11,9 @@ import { KIT_IDS, kitObstacles, PATROL_PROPS, scatterKit } from '../src/world/sc
 import { flattenScene, weather } from '../src/render/kitView';
 
 const t = getTerrain();
-const trees = plantForest(t, 0.55);
-const kit = scatterKit(t, trees, 0.55);
+const forest = layForest(t, 0.55);
+const trees = clearRuns(t, forest);
+const kit = scatterKit(t, forest, 0.55);
 
 function load(id: string): Promise<THREE.Group> {
   const buf = readFileSync(`public/models/${id}.glb`);
@@ -106,7 +107,7 @@ describe('weathered stone', () => {
 
 describe('where the kit goes', () => {
   it('places the same world every time', () => {
-    const again = scatterKit(t, trees, 0.55);
+    const again = scatterKit(t, forest, 0.55);
     expect(again.length).toBe(kit.length);
     expect(again[17]).toEqual(kit[17]);
   });

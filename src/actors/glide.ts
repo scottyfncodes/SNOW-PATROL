@@ -10,7 +10,7 @@ import { SURFACE_DRAG, SURFACE_GRIP, type Surface, type Terrain } from '../world
  */
 
 export interface GlideProfile {
-  /** engine push (m/s²) at full throttle, 0 for skis */
+  /** engine push (m/s²) at full throttle */
   engine: number;
   /** soft top speed under power (m/s) */
   top: number;
@@ -24,19 +24,14 @@ export interface GlideProfile {
   grip: number;
   /** air drag coefficient (per m) */
   air: number;
-  /** pushing / poling on the flat (m/s²) and up to what speed */
-  push: number;
-  pushTop: number;
   /** how much a powder surface slows you (0..1 of its drag) */
   powderDrag: number;
   /** collision radius */
   radius: number;
-  /** how well it climbs: fraction of gravity cancelled when pushing uphill (climbing skins) */
-  climb: number;
   /**
    * how hard the track can bite (sled): the drive is capped at traction x the surface's grip x g cos(slope),
    * so it climbs what a real sled climbs (about 31 degrees on packed snow, 23 in powder) and bogs and
-   * slides back on anything steeper. 0: no cap (skis push with poles).
+   * slides back on anything steeper. 0: no cap.
    */
   traction?: number;
   /** the powder track's bite in powder, as a multiple (deep lug track) */
@@ -81,11 +76,8 @@ export const SLED: GlideProfile = {
   turn: 1.9,
   grip: 5.5,
   air: 0.0016,
-  push: 0,
-  pushTop: 0,
   powderDrag: 0.55,
   radius: 1.1,
-  climb: 0,
   traction: 0.68,
   weight: { stick: 4, travel: 0.55, airG: 1.6, settle: 0.5, soak: 0.4, pop: 0.5 },
   handling: { steerIn: 9, steerOut: 16, latMax: 25 },
@@ -105,18 +97,18 @@ export function sledThrottle(steer: number, throttle: number, fwd: number): numb
 
 /**
  * The skis' throttle from the stick. In a butter the stick is the press, so it neither pushes nor
- * ploughs. The keys move at walking pace unless Shift is held, but a snowplough on S is all the way
- * back, as a stick pulled right down is: at 62% the plough is no stronger than gravity on a steep
- * pitch, and a skier on the keys could never stop there.
+ * stops. The keys move at walking pace unless Shift is held, but S is a hockey stop all the way back, as
+ * a stick pulled right down is, and W tucks: skiing has no walking pace.
  */
-export function skiThrottle(stickY: number, keyBack: boolean, press: number): number {
+export function skiThrottle(stickY: number, keyBack: boolean, press: number, keyForward = false): number {
   if (Math.abs(press) > 0.3) return 0;
-  return keyBack && stickY < 0 ? -1 : stickY;
+  return keyBack && stickY < 0 ? -1 : keyForward && stickY > 0 ? 1 : stickY;
 }
+/** Steering on the keys is a full lean too (the skis take a moment to roll over, so a tap is still a small turn). */
+export const skiSteer = (stickX: number, key: boolean): number => (key ? Math.sign(stickX) : stickX);
 
 /** how much of the track's bite each surface gives (packed snow is the reference) */
 export const SURFACE_BITE: Record<Surface, number> = { packed: 1, crust: 0.85, powder: 0.7, ice: 0.2 };
-export const SKIS: GlideProfile = { engine: 0, top: 30, brake: 5, reverse: 0, turn: 2.2, grip: 4.2, air: 0.0022, push: 2.2, pushTop: 4.2, powderDrag: 0.9, radius: 0.5, climb: 0 };
 
 export interface Glider {
   x: number;
@@ -175,7 +167,7 @@ export const glideSpeed = (g: Glider) => Math.hypot(g.vx, g.vz);
 export const forwardSpeed = (g: Glider) => -(g.vx * Math.sin(g.yaw) + g.vz * Math.cos(g.yaw));
 
 /**
- * One step. `steer` -1 (left) .. 1 (right), `throttle` -1 (brake / reverse / snowplough) .. 1.
+ * One step. `steer` -1 (left) .. 1 (right), `throttle` -1 (brake / reverse) .. 1.
  * `boost` multiplies the engine and top speed (upgrades).
  * `hold`: the sled climb assist. Where the slope would beat the track and the sled is all but stopped
  * (bogged on a climb, or parked facing uphill), it holds still like a parking brake instead of sliding
@@ -215,24 +207,16 @@ export function stepGlider(g: Glider, p: GlideProfile, steer: number, throttle: 
     // gravity along the slope
     let gx = G * n.x * n.y;
     let gz = G * n.z * n.y;
-    // engine / pushing
+    // the engine
     let push = 0;
     if (throttle > 0) {
-      if (p.engine > 0) {
-        const top = p.top * boost;
-        push = throttle * p.engine * boost * Math.max(0, 1 - Math.max(0, fwd) / top);
-        if (p.traction) {
-          // the track can only push as hard as it grips: mu g cos(slope) along the slope, cos(slope)
-          // of that across the ground; steeper than atan(mu) and gravity wins
-          const bite = p.traction * SURFACE_BITE[surf] * (surf === 'powder' ? (p.powderBite ?? 1) : 1);
-          push = Math.min(push, bite * G * n.y * n.y);
-        }
-      } else if (fwd < p.pushTop) push = throttle * p.push;
-      // climbing aid: tracks or skins cancel part of gravity's pull back down
-      const back = -(gx * fx + gz * fz);
-      if (back > 0 && p.climb > 0) {
-        gx += fx * back * p.climb * throttle;
-        gz += fz * back * p.climb * throttle;
+      const top = p.top * boost;
+      push = throttle * p.engine * boost * Math.max(0, 1 - Math.max(0, fwd) / top);
+      if (p.traction) {
+        // the track can only push as hard as it grips: mu g cos(slope) along the slope, cos(slope)
+        // of that across the ground; steeper than atan(mu) and gravity wins
+        const bite = p.traction * SURFACE_BITE[surf] * (surf === 'powder' ? (p.powderBite ?? 1) : 1);
+        push = Math.min(push, bite * G * n.y * n.y);
       }
     }
     if (hold && throttle >= 0 && speed < 2) {
@@ -251,7 +235,7 @@ export function stepGlider(g: Glider, p: GlideProfile, steer: number, throttle: 
     g.vz += (fz * push + gz) * dt;
     g.power += ((throttle > 0 ? throttle : 0) - g.power) * Math.min(1, dt * 6);
 
-    // braking / reverse / snowplough
+    // braking / reverse
     fwd = g.vx * fx + g.vz * fz;
     if (throttle < 0) {
       if (fwd > 0.3) {

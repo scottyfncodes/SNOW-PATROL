@@ -7,6 +7,25 @@ export function smoothstep(e0: number, e1: number, x: number): number {
   return t * t * (3 - 2 * t);
 }
 
+/** A smooth line through points (Catmull-Rom), as a polyline with a corner every `step` metres or so. */
+export function curveThrough(pts: readonly Vec2[], step = 9): Vec2[] {
+  const out: Vec2[] = [];
+  for (let i = 0; i < pts.length - 1; i++) {
+    const a = pts[Math.max(0, i - 1)];
+    const b = pts[i];
+    const c = pts[i + 1];
+    const d = pts[Math.min(pts.length - 1, i + 2)];
+    const n = Math.max(1, Math.round(Math.hypot(c[0] - b[0], c[1] - b[1]) / step));
+    for (let k = 0; k < n; k++) {
+      const u = k / n;
+      const at = (q: 0 | 1) => 0.5 * (2 * b[q] + (c[q] - a[q]) * u + (2 * a[q] - 5 * b[q] + 4 * c[q] - d[q]) * u * u + (3 * b[q] - a[q] - 3 * c[q] + d[q]) * u * u * u);
+      out.push([at(0), at(1)]);
+    }
+  }
+  out.push([...pts[pts.length - 1]]);
+  return out;
+}
+
 export interface PathHit {
   /** distance from the polyline */
   d: number;

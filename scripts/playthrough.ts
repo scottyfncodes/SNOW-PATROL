@@ -539,16 +539,16 @@ check('controls', 'Pause', 'Settings returns to the pause menu and Resume closes
   check('player_experience', T, 'at speed: the carve lesson', carve.ok, carve.v);
   for (let i = 0; i < 16 && !(await lessons()).seen.includes('ski-carve'); i++) await tap(i % 2 ? 'KeyA' : 'KeyD', 900);
   check('controls', T, 'carving turns (A and D) learns the carve', (await lessons()).seen.includes('ski-carve'));
-  // faster still: the snowplough, held (S) until the skier stops
+  // faster still: the hockey stop, held (S) until the skier stops
   const stopUp = await until(lessons, (l) => l.up === 'ski-stop' || l.seen.includes('ski-stop'), 60000);
-  check('player_experience', T, 'faster still: the snowplough lesson', stopUp.ok && stopUp.v.up === 'ski-stop', { up: stopUp.v.up, speed: +(await speed()).toFixed(1) });
+  check('player_experience', T, 'faster still: the hockey stop lesson', stopUp.ok && stopUp.v.up === 'ski-stop', { up: stopUp.v.up, speed: +(await speed()).toFixed(1) });
   await shot('lesson-stop');
   counts.realInputs++;
   counts.holds++;
   await page.keyboard.down('KeyS');
   const stopped = await until(lessons, (l) => l.seen.includes('ski-stop'), 120000);
   await page.keyboard.up('KeyS');
-  check('controls', T, 'holding S snowploughs the skier to a stop on the steep (a full plough on the keys)', stopped.ok, { speed: +(await speed()).toFixed(1) });
+  check('controls', T, 'holding S stops the skier on the steep (a full hockey stop on the keys)', stopped.ok, { speed: +(await speed()).toFixed(1) });
   // run again as a player would: point the skis down the fall line (A and D) and push off (W). A skier
   // stopped across the slope does not roll by themselves (the edges hold), and skating alone tops out
   // below the jump lesson's 5 m/s, so only a run down the hill brings it up
