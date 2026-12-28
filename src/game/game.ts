@@ -1717,6 +1717,7 @@ export class Game {
     if (this.mode !== 'skis') return;
     // fast-forwarded: each chair takes its own few seconds, the tow 5
     this.ride = { lift, towers: lift ? liftTowers(this.terrain, lift) : [], t: 0, dur: lift ? lift.secs : 5 };
+    this.runClock.course = null;
     this.audio.click();
     this.hud.toast(lift ? lift.toast : 'Rope tow to the top of the park', '', 2);
     this.tricks.recoverT = 0;

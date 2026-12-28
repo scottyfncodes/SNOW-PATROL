@@ -164,9 +164,11 @@ async function at(page, name, kind, s, note, wait = 2600) {
   }
   if (want('ui-chapter')) {
     await stage(page, { x: 415, z: 304, yaw: 0.35, minute: 9 * 60 + 30 });
-    await G(() => window.patrol.accept('rounds'));
+    // the card fades on a timer a slow renderer can miss: a copy of it stays up for the picture
+    await G(() => { window.patrol.accept('rounds'); const card = document.querySelector('.chapter'); card.replaceWith(card.cloneNode(true)); });
     await page.waitForTimeout(900);
     await shot(page, 'ui-chapter', 'ui', 'Chapter card on accepting a call');
+    await G(() => document.querySelector('.chapter')?.remove());
     await page.waitForTimeout(4000);
   }
   await G(() => { const p = window.patrol.profile(); if (p.settings) p.settings.routeLine = true; window.patrol.apply && window.patrol.apply(); });

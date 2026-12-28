@@ -9,6 +9,7 @@ import { CHARGE_SPOTS, LAKE, PADS } from '../src/world/places';
 import { buildColliders, SPOTS } from '../src/world/station';
 import { KIT_IDS, kitObstacles, PATROL_PROPS, scatterKit } from '../src/world/scatter';
 import { flattenScene, weather } from '../src/render/kitView';
+import { bake, box } from '../src/render/kit';
 
 const t = getTerrain();
 const forest = layForest(t, 0.55);
@@ -151,5 +152,16 @@ describe('where the kit goes', () => {
     const grid = new TreeGrid([...trees, ...kitObstacles(kit)]);
     const crag = kit.find((p) => p.kind === 'rs_crag_a')!;
     expect(grid.near(crag.x, crag.z, 0.5).length).toBeGreaterThan(0);
+  });
+});
+
+describe('baking a place into a few meshes', () => {
+  it('casts shadows, but not from sheer things such as safety netting', () => {
+    const net = new THREE.MeshLambertMaterial();
+    net.userData.sheer = true;
+    const g = new THREE.Group().add(box(1, 1, 1, 0xffffff), new THREE.Mesh(new THREE.PlaneGeometry(4, 2), net));
+    const meshes = bake(g).children as THREE.Mesh[];
+    expect(meshes.length).toBe(2);
+    for (const m of meshes) expect(m.castShadow).toBe(m.material !== net);
   });
 });

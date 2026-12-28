@@ -2800,7 +2800,10 @@ body:has(.panel-wrap) .stats {
   pointer-events: none;
   text-align: center;
   color: var(--paper);
-  text-shadow: 0 2px 0 rgba(58, 38, 50, 0.65), 0 0 14px rgba(58, 38, 50, 0.45);
+  /* card stock behind it: a time has to read against sunlit snow at a glance */
+  padding: 7px 16px 8px;
+  border-radius: 8px;
+  background: rgba(58, 38, 50, 0.8);
   transition: opacity 0.15s ease-out, transform 0.15s ease-out;
   white-space: nowrap;
 }

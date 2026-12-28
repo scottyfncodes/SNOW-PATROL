@@ -390,7 +390,8 @@ export function bake(g: THREE.Object3D, byColor = false): THREE.Group {
   for (const [m, geos] of byMat) {
     const merged = mergeAll(geos);
     const mesh = new THREE.Mesh(merged, m);
-    mesh.castShadow = true;
+    // (netting and the like, marked sheer, lets the light through)
+    mesh.castShadow = !m.userData.sheer;
     mesh.receiveShadow = true;
     out.add(mesh);
   }

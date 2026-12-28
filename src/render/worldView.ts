@@ -648,7 +648,8 @@ export class WorldView {
         const p = pathPointAt(line, s);
         const y = this.ground(p.x, p.z);
         const arch = new THREE.Group();
-        const h = s === c.start ? 4 : 5.2;
+        // (high enough that the camera behind you goes under it too)
+        const h = s === c.start ? 6.4 : 7.4;
         const board = s === c.start ? 0.8 : 1.3;
         for (const s2 of [-1, 1]) {
           const px = p.x + p.tz * half * s2;
@@ -690,6 +691,7 @@ export class WorldView {
     // the safety nets on the outside of the bends: red mesh between posts, a white band along the top
     const net = new THREE.MeshLambertMaterial({ color: mat(PAL.red).color, map: netting(), transparent: true, side: THREE.DoubleSide, depthWrite: false });
     const band = new THREE.MeshLambertMaterial({ color: mat(PAL.white).color, side: THREE.DoubleSide });
+    net.userData.sheer = band.userData.sheer = true;
     const quad = (n: { ax: number; az: number; bx: number; bz: number }, lo: number, hi: number) => {
       const ya = this.ground(n.ax, n.az);
       const yb = this.ground(n.bx, n.bz);
