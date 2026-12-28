@@ -18,6 +18,8 @@ import type { Glider } from './glide';
  *   in rhythm are faster than standing on one edge.
  * - Stick back is a **hockey stop**: skis across, snow flying. A little is a check of speed.
  * - Knees keep the skis on the snow over small rolls; a real lip or a crest at speed still throws you.
+ * - Point them **uphill** and keep pushing, and once the hill has eaten your speed the climbing **skins** go on
+ *   by themselves: they grip instead of sliding back, slower the steeper it is. Point back down and they rip off.
  */
 export const SKI = {
   /** gravity along the slope, over life size: the same feel of falling through a third-person camera */
@@ -41,8 +43,16 @@ export const SKI = {
   /** skating off on the flat: push (m/s²), and the speed it fades out at */
   skate: 7.5,
   skateTop: 9.5,
-  /** the grade plain skis cannot skate up at all */
+  /** the grade bare skis cannot skate up at all */
   skateRise: 0.3,
+  /**
+   * climbing skins. `on`/`off`: the grade ahead (rise per metre) they go on at and come off below, held for
+   * `onSecs`/`offSecs` so a bump is not a hill; `fit`: seconds to put them on; `rip`: to pull them off;
+   * `speed`: on an easy grade (m/s), falling away to nothing straight up a grade of `wall` (zigzag up that)
+   */
+  skins: { on: 0.14, off: 0.05, onSecs: 0.2, offSecs: 0.45, fit: 0.6, rip: 0.3, speed: 4.9, wall: 1.2, push: 5.5, turn: 1.9 },
+  /** what the snow leaves of a skinning pace: skins float on powder where boots sink, and slip on ice */
+  skinSnow: { packed: 1, powder: 0.94, crust: 1, ice: 0.7 } satisfies Record<Surface, number>,
   /** the hockey stop (m/s²) */
   stop: { packed: 12.5, powder: 10, crust: 11, ice: 2.6 } satisfies Record<Surface, number>,
   /** the tuck folds in over about this many seconds, above this speed (m/s), with the stick this far forward */
@@ -86,8 +96,19 @@ export interface SkiState {
   skate: number;
   /** speed along the snow, up and down included (m/s) */
   speed: number;
+  /** climbing skins are on the skis, or going on */
+  skins: boolean;
+  /** 0..1: how far on they are */
+  skin: number;
+  /** seconds the hill has been asking for the other thing (on, or off) */
+  skinT: number;
+  /** the grade ahead, rise per metre, eased over the snow's facets (+ uphill) */
+  rise: number;
 }
-export const newSki = (): SkiState => ({ edge: 0, tuck: 0, skid: 0, skidSide: 1, gees: 0, load: 0, loadSide: 0, sprung: 0, skate: 0, speed: 0 });
+export const newSki = (): SkiState => ({ edge: 0, tuck: 0, skid: 0, skidSide: 1, gees: 0, load: 0, loadSide: 0, sprung: 0, skate: 0, speed: 0, skins: false, skin: 0, skinT: 0, rise: 0 });
+
+/** How fast skins climb a grade (rise per metre), m/s. */
+export const skinPace = (rise: number, surf: Surface): number => SKI.skins.speed * SKI.skinSnow[surf] * Math.max(0, 1 - Math.pow(Math.max(0, rise) / SKI.skins.wall, 1.5));
 
 export interface SkiInput {
   /** -1 left .. 1 right */
@@ -98,12 +119,12 @@ export interface SkiInput {
 export interface SkiGear {
   /** race skis: how much quicker they turn (1: the old pair) */
   turn: number;
-  /** climbing skins: the share of the pull back downhill they cancel (0: none) */
+  /** climbing skins: how much quicker they climb (1: the old nylon pair) */
   climb: number;
   /** something in tow: its extra drag (1/m) */
   tow: number;
 }
-const PLAIN: SkiGear = { turn: 1, climb: 0, tow: 0 };
+const PLAIN: SkiGear = { turn: 1, climb: 1, tow: 0 };
 
 /** the simulation's own step: a slow phone and a fast one ski the same mountain */
 const H = 1 / 120;
@@ -148,9 +169,59 @@ function sub(g: Glider, k: SkiState, inp: SkiInput, h: number, t: Terrain, solid
     g.vx *= 1 - a;
     g.vz *= 1 - a;
   } else {
-    onSnow(g, k, steer, thr, surf, speed, h, t, gear);
+    skinsFor(g, k, thr, surf, h, t, gear);
+    if (k.skins) climb(g, k, thr, surf, h, gear);
+    else onSnow(g, k, steer, thr, surf, speed, h, t, gear);
   }
+  k.skin = clamp(k.skin + (k.skins ? h / SKI.skins.fit : -h / SKI.skins.rip), 0, 1);
   move(g, k, h, t, solid, trees);
+}
+
+/** Do you want the skins on? Pushing up a real hill that has slowed you to a climber's pace: on. Over the top, or turned back down: off. */
+function skinsFor(g: Glider, k: SkiState, thr: number, surf: Surface, h: number, t: Terrain, gear: SkiGear) {
+  const S = SKI.skins;
+  const n = t.normal(g.x, g.z, _n);
+  const fx = -Math.sin(g.yaw);
+  const fz = -Math.cos(g.yaw);
+  k.rise += (-(n.x * fx + n.z * fz) / n.y - k.rise) * ease(9, h);
+  if (!k.skins) {
+    const want = thr > 0.3 && k.rise > S.on && g.vx * fx + g.vz * fz < Math.max(1, skinPace(k.rise, surf) * gear.climb);
+    k.skinT = want ? k.skinT + h : 0;
+    if (k.skinT > S.onSecs) {
+      k.skins = true;
+      k.skinT = 0;
+    }
+  } else {
+    // (turned right round to point downhill, they are off at once)
+    k.skinT = k.rise < S.off ? k.skinT + h * (k.rise < -0.05 ? 5 : 1) : 0;
+    if (k.skinT > S.offSecs) {
+      k.skins = false;
+      k.skinT = 0;
+    }
+  }
+}
+
+/** On skins: the skis only go forwards. A steady climb, stepping round to turn, and standing still where you stop. */
+function climb(g: Glider, k: SkiState, thr: number, surf: Surface, h: number, gear: SkiGear) {
+  const S = SKI.skins;
+  g.yaw -= k.edge * S.turn * gear.turn * (1 - 0.35 * clamp(k.rise, 0, 1)) * h;
+  const fx = -Math.sin(g.yaw);
+  const fz = -Math.cos(g.yaw);
+  let fwd = g.vx * fx + g.vz * fz;
+  let lat = g.vx * -fz + g.vz * fx;
+  // half pace while they go on; a toboggan behind you is heavy
+  const want = skinPace(k.rise, surf) * gear.climb * Math.max(0, thr) * (0.45 + 0.55 * k.skin) * (gear.tow > 0 ? 0.75 : 1);
+  fwd += clamp(want - fwd, -SKI.g * h, S.push * h);
+  lat *= 1 - ease(9, h);
+  g.vx = fx * fwd - fz * lat;
+  g.vz = fz * fwd + fx * lat;
+  g.slip = Math.abs(lat);
+  g.lean *= 1 - ease(8, h);
+  g.power += (Math.max(0, thr) - g.power) * ease(6, h);
+  k.tuck = Math.max(0, k.tuck - h / 0.22);
+  k.skid *= 1 - ease(8, h);
+  k.gees *= 1 - ease(8, h);
+  k.load = k.skate = 0;
 }
 
 function onSnow(g: Glider, k: SkiState, steer: number, thr: number, surf: Surface, speed: number, h: number, t: Terrain, gear: SkiGear) {
@@ -175,19 +246,12 @@ function onSnow(g: Glider, k: SkiState, steer: number, thr: number, surf: Surfac
   let fwd = g.vx * fx + g.vz * fz;
   k.skate = 0;
   if (thr > 0.05) {
-    const top = gear.climb > 0 ? 3 : SKI.skateTop;
-    // plain skis cannot skate up anything steep: that is what the skins are for
-    const rise = gear.climb > 0 ? 0 : Math.max(0, -(n.x * fx + n.z * fz) / n.y);
-    const push = SKI.skate * thr * clamp(1 - fwd / top, 0, 1) * clamp(1 - rise / SKI.skateRise, 0, 1);
+    // bare skis cannot skate up anything steep: that is what the skins are for
+    const rise = Math.max(0, -(n.x * fx + n.z * fz) / n.y);
+    const push = SKI.skate * thr * clamp(1 - fwd / SKI.skateTop, 0, 1) * clamp(1 - rise / SKI.skateRise, 0, 1);
     ax += fx * push;
     az += fz * push;
     k.skate = clamp((push / SKI.skate) * 1.6, 0, 1);
-    // climbing skins hold against the pull back down
-    const pull = -(ax * fx + az * fz) + push;
-    if (gear.climb > 0 && pull > 0) {
-      ax += fx * pull * gear.climb * thr;
-      az += fz * pull * gear.climb * thr;
-    }
   }
 
   // ---- the tuck: forward on the stick, running straight and fast enough for it to matter

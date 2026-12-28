@@ -1,3 +1,10 @@
+# One capture added: climbing on skins (2026-12-28)
+
+Pushing uphill on skis puts climbing skins on by themselves: a signal-blue plush strip under each ski, looped over
+the tip and clipped at the tail, and a climbing stride with the heels free (a glide, short steps, a herringbone as it
+steepens). Page 11 shows it (`env-skins`) and says how he moves on them. No palette, type, token or shader changed;
+`tokens.json` is unchanged, and every other capture still shows the game as it is.
+
 # Art bible edition 2.9: real skiing and the Weisskopf Downhill (2026-12-28)
 
 The same world, interface, kit colours, `grade()`, type and `:root` tokens. What moved is how fast you go through

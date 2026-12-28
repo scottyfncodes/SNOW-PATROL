@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { glideSpeed, newGlider } from '../src/actors/glide';
-import { newSki, SKI, stepSkis, type SkiState } from '../src/actors/ski';
+import { newSki, SKI, skinPace, stepSkis, type SkiState } from '../src/actors/ski';
 import { TreeGrid } from '../src/world/forest';
 import { Colliders } from '../src/world/colliders';
 import type { Surface, Terrain } from '../src/world/terrain';
@@ -116,16 +116,104 @@ describe('skiing (src/actors/ski.ts)', () => {
     expect(clip.bump).toBeLessThan(SKI.crash);
   });
 
-  it('skates off on the flat, and climbing skins walk up what plain skis slide back down', () => {
-    expect(ski(pitch(0), 3, 0, () => [0, 1]).v).toBeGreaterThan(6);
-    const up = pitch(-0.45);
-    const climb = (skins: number) => {
-      const g = newGlider(0, 0, 0, up);
+  it('skates off on the flat, with no skins on', () => {
+    const r = ski(pitch(0), 3, 0, () => [0, 1]);
+    expect(r.v).toBeGreaterThan(6);
+    expect(r.k.skins).toBe(false);
+  });
+});
+
+describe('climbing skins', () => {
+  /** Climb `grade` for `secs` from a standstill, stick up. */
+  const up = (grade: number, secs = 6, surface: Surface = 'packed', climb = 1) => {
+    const t = pitch(-grade, surface);
+    const g = newGlider(0, 0, 0, t);
+    const k = newSki();
+    for (let i = 0; i < 60 * secs; i++) stepSkis(g, k, { steer: 0, throttle: 1 }, DT, t, open, null, { turn: 1, climb, tow: 0 });
+    return { g, k, t, far: -g.z, v: glideSpeed(g) };
+  };
+
+  it('go on by themselves when you push uphill, and climb anything up to a wall', () => {
+    for (const grade of [0.2, 0.35, 0.5, 0.7, 0.9]) {
+      const r = up(grade);
+      expect(r.k.skins, `grade ${grade}`).toBe(true);
+      expect(r.k.skin).toBe(1);
+      expect(r.v).toBeCloseTo(skinPace(grade, 'packed'), 1);
+      expect(r.far).toBeGreaterThan(6);
+    }
+    // slower the steeper it is
+    expect(up(0.2).far).toBeGreaterThan(up(0.5).far);
+    expect(up(0.5).far).toBeGreaterThan(up(0.9).far);
+  });
+
+  it('the mohair pair climbs quicker, and ice slows any pair down', () => {
+    expect(up(0.4, 6, 'packed', 1.2).v).toBeCloseTo(up(0.4).v * 1.2, 1);
+    expect(up(0.4, 6, 'ice').v).toBeLessThan(up(0.4).v * 0.8);
+  });
+
+  it('let go on the hill and you stand there: no sliding back', () => {
+    const { g, k, t } = up(0.6);
+    for (let i = 0; i < 60; i++) stepSkis(g, k, { steer: 0, throttle: 0 }, DT, t, open, null);
+    const z = g.z;
+    for (let i = 0; i < 60 * 3; i++) stepSkis(g, k, { steer: 0, throttle: 0 }, DT, t, open, null);
+    expect(Math.abs(g.z - z)).toBeLessThan(0.05);
+  });
+
+  it('straight up a wall is too much, but a zigzag gets up it', () => {
+    expect(up(1.3).far).toBeLessThan(1);
+    const t = pitch(-1.3);
+    const g = newGlider(0, 0, 0, t);
+    const k = newSki();
+    g.yaw = 1.1;
+    for (let i = 0; i < 60 * 6; i++) stepSkis(g, k, { steer: 0, throttle: 1 }, DT, t, open, null);
+    expect(k.skins).toBe(true);
+    expect(-g.z).toBeGreaterThan(5);
+  });
+
+  it('turn back down and they are off, and the skis run', () => {
+    const { g, k, t } = up(0.4);
+    let turned = 0;
+    for (let i = 0; i < 60 * 6; i++) {
+      const round = Math.abs(g.yaw) < 3;
+      if (round) turned = i;
+      stepSkis(g, k, { steer: round ? 1 : 0, throttle: 1 }, DT, t, open, null);
+    }
+    expect(turned / 60).toBeLessThan(2.5);
+    expect(k.skins).toBe(false);
+    expect(k.skin).toBe(0);
+    expect(glideSpeed(g)).toBeGreaterThan(8);
+  });
+
+  it('stay in the pack at speed, on the flat, on a bump, and when you are not pushing', () => {
+    // a fast skier meeting a rise keeps gliding until the hill has slowed them to a climb
+    const t = pitch(-0.3);
+    const g = newGlider(0, 0, 0, t);
+    const k = newSki();
+    g.vz = -20;
+    while (glideSpeed(g) > skinPace(0.3, 'packed') + 0.5) {
+      stepSkis(g, k, { steer: 0, throttle: 1 }, DT, t, open, null);
+      expect(k.skins).toBe(false);
+    }
+    expect(up(0.08).k.skins).toBe(false);
+    expect(ski(t, 3, 0, () => [0, 0]).k.skins).toBe(false);
+    // half a metre of steep is not a hill
+    const bump = { ...pitch(0), normal: (_x: number, z: number) => (z < -4 && z > -4.6 ? { x: 0, y: 0.95, z: 0.3 } : { x: 0, y: 1, z: 0 }) } as unknown as Terrain;
+    const b = newSki();
+    const h = newGlider(0, 0, 0, bump);
+    for (let i = 0; i < 60 * 4; i++) {
+      stepSkis(h, b, { steer: 0, throttle: 1 }, DT, bump, open, null);
+      expect(b.skins).toBe(false);
+    }
+  });
+
+  it('climb the same on a slow phone as on a fast one', () => {
+    const run = (fps: number) => {
+      const t = pitch(-0.5);
+      const g = newGlider(0, 0, 0, t);
       const k = newSki();
-      for (let i = 0; i < 60 * 5; i++) stepSkis(g, k, { steer: 0, throttle: 1 }, DT, up, open, null, { turn: 1, climb: skins, tow: 0 });
+      for (let i = 0; i < fps * 8; i++) stepSkis(g, k, { steer: 0, throttle: 1 }, 1 / fps, t, open, null);
       return -g.z;
     };
-    expect(climb(1)).toBeGreaterThan(5);
-    expect(climb(0)).toBeLessThan(climb(1));
+    for (const fps of [20, 30, 120]) expect(Math.abs(run(fps) - run(60)) / run(60), `${fps} fps`).toBeLessThan(0.03);
   });
 });

@@ -784,6 +784,23 @@ export class AudioEngine {
     this.tone(150 - charge * 30, 0.05 + charge * 0.05, 0.09, 'sine', 0, 0.5);
   }
 
+  /** Climbing skins: smoothed on tip to tail (two strokes and the clip), or ripped off. */
+  skins(on: boolean) {
+    if (!this.on) return;
+    if (on) {
+      this.burst({ dur: 0.2, gain: 0.07, type: 'bandpass', freq: 900, freqEnd: 2100, q: 1.1, attack: 0.05 });
+      this.burst({ dur: 0.2, gain: 0.07, type: 'bandpass', freq: 1000, freqEnd: 2300, q: 1.1, attack: 0.05, delay: 0.24 });
+      this.burst({ dur: 0.03, gain: 0.12, type: 'highpass', freq: 2600, delay: 0.5 });
+    } else this.burst({ dur: 0.26, gain: 0.13, type: 'bandpass', freq: 1500, freqEnd: 3600, q: 1.6, attack: 0.02 });
+  }
+
+  /** One ski sliding through on skins, and the other pole biting. `soft`: 0 ice .. 1 powder. */
+  skinGlide(soft: number) {
+    if (!this.on) return;
+    this.burst({ dur: 0.24, gain: 0.05 + 0.02 * soft, type: 'bandpass', freq: 1500 - soft * 700, freqEnd: 800 - soft * 250, q: 0.7, attack: 0.07 });
+    this.burst({ dur: 0.045, gain: 0.05, type: 'bandpass', freq: 1900 - soft * 800, q: 1.2, delay: 0.05 });
+  }
+
   /** Air under you on a trick: a short whoosh. */
   whoosh() {
     if (!this.on) return;

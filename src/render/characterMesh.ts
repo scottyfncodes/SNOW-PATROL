@@ -3,7 +3,7 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import { ball, box, cyl, facet, facetBaked, facetPaint, gem, gradeVertexColors, PAL, repaint } from './kit';
 import { clone as cloneSkinned } from 'three/examples/jsm/utils/SkeletonUtils.js';
 import { cullAsCharacter, dressModel, retire } from './patrolModels';
-import { ANKLE, footAt, gaitShape, legIK, LEG, pelvisBob, SHIN, Spring, THIGH, type Foot, type LegAngles } from './gait';
+import { ANKLE, footAt, gaitShape, legIK, LEG, pelvisBob, SHIN, Spring, THIGH, TOE, type Foot, type LegAngles } from './gait';
 
 export type Pose = 'idle' | 'walk' | 'run' | 'ride' | 'ski' | 'pilot' | 'work' | 'pet' | 'carry' | 'sleep';
 
@@ -101,6 +101,42 @@ function limb(rTop: number, rBot: number, len: number, m: THREE.Material): THREE
   return new THREE.Mesh(g, m);
 }
 
+const smoothstep = (a: number, b: number, x: number) => {
+  const k = clamp((x - a) / (b - a), 0, 1);
+  return k * k * (3 - 2 * k);
+};
+/** A ski on skins through its cycle, -1 behind .. 1 ahead: slides through in the first half, grips in the second. */
+const skinSlide = (p: number) => (p < 0.5 ? -1 + 2 * smoothstep(0, 0.5, p) : 3 - 4 * p);
+/** The free heel, 0..1: peels up as the leg trails, drops back as the ski comes through. */
+const skinHeel = (p: number) => (p < 0.5 ? 1 - smoothstep(0, 0.34, p) : smoothstep(0.7, 1, p));
+
+const _leg = new THREE.Quaternion();
+const _flat = new THREE.Quaternion();
+const _e = new THREE.Euler();
+
+/** the ski under a boot: where the straight part begins, ahead of the ankle, and how long it is (m) */
+const SKI_TIP = -0.84;
+const SKI_LEN = 1.46;
+/** the skins' plush: the patrol's blue, so it shows against any ski the shop sells */
+const SKIN_PLUSH = 0x1d5580;
+
+/** A mesh skinned wholly to one bone, as plain meshes in that bone's own space (the bone's children, unposed). */
+function rigid(o: THREE.Object3D, bone: THREE.Object3D): THREE.Object3D {
+  const out = new THREE.Group();
+  o.traverse((c) => {
+    const m = c as THREE.SkinnedMesh;
+    if (!m.isSkinnedMesh) return;
+    const g = m.geometry.clone();
+    g.deleteAttribute('skinIndex');
+    g.deleteAttribute('skinWeight');
+    g.applyMatrix4(m.bindMatrix).applyMatrix4(m.skeleton.boneInverses[m.skeleton.bones.indexOf(bone as THREE.Bone)]);
+    const mesh = new THREE.Mesh(g, m.material);
+    mesh.castShadow = true;
+    out.add(mesh);
+  });
+  return out;
+}
+
 /** A tapered ribbon segment hanging down from its pivot (the scarf's tails). */
 function ribbon(w0: number, w1: number, len: number, m: THREE.Material, y = 0): THREE.Mesh {
   const g = new THREE.CylinderGeometry(w0, w1, len, 4, 1);
@@ -193,9 +229,15 @@ export class PatrollerMesh {
   /**
    * On skis, what the pose needs from the game: in the air; spinning or flipping (the rotation's sign, 0
    * when it has stopped); which grab; the butter's press on the snow (-1 tail .. 1 nose); how deep in a tuck
-   * (0..1), how hard skating off (0..1), and a hockey stop (-1..1, the side the skis are thrown to).
+   * (0..1), how hard skating off (0..1), a hockey stop (-1..1, the side the skis are thrown to); and for
+   * climbing: how far on the skins are (0..1) and whether they are going on, the grade ahead and across him
+   * (rise per metre, the right side higher +), and the stick's turn (-1..1).
    */
-  readonly ski = { air: false, spin: 0, flip: 0, grabKind: 'mute' as 'mute' | 'safety' | 'tail' | 'japan' | 'blunt', press: 0, tuck: 0, skate: 0, stop: 0 };
+  readonly ski = { air: false, spin: 0, flip: 0, grabKind: 'mute' as 'mute' | 'safety' | 'tail' | 'japan' | 'blunt', press: 0, tuck: 0, skate: 0, stop: 0, skin: 0, skins: false, rise: 0, cross: 0, turn: 0 };
+  /** a ski sliding through on a climb: the moment its glide begins (for the sound of it) */
+  glide: 'L' | 'R' | null = null;
+  /** how far each ski is turned out, stepping up in a herringbone (radians; 0: sliding straight) */
+  vee = 0;
   /** the pole plant at each turn's start: which hand, how far through (s), the side of the last turn */
   private plantT = 9;
   private plantR = false;
@@ -224,6 +266,8 @@ export class PatrollerMesh {
   private poms: THREE.Object3D[] = [];
   private skisOnBack: THREE.Object3D = new THREE.Group();
   private feetSkis: THREE.Object3D[] = [];
+  /** the climbing skins, one under each ski, drawn out from the tip as they go on */
+  private skins: THREE.Object3D[] = [];
   private poles: THREE.Object3D[] = [];
   private skiMat: THREE.MeshLambertMaterial;
   private held = new THREE.Group();
@@ -256,6 +300,7 @@ export class PatrollerMesh {
   private readonly sp = {
     y: new Spring(LEG - 0.03),
     sway: new Spring(),
+    fore: new Spring(),
     roll: new Spring(),
     yaw: new Spring(),
     bank: new Spring(),
@@ -556,9 +601,7 @@ export class PatrollerMesh {
       const tip = box(0.085, 0.03, 0.2, this.skiMat, 0, 0.035, -0.95);
       tip.rotation.x = 0.45;
       g.add(ski, tip, box(0.1, 0.04, 0.16, dark, 0, 0.03, 0.03));
-      g.visible = false;
-      s.ankle.add(g);
-      this.feetSkis.push(g);
+      this.hangSki(g, s.ankle);
       this.poles.push(this.pole(s.elbow, s === this.L ? 'L' : 'R'));
     }
     this.R.elbow.add(this.held);
@@ -668,7 +711,14 @@ export class PatrollerMesh {
     this.tails[1].b = n.scarf_b_1;
     this.hats = { 'hat-beanie': n.pat_hat_beanie, 'hat-helmet': n.pat_hat_helmet, 'hat-trapper': n.pat_hat_trapper, 'hat-bobble': n.pat_hat_bobble };
     for (const [k, h] of Object.entries(this.hats)) h.visible = k === hat;
-    this.feetSkis = [n.pat_ski_L, n.pat_ski_R];
+    // the model's skis are skinned to the ankle: cut loose from it, so a heel can lift off its ski
+    this.feetSkis = [];
+    this.skins = [];
+    for (const s of ['L', 'R'] as const) {
+      const ski = rigid(n[`pat_ski_${s}`], n[`ankle_${s}`]);
+      retire([n[`pat_ski_${s}`]]);
+      this.hangSki(ski, n[`ankle_${s}`]).name = `pat_ski_${s}`;
+    }
     // the model's poles are welded to the forearms: these are held, so they can trail and plant
     retire([n.pat_pole_L, n.pat_pole_R]);
     this.poles = [this.pole(n.elbow_L, 'L'), this.pole(n.elbow_R, 'R')];
@@ -688,6 +738,26 @@ export class PatrollerMesh {
     if (!onFeet) this.backSkis(backOn);
     this.modelled = true;
     return true;
+  }
+
+  /** Hang a ski (drawn in the ankle's own space) under a boot by its toe, with its climbing skin. */
+  private hangSki(ski: THREE.Object3D, ankle: THREE.Object3D): THREE.Object3D {
+    const g = new THREE.Group();
+    g.position.set(0, -ANKLE, -TOE);
+    ski.position.y += ANKLE;
+    ski.position.z += TOE;
+    // a plush strip the length of the base, a hair wider than the ski so its edge shows, looped over the tip
+    // and clipped at the tail. Its origin is the tip: it is drawn back along the ski as it goes on
+    const plush = facetPaint(SKIN_PLUSH);
+    const skin = new THREE.Group();
+    skin.position.set(0, 0, SKI_TIP + TOE);
+    skin.add(box(0.1, 0.014, SKI_LEN, plush, 0, -0.022, SKI_LEN / 2), box(0.104, 0.046, 0.05, plush, 0, 0.004, 0.05), box(0.104, 0.046, 0.04, plush, 0, -0.002, SKI_LEN - 0.03));
+    skin.visible = false;
+    g.add(ski, skin);
+    ankle.add(g);
+    this.feetSkis.push(g);
+    this.skins.push(skin);
+    return g;
   }
 
   /** A ski pole in a glove: gripped at its own origin, hanging along -y, aimed by aimPoles(). */
@@ -951,6 +1021,14 @@ export class PatrollerMesh {
     let blow = 0;
     // the skis turned out in a V (skating), radians each
     let splay = 0;
+    // climbing on skins: the hips' lead over the boots (m, forward), each heel off its ski (radians)
+    let fore = 0;
+    let heelL = 0;
+    let heelR = 0;
+    this.glide = null;
+    // boots set wider than the hips (m each side): a herringbone's tails clear each other
+    let stance = 0;
+    this.vee = 0;
 
     const locomotion = pose === 'walk' || pose === 'run' || pose === 'carry';
     this.footfall = null;
@@ -1184,6 +1262,68 @@ export class PatrollerMesh {
           headX = Math.max(0, b) * 0.07 * still;
           headY = mix(headY, 0.25, still);
           headZ = mix(headZ, -0.08, still);
+        }
+      }
+      const skin = sk.air ? 0 : sk.skin;
+      if (skin > 0) {
+        // Skinning. The ski never leaves the snow: it slides through while the other one grips, the heel
+        // free and lifting, the opposite pole planted. The steeper it is the shorter the step, the heels up
+        // on their risers; on the steepest the skis open into a herringbone and step, edge over edge.
+        const rise = clamp(sk.rise, -0.1, 1.1);
+        const steep = smoothstep(0.22, 0.55, rise);
+        const herr = smoothstep(0.6, 0.85, rise);
+        const cad = 1.35 + 0.33 * Math.min(speed, 5);
+        const was = this.phase;
+        if (speed > 0.12) this.phase = (this.phase + (dt * cad) / 2) % 1;
+        const ph = this.phase;
+        if (speed > 0.5 && (was > ph || (was < 0.5 && ph >= 0.5))) this.glide = ph < 0.5 ? 'L' : 'R';
+        // half a stride: never so long that the gripping ski would slip back on the snow
+        const A = Math.min(mix(0.38, 0.23, steep), speed / (2 * cad));
+        const go = Math.min(1, A / 0.16);
+        const wL = skinSlide(ph);
+        const wR = skinSlide((ph + 0.5) % 1);
+        const lift = (0.62 - 0.2 * steep) * go;
+        heelL = (0.26 * steep + lift * skinHeel(ph)) * skin;
+        heelR = (0.26 * steep + lift * skinHeel((ph + 0.5) % 1)) * skin;
+        fwdL = mix(fwdL, A * wL, skin);
+        fwdR = mix(fwdR, A * wR, skin);
+        const step = (p: number) => (p < 0.5 ? Math.sin(TAU * p) * 0.1 * herr * go : 0);
+        liftL = mix(liftL, step(ph), skin);
+        liftR = mix(liftR, step((ph + 0.5) % 1), skin);
+        this.vee = 0.37 * herr * skin;
+        splay = mix(splay, 0.37 * herr + 0.12 * Math.abs(sk.turn) * go, skin);
+        stance = (0.23 * herr + 0.05 * Math.abs(sk.turn) * go) * skin;
+        // he stands up straight, whatever the hill: hips over the boots, and over them sideways on a traverse
+        const th = Math.atan(rise);
+        const ca = Math.atan(clamp(sk.cross, -0.8, 0.8));
+        fore = (Math.sin(th) * 0.68 + 0.05) * skin;
+        const far = fore + A * 0.85;
+        const tall = Math.min(LEG - 0.07, ANKLE + Math.sqrt(Math.max(0.16, 0.84 - far * far - stance * stance)) + 0.05);
+        y = mix(y, tall + 0.014 * go * Math.cos(TAU * 2 * (ph - 0.25)), skin);
+        sway = mix(sway, Math.sin(ca) * 0.6 + (wR - wL) * 0.03 * go, skin);
+        bank = mix(bank, 0, skin);
+        spineRoll = mix(spineRoll, -ca * 0.8 + (wL - wR) * 0.05 * go, skin);
+        roll = mix(roll, 0, skin);
+        spine = mix(spine, -(th * 0.8 + 0.16 + 0.12 * steep), skin);
+        chest = mix(chest, -0.06, skin);
+        pyaw = mix(pyaw, (wR - wL) * 0.08 * go, skin);
+        chestYaw = mix(chestYaw, (wL - wR) * 0.17 * go, skin);
+        headY = mix(headY, -sk.turn * 0.45, skin);
+        headZ = mix(headZ, 0, skin);
+        // opposite arm to leg, driving off the poles; higher up the shaft as it steepens
+        for (const [a, w, k] of [[arm.L, wR, -1], [arm.R, wL, 1]] as const) {
+          a.arm = mix(a.arm, 0.5 + 0.22 * steep + w * 0.62 * go, skin);
+          a.roll = mix(a.roll, k * 0.2, skin);
+          a.elbow = mix(a.elbow, 0.62 + w * 0.3 * go, skin);
+        }
+        // (the poles trail to the snow from the hands, so each one lands by the boot and is pushed past)
+        // putting them on, a quick fold down to the skis; coming off, only a flick of the hand
+        const fit = Math.sin(Math.PI * skin) * (sk.skins ? 1 : 0.35);
+        spine -= 0.62 * fit;
+        y -= 0.2 * fit;
+        for (const a of [arm.L, arm.R]) {
+          a.arm = mix(a.arm, 1.05, fit);
+          a.elbow = mix(a.elbow, 0.15, fit);
         }
       }
       if (sk.press && !sk.air) {
@@ -1469,6 +1609,7 @@ export class PatrollerMesh {
     const py = S.y.step(y, dt, slow ? 0.25 : ik ? 0.05 : 0.12);
     this.pelvis.position.y = py;
     this.pelvis.position.x = S.sway.step(sway, dt, 0.12);
+    this.pelvis.position.z = -S.fore.step(fore, dt, 0.12);
     this.pelvis.rotation.z = S.roll.step(roll, dt, 0.12);
     this.pelvis.rotation.y = S.yaw.step(pyaw, dt, 0.08);
     this.body.rotation.z = S.bank.step(bank, dt, pose === 'ski' ? 0.09 : 0.25);
@@ -1512,25 +1653,34 @@ export class PatrollerMesh {
       tl.a.rotation.z = Math.sin(t * 3 + tl.off) * 0.08 * (0.3 + blow) - turn * 0.05;
     }
 
+    const skinned = pose === 'ski' && this.ski.skin > 0;
     if (ik) {
       // feet from where they should be on the ground, under the pelvis as it actually is
-      for (const [s, fwd, lift, pitch] of [
-        [this.L, fwdL, liftL, pitchL],
-        [this.R, fwdR, liftR, pitchR],
+      for (const [s, fwd0, lift0, pitch0, heel] of [
+        [this.L, fwdL, liftL, pitchL, heelL],
+        [this.R, fwdR, liftR, pitchR, heelR],
       ] as const) {
+        // a heel off its ski turns the boot about the toe: the ankle goes up and forward
+        const fwd = fwd0 + TOE * (1 - Math.cos(heel)) + ANKLE * Math.sin(heel);
+        const lift = lift0 + TOE * Math.sin(heel) + ANKLE * (Math.cos(heel) - 1);
+        const pitch = pitch0 - heel;
         // The legs hang from hip joints on a pelvis that twists, rolls and sways with the stride. Measure
         // the foot from where this hip joint really is: twisted forward or back, raised or lowered by
         // the roll. (The leg's own plane is turned back square to the way you go, below.)
         const hx = s.hip.position.x;
-        const fwdHip = fwd - hx * Math.sin(this.pelvis.rotation.y);
-        const down = py + hx * Math.sin(this.pelvis.rotation.z) - ANKLE - lift - slope * fwd;
+        let fwdHip = fwd - hx * Math.sin(this.pelvis.rotation.y) + this.pelvis.position.z;
+        // on skins the whole leg turns out with its ski: the same spot on the snow, seen from the turned leg
+        const out = skinned ? splay : 0;
+        const wide = Math.atan((stance * Math.cos(out) - fwdHip * Math.sin(out)) / Math.max(0.3, py));
+        fwdHip = fwdHip * Math.cos(out) + stance * Math.sin(out);
+        const down = (py + hx * Math.sin(this.pelvis.rotation.z) - ANKLE - lift - slope * fwd) / Math.cos(wide);
         legIK(fwdHip, down, this.ik);
         const tgt = s === this.L ? leg.L : leg.R;
         tgt.hip = this.ik.hip;
         tgt.knee = this.ik.knee;
         tgt.ankle = -(this.ik.hip + this.ik.knee) + pitch + Math.atan(slope);
         // the pelvis rolls and sways over the planted foot: the legs tilt back so the feet stay put
-        tgt.hipRoll = -this.pelvis.rotation.z - this.pelvis.position.x / Math.max(0.3, py);
+        tgt.hipRoll = -this.pelvis.rotation.z - this.pelvis.position.x / Math.max(0.3, py) + (s === this.L ? -wide : wide);
       }
     }
     const legTime = slow && !stepping ? tPose : ik ? 0.025 : 0.1;
@@ -1558,6 +1708,22 @@ export class PatrollerMesh {
       s.elbow.rotation.x = s.s.elbow.step(a.elbow, dt, slow ? 0.25 : 0.13);
     }
 
+    this.feetSkis.forEach((g, i) => {
+      const skin = pose === 'ski' ? this.ski.skin : 0;
+      const heel = i ? heelR : heelL;
+      const ankle = (i ? this.R : this.L).ankle;
+      g.rotation.x = heel;
+      ankle.rotation.y = ankle.rotation.z = 0;
+      if (skin > 0) {
+        // on skins the bases lie flat on the snow, turned out only as far as the V, wherever the hips are
+        _leg.identity();
+        for (let o = ankle.parent; o && o !== this.group; o = o.parent) _leg.premultiply(o.quaternion);
+        _flat.setFromEuler(_e.set(-heel, i ? -splay : splay, 0, 'YXZ'));
+        ankle.quaternion.slerp(_leg.invert().multiply(_flat), skin);
+      }
+      this.skins[i].visible = skin > 0.02;
+      this.skins[i].scale.z = Math.max(0.02, Math.min(1, skin * 1.25));
+    });
     if (pose === 'ski') this.aimPoles();
 
     // blink

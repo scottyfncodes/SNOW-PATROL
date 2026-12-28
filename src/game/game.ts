@@ -709,7 +709,7 @@ export class Game {
   // the field lessons (the first flight, skis, avalanche control): what has been learned, and the
   // counters each lesson's "done it" reads, kept from the moment the current mode began
   private fieldSeen = new Set<FieldId>();
-  private field = { mode: '', step: -1, stepT: 0, flown: 0, hoverT: 0, skied: 0, carveT: 0, fast: false, stopped: false, pops: 0, x: 0, z: 0 };
+  private field = { mode: '', step: -1, stepT: 0, flown: 0, hoverT: 0, skied: 0, climbed: 0, carveT: 0, fast: false, stopped: false, pops: 0, x: 0, z: 0 };
   private fieldUp: Prompt<FieldId> | null = null;
   private fieldUpT = 0;
   private coachRideT = 0;
@@ -781,7 +781,7 @@ export class Game {
     const pos = this.mode === 'heli' ? { x: this.heli.x, z: this.heli.z } : this.mode === 'skis' ? { x: this.skis.x, z: this.skis.z } : this.pos2();
     if (f.mode !== this.mode) {
       // a new mode: its counters start again, and a prompt about the last one goes with it
-      Object.assign(f, { mode: this.mode, flown: 0, hoverT: 0, skied: 0, carveT: 0, fast: false, stopped: false, pops: 0, x: pos.x, z: pos.z });
+      Object.assign(f, { mode: this.mode, flown: 0, hoverT: 0, skied: 0, climbed: 0, carveT: 0, fast: false, stopped: false, pops: 0, x: pos.x, z: pos.z });
       this.fieldUp = null;
     }
     const moved = Math.min(5, Math.hypot(pos.x - f.x, pos.z - f.z));
@@ -807,6 +807,7 @@ export class Game {
       const s = this.skis;
       speed = glideSpeed(s);
       f.skied += moved;
+      if (this.ski.skin === 1) f.climbed += moved;
       if (!s.airborne && speed > 5 && Math.abs(mv.x) > 0.4) f.carveT += dt;
       if (speed > 6) f.fast = true;
       // a hockey stop: from speed to a standstill with the stick pulled back
@@ -828,6 +829,8 @@ export class Game {
       skied: f.skied,
       carveT: f.carveT,
       braking: this.mode === 'skis' && mv.y < -0.3,
+      uphill: this.mode === 'skis' && !this.ride && this.ski.rise > SKI.skins.on,
+      climbed: f.climbed,
       stopped: f.stopped,
       pops: f.pops,
       choose: step?.kind === 'charges' && !!step.choose,
@@ -1718,6 +1721,7 @@ export class Game {
     // fast-forwarded: each chair takes its own few seconds, the tow 5
     this.ride = { lift, towers: lift ? liftTowers(this.terrain, lift) : [], t: 0, dur: lift ? lift.secs : 5 };
     this.runClock.course = null;
+    this.ski = newSki();
     this.audio.click();
     this.hud.toast(lift ? lift.toast : 'Rope tow to the top of the park', '', 2);
     this.tricks.recoverT = 0;
@@ -2336,7 +2340,7 @@ export class Game {
       const k = this.ski;
       const gear = this.skiGear;
       gear.turn = item(e.skis).stat ?? 1;
-      gear.climb = item(e.skins).stat ?? 0;
+      gear.climb = item(e.skins).stat ?? 1;
       gear.tow = this.p.active && currentStep(this.p.active)?.kind === 'tow' ? SKI.tow : 0;
       // a wipeout takes the stick away for a moment; a stumble only dulls it
       const ctl = tr.recoverT <= 0 ? 1 : tr.last === 'wipeout' ? 0 : 0.4;
@@ -2346,7 +2350,9 @@ export class Game {
       const thr = skiThrottle(mv.y, this.input.key('KeyS', 'ArrowDown'), tr.press, this.input.key('KeyW', 'ArrowUp'));
       this.skiIn.steer = free ? skiSteer(mv.x, this.input.key('KeyA', 'KeyD', 'ArrowLeft', 'ArrowRight')) * ctl : 0;
       this.skiIn.throttle = free ? thr * ctl : 0;
+      const skinned = k.skins;
       stepSkis(s, k, this.skiIn, dt, this.terrain, this.solid, this.grid, gear);
+      if (k.skins !== skinned) this.audio.skins(k.skins);
       const run = stepRunClock(this.runClock, s.x, s.z, k.speed, dt);
       if (run) this.onRun(run);
       const sp = glideSpeed(s);
@@ -2375,7 +2381,8 @@ export class Game {
         s.vz *= k;
         if (sp > 2 && Math.random() < dt * 20) this.particles.powder(s.x, s.y + 0.4, s.z, 2, 1.6, 2, s.vx * 0.3, s.vz * 0.3, 0.7, FX_KIND.powder);
       }
-      if (!s.airborne && sp > 0.6) {
+      const vee = k.skins && this.player.vee > 0.2;
+      if (!s.airborne && sp > 0.6 && !vee) {
         // a clean edge cuts a fine line, the outside ski's deeper; a skid smears it wide
         const smear = Math.min(1, s.slip * 0.09 + k.skid);
         const half = 0.085 + smear * 0.3;
@@ -2383,7 +2390,7 @@ export class Game {
         const gap = Math.max(0.5, sp * 0.04);
         this.tracks.add('ski-l', s.x, s.z, fx, fz, half, -0.17, k.edge > 0.2 ? deep : deep * 0.7, gap);
         this.tracks.add('ski-r', s.x, s.z, fx, fz, half, 0.17, k.edge < -0.2 ? deep : deep * 0.7, gap);
-      } else if (s.airborne) {
+      } else if (s.airborne || vee) {
         this.tracks.lift('ski-l');
         this.tracks.lift('ski-r');
       }
@@ -3270,6 +3277,12 @@ export class Game {
       sk.tuck = k.tuck;
       sk.skate = this.ride ? 0 : k.skate;
       sk.stop = k.skid * k.skidSide;
+      // climbing: the skins, and the hill ahead of him and across him
+      sk.skin = this.ride ? 0 : k.skin;
+      sk.skins = k.skins;
+      sk.rise = k.rise;
+      sk.cross = (-this.snowUp.x * Math.cos(s.yaw) + this.snowUp.z * Math.sin(s.yaw)) / Math.max(0.3, this.snowUp.y);
+      sk.turn = k.edge;
       if (Math.abs(sk.press) > 0.01) {
         // the butter: the body tips onto the tips (tails up) or the tails (tips up), pivoting about the
         // end still on the snow
@@ -3280,7 +3293,20 @@ export class Game {
         pl.group.quaternion.multiply(this.qb.setFromAxisAngle(this.tmpAxis2.set(1, 0, 0), a));
       }
       if (this.ride?.lift) pl.animate('ride', 0, 0, 0, dt);
-      else pl.animate('ski', s.x + s.z, this.ride ? 0 : glideSpeed(s), s.lean, dt);
+      else {
+        pl.animate('ski', s.x + s.z, this.ride ? 0 : glideSpeed(s), s.lean, dt);
+        // each ski sliding through on a climb: a hush of plush over snow, and the pole's crunch
+        if (pl.glide) {
+          this.audio.skinGlide(s.surface === 'powder' ? 1 : s.surface === 'ice' ? 0 : 0.3);
+          if (pl.vee > 0.2) {
+            // herringbone: the ski just set down leaves its own print, turned out
+            const left = pl.glide === 'R';
+            const a = s.yaw + (left ? pl.vee : -pl.vee);
+            pl.footWorld(left ? 'L' : 'R', this.footPos);
+            this.tracks.print(this.footPos.x, this.footPos.z, -Math.sin(a), -Math.cos(a), 1.5, 0.06, 0.5);
+          }
+        }
+      }
     }
     // Nils, from the find to the clinic door
     const r = this.p.active;
@@ -3492,7 +3518,7 @@ export class Game {
     this.updateOpsHud();
     this.hud.setLever(this.mode === 'heli');
     if (this.mode === 'sled') this.hud.setSpeedo(Math.abs(forwardSpeed(this.sled)) * 3.6, SURFACE_LABEL[this.sled.surface]);
-    else if (this.mode === 'skis') this.hud.setSpeedo((this.ride ? 0 : this.ski.speed) * 3.6, this.runClock.course ? runTime(this.runClock.t) : SURFACE_LABEL[this.skis.surface], this.tricks.style, this.tricks.hotT > 0, !!this.runClock.course);
+    else if (this.mode === 'skis') this.hud.setSpeedo((this.ride ? 0 : this.ski.speed) * 3.6, this.runClock.course ? runTime(this.runClock.t) : this.ski.skins ? 'Skins on' : SURFACE_LABEL[this.skis.surface], this.tricks.style, this.tricks.hotT > 0, !!this.runClock.course);
     else this.hud.setSpeedo(null, '');
     // TRICK takes the action button's place on skis; on the snow, a job or a lift to ride comes first
     const air = this.mode === 'skis' && this.skis.airborne;

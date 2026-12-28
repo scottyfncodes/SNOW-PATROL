@@ -207,6 +207,12 @@
    "viewport": "1440x900"
   },
   {
+   "name": "env-skins",
+   "kind": "env",
+   "note": "Vince climbing on skins: free heels, the blue plush on the ski bases, poles and legs crossing over",
+   "viewport": "1440x900"
+  },
+  {
    "name": "ui-hud-heli",
    "kind": "ui",
    "note": "HUD in the helicopter over Kessel Bowl",

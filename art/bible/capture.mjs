@@ -227,6 +227,37 @@ async function at(page, name, kind, s, note, wait = 2600) {
     await G(() => { const g = window.patrol.game; delete g.frame; delete g.rig.render; g.toggleSkis(false); });
     await page.waitForTimeout(500);
   }
+  // climbing on skins: two real seconds up the Downhill, from beside him, stepped by hand at 60 Hz
+  if (want('env-skins')) {
+    await stage(page, { x: vx, z: vz, minute: 10 * 60 + 30 }); // (its hook holds the camera's distance)
+    await G(() => {
+      const P = window.patrol, g = P.game, h = (p) => g.terrain.height(p[0], p[1]);
+      const pts = g.terrain.routes.find((r) => r.route.id === 'downhill').line.pts;
+      let i = pts.length - 8;
+      while (i > 8 && (h(pts[i - 3]) - h(pts[i])) / Math.hypot(pts[i][0] - pts[i - 3][0], pts[i][1] - pts[i - 3][1]) < 0.4) i--;
+      const yaw = Math.atan2(-(pts[i - 2][0] - pts[i][0]), -(pts[i - 2][1] - pts[i][1]));
+      P.setTime(10 * 60 + 30);
+      P.teleport(pts[i][0], pts[i][1], yaw);
+      g.toggleSkis(true);
+      P.dogTo(-600, 600);
+      g.skis.yaw = yaw;
+      const draw = g.rig.render.bind(g.rig);
+      for (let f = 0; f < 142; f++) {
+        g.input.stickVec = { x: 0, y: 1 };
+        g.last = performance.now() - 1000 / 60;
+        P.camYaw(yaw + 1.9);
+        P.camPitch(0.08);
+        g.cam.__dist = 3.4;
+        g.rig.render = f < 141 ? () => {} : draw;
+        g.frame();
+      }
+      g.input.stickVec = { x: 0, y: 0 };
+      g.frame = () => {};
+    });
+    await shot(page, 'env-skins', 'env', 'Vince climbing on skins: free heels, the blue plush on the ski bases, poles and legs crossing over');
+    await G(() => { const g = window.patrol.game; delete g.frame; delete g.rig.render; g.cam.__dist = null; g.toggleSkis(false); });
+    await page.waitForTimeout(500);
+  }
   if (['ui-hud-heli', 'env-heli', 'env-air-hollin', 'env-air-tannberg', 'env-air-bowl', 'env-air-lake', 'env-air-station'].some(want)) {
     await G(() => window.patrol.game.mountHeli(true));
     await G(() => { window.patrol.setTime(10 * 60 + 20); window.patrol.heliTo(-150, -260, 420); window.patrol.camYaw(0); });

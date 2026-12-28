@@ -476,11 +476,13 @@ def p_ui_missions(sp):
 def p_vince(sp):
     chrome(sp, 11, "PEOPLE", "src/game/game.ts (VINCE_HAIR) · src/render/characterMesh.ts · art/3d/scripts/patrol_people.py (rs_patroller) · src/render/gait.ts")
     head(sp, "PEOPLE  ·  VINCE", "Vince, the newest hand", "Twenty, long honey-blonde hair with a bit of a curl, the patrol red shell. Cheerful and a little green: he walks like someone who has not yet learned to hurry on snow.")
-    fw = 250
-    figure(sp, [M, 196, M + fw, 196 + fw * 1.25], "env-vince-front", "staged", "env-vince-front · close camera", dx=0)
-    figure(sp, [M + fw + 14, 196, M + 2 * fw + 14, 196 + fw * 1.25], "env-vince-three", "staged", "env-vince-three · three-quarter")
-    figure(sp, [M + 2 * fw + 28, 196, M + 3 * fw + 28, 196 + fw * 1.25], "env-vince-back", "staged", "env-vince-back · the pack and scarf")
-    x2 = M + 3 * fw + 52
+    fw, gap = 184, 12
+    fig = lambda i: [M + i * (fw + gap), 196, M + i * (fw + gap) + fw, 196 + 312]
+    figure(sp, fig(0), "env-vince-front", "staged", "env-vince-front · close camera", dx=0)
+    figure(sp, fig(1), "env-vince-three", "staged", "env-vince-three · three-quarter")
+    figure(sp, fig(2), "env-vince-back", "staged", "env-vince-back · the pack and scarf")
+    figure(sp, fig(3), "env-skins", "staged", "env-skins · climbing on skins")
+    x2 = M + 4 * fw + 3 * gap + 24
     h3(sp, x2, 196, W - M - x2, "THE SPEC")
     E = WORLD
     rows = [("Hair", f"Honey blonde ({E['vinceHair']}), shoulder length: wavy locks that turn out into a curl at the collar, two framing the face. Always out from under the hat"),
@@ -502,6 +504,7 @@ def p_vince(sp):
         "Feet are placed by a two-bone leg solver and stay planted; strides lengthen and the bob changes from walk (inverted pendulum) to run (spring).",
         "Hips sway over the planted foot and counter-turn the shoulders; arms swing with the opposite foot; the body banks into turns and leans into slopes.",
         "Loose things (scarf tails, pom-pom, pack) wobble on underdamped springs. Snow dusts whatever faces the sky.",
+        "Uphill on skis the skins go on: signal-blue plush under the ski, heels free, opposite pole to leg. A long glide on the gentle, short steps on the steep, a herringbone on the steepest.",
     ], size=9.2, gap=4)
     bullets(sp, [M + cw + 30, 580, W - M, 760], [
         "Always: the honey-blonde curls out from under the hat, the red shell, the green scarf. Those three read him at 40 px tall; the wardrobe may change the jacket and hat, never the hair.",

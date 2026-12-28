@@ -543,18 +543,20 @@ export class Tracks {
     const tx = x + fx * len * 0.65;
     const tz = z + fz * len * 0.65;
     const v = this.quad;
-    const y = this.terrain.height(x, z) + 0.05;
+    // (heel and toe each on their own snow: a ski's print lies along a steep hill)
+    const yh = this.terrain.height(hx, hz) + 0.05;
+    const yt = this.terrain.height(tx, tz) + 0.05;
     v[0] = hx - rx * half * 0.85;
-    v[1] = y;
+    v[1] = yh;
     v[2] = hz - rz * half * 0.85;
     v[3] = hx + rx * half * 0.85;
-    v[4] = y;
+    v[4] = yh;
     v[5] = hz + rz * half * 0.85;
     v[6] = tx - rx * half;
-    v[7] = y;
+    v[7] = yt;
     v[8] = tz - rz * half;
     v[9] = tx + rx * half;
-    v[10] = y;
+    v[10] = yt;
     v[11] = tz + rz * half;
     this.put(this.claim(), depth);
   }
