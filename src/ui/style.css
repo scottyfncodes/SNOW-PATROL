@@ -2646,6 +2646,12 @@ body:has(.panel-wrap) .stats {
 .hud .alt .big .u {
   color: rgba(47, 43, 38, 0.66);
 }
+/* on a timed run the clock is the figure that matters */
+.hud .speedo .u.clock {
+  font-size: 16px;
+  font-weight: 600;
+  color: var(--graphite);
+}
 .hud .cond .box.paid .big,
 .hud .cond .gain {
   color: #a8741a;
@@ -2800,7 +2806,10 @@ body:has(.panel-wrap) .stats {
   pointer-events: none;
   text-align: center;
   color: var(--paper);
-  text-shadow: 0 2px 0 rgba(58, 38, 50, 0.65), 0 0 14px rgba(58, 38, 50, 0.45);
+  /* card stock behind it: a time has to read against sunlit snow at a glance */
+  padding: 7px 16px 8px;
+  border-radius: 8px;
+  background: rgba(58, 38, 50, 0.8);
   transition: opacity 0.15s ease-out, transform 0.15s ease-out;
   white-space: nowrap;
 }
@@ -2833,6 +2842,12 @@ body:has(.panel-wrap) .stats {
   }
   .trickpop .s {
     font-size: 13px;
+  }
+}
+/* a short landscape phone: under the dispatch card */
+@media (orientation: landscape) and (max-height: 520px) {
+  .trickpop {
+    top: 44%;
   }
 }
 
@@ -2902,7 +2917,7 @@ body:has(.panel-wrap) .stats {
 }
 /* a short landscape phone: the speedo keeps clear of the button column (the surface name goes, the meter narrows) */
 @media (orientation: landscape) and (max-height: 520px) {
-  .speedo .u + .u {
+  .speedo .u + .u:not(.clock) {
     display: none;
   }
   .speedo .style {
@@ -3371,17 +3386,18 @@ body:has(.panel-wrap) .stats {
     right: 11px;
     bottom: 108px;
   }
+  /* one column up the edge: the middle of the screen is Vince's, and a carve swings him right */
   .hud .actions.skiing .side .chip[data-slot='1'] {
-    right: 111px;
-    bottom: 127px;
+    right: 11px;
+    bottom: 172px;
   }
   .hud .actions.skiing .side .chip[data-slot='2'] {
     right: 11px;
-    bottom: 194px;
+    bottom: 236px;
   }
   .hud .actions.skiing .side .chip[data-slot='3'] {
-    right: 111px;
-    bottom: 213px;
+    right: 11px;
+    bottom: 300px;
   }
 }
 

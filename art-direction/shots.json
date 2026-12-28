@@ -1,0 +1,120 @@
+{
+ "version": 1,
+ "product": "game",
+ "viewports": [
+  "phone",
+  "desktop"
+ ],
+ "shots": [
+  {
+   "id": "title",
+   "name": "Title, fully loaded",
+   "kind": "title",
+   "steps": [],
+   "wait_for": {
+    "selector": "[data-a=new]",
+    "js": "document.body.classList.contains('booted') && getComputedStyle(document.getElementById('loading')).display === 'none'",
+    "timeout_ms": 90000
+   }
+  },
+  {
+   "id": "mid-play",
+   "name": "Flat out down the Weisskopf Downhill, in a tuck",
+   "kind": "play",
+   "steps": [
+    {
+     "eval": "(async (cfg) => {\n  const nap = (ms) => new Promise((r) => setTimeout(r, ms));\n  const till = async (f, ms = 90000) => { for (const t = Date.now(); Date.now() - t < ms; await nap(100)) { try { if (f()) return true; } catch {} } throw new Error('never: ' + f); };\n  await till(() => window.patrol && document.querySelector('[data-a=new]'));\n  document.querySelector('[data-a=new]').click();\n  await till(() => window.patrol.game.p.active && window.patrol.kit().loaded);\n  const P = window.patrol, g = P.game;\n  await till(() => !document.querySelector('.chapter:not(.out)'), 20000); await nap(700);\n  P.closePanel(); g.skipIntro(); g.hud.cutRadio(); P.setTime(630);\n  const frame = g.frame.bind(g), draw = g.rig.render.bind(g.rig), input = g.input;\n  let hold = true;\n  g.frame = () => { if (!hold) frame(); };\n  const pts = g.terrain.routes.find((r) => r.route.id === cfg.run).line.pts;\n  const S = (window.__run = { t: 0, events: [], top: 0, ready: false });\n  const says = g.onRun.bind(g); g.onRun = (e) => { S.events.push(e.type); says(e); };\n  const falls = g.wipeout.bind(g); g.wipeout = (s) => { S.events.push('wipeout'); falls(s); };\n  const step = (show) => { g.last = performance.now() - 1000 / 60; g.rig.render = show ? draw : () => {}; frame(); S.t += 1 / 60; S.top = Math.max(S.top, g.ski.speed * 3.6); };\n  const near = () => { let b = 0, d = 1e9; pts.forEach((p, i) => { const q = Math.hypot(p[0] - g.skis.x, p[1] - g.skis.z); if (q < d) { d = q; b = i; } }); return b; };\n  const steer = () => {\n    const s = g.skis, v = Math.hypot(s.vx, s.vz), j = pts[Math.min(pts.length - 1, near() + 1 + Math.round(Math.max(8, v * 1.05) / 9))];\n    let d = Math.atan2(-(j[0] - s.x), -(j[1] - s.z)) - s.yaw; d = Math.atan2(Math.sin(d), Math.cos(d));\n    return Math.max(-1, Math.min(1, -d * 2.4));\n  };\n  let from = Math.round((pts.length - 1) * (cfg.from || 0));\n  let [x, z] = pts[from], n = pts[Math.min(pts.length - 1, from + 2)];\n  if (cfg.tree) { const tr = g.trees.filter((a) => a.z < -100 && a.x > 480 && a.x < 700 && g.terrain.slope(a.x, a.z) < 0.5).find((a) => !g.grid.near(a.x, a.z - 9, 3).length && !g.grid.near(a.x, a.z - 16, 3).length); x = tr.x; z = tr.z - 16; n = [tr.x, tr.z]; }\n  const yaw = Math.atan2(-(n[0] - x), -(n[1] - z));\n  P.teleport(x, z, yaw); g.toggleSkis(true); g.skis.yaw = yaw; P.camYaw(yaw);\n  if (cfg.v) { g.skis.vx = -Math.sin(yaw) * cfg.v; g.skis.vz = -Math.cos(yaw) * cfg.v; }\n  const act = () => { const t = S.t; let m = { x: cfg.tree ? 0 : steer(), y: 1 }; if (cfg.carve && t > cfg.carve) m = { x: Math.sin((t - cfg.carve) * 2.6) >= 0 ? 1 : -1, y: 0.4 }; if (cfg.stop && t > cfg.stop) m = { x: 0, y: -1 }; input.stickVec = m; };\n  const done = new Function('S', 'g', 'return ' + cfg.until);\n  // `lead` steps short of the moment first (the \"before\" frame), then up to it, held there for the picture, then on\n  const log = []; const snap = () => [S.events.length];\n  S.advance = (max, stop) => { let k = 0; while (k < max && !(stop && done(S, g))) { act(); step(false); k++; } act(); step(true); return done(S, g); };\n  if (cfg.before) S.advance(Math.round(cfg.before * 60), true); else S.advance(3600, true);\n  S.go = () => { if (S.ready) return true; if (S.advance(3600, true)) { S.advance(cfg.linger ?? 6, false); S.ready = true; setTimeout(() => S.advance(cfg.after ?? 40, false), 7000); } return S.ready; };\n  return true;\n})({\"run\": \"downhill\", \"before\": 2, \"until\": \"g.ski.speed * 3.6 > 135 && g.ski.tuck > 0.8 && !g.skis.airborne\"})"
+    }
+   ],
+   "wait_for": {
+    "js": "window.__run && window.__run.go && window.__run.go()",
+    "timeout_ms": 30000
+   },
+   "settle_ms": 400
+  },
+  {
+   "id": "start-gate",
+   "name": "Out of the start gate, the whole valley below",
+   "kind": "moment",
+   "moment": "start-gate",
+   "steps": [
+    {
+     "eval": "(async (cfg) => {\n  const nap = (ms) => new Promise((r) => setTimeout(r, ms));\n  const till = async (f, ms = 90000) => { for (const t = Date.now(); Date.now() - t < ms; await nap(100)) { try { if (f()) return true; } catch {} } throw new Error('never: ' + f); };\n  await till(() => window.patrol && document.querySelector('[data-a=new]'));\n  document.querySelector('[data-a=new]').click();\n  await till(() => window.patrol.game.p.active && window.patrol.kit().loaded);\n  const P = window.patrol, g = P.game;\n  await till(() => !document.querySelector('.chapter:not(.out)'), 20000); await nap(700);\n  P.closePanel(); g.skipIntro(); g.hud.cutRadio(); P.setTime(630);\n  const frame = g.frame.bind(g), draw = g.rig.render.bind(g.rig), input = g.input;\n  let hold = true;\n  g.frame = () => { if (!hold) frame(); };\n  const pts = g.terrain.routes.find((r) => r.route.id === cfg.run).line.pts;\n  const S = (window.__run = { t: 0, events: [], top: 0, ready: false });\n  const says = g.onRun.bind(g); g.onRun = (e) => { S.events.push(e.type); says(e); };\n  const falls = g.wipeout.bind(g); g.wipeout = (s) => { S.events.push('wipeout'); falls(s); };\n  const step = (show) => { g.last = performance.now() - 1000 / 60; g.rig.render = show ? draw : () => {}; frame(); S.t += 1 / 60; S.top = Math.max(S.top, g.ski.speed * 3.6); };\n  const near = () => { let b = 0, d = 1e9; pts.forEach((p, i) => { const q = Math.hypot(p[0] - g.skis.x, p[1] - g.skis.z); if (q < d) { d = q; b = i; } }); return b; };\n  const steer = () => {\n    const s = g.skis, v = Math.hypot(s.vx, s.vz), j = pts[Math.min(pts.length - 1, near() + 1 + Math.round(Math.max(8, v * 1.05) / 9))];\n    let d = Math.atan2(-(j[0] - s.x), -(j[1] - s.z)) - s.yaw; d = Math.atan2(Math.sin(d), Math.cos(d));\n    return Math.max(-1, Math.min(1, -d * 2.4));\n  };\n  let from = Math.round((pts.length - 1) * (cfg.from || 0));\n  let [x, z] = pts[from], n = pts[Math.min(pts.length - 1, from + 2)];\n  if (cfg.tree) { const tr = g.trees.filter((a) => a.z < -100 && a.x > 480 && a.x < 700 && g.terrain.slope(a.x, a.z) < 0.5).find((a) => !g.grid.near(a.x, a.z - 9, 3).length && !g.grid.near(a.x, a.z - 16, 3).length); x = tr.x; z = tr.z - 16; n = [tr.x, tr.z]; }\n  const yaw = Math.atan2(-(n[0] - x), -(n[1] - z));\n  P.teleport(x, z, yaw); g.toggleSkis(true); g.skis.yaw = yaw; P.camYaw(yaw);\n  if (cfg.v) { g.skis.vx = -Math.sin(yaw) * cfg.v; g.skis.vz = -Math.cos(yaw) * cfg.v; }\n  const act = () => { const t = S.t; let m = { x: cfg.tree ? 0 : steer(), y: 1 }; if (cfg.carve && t > cfg.carve) m = { x: Math.sin((t - cfg.carve) * 2.6) >= 0 ? 1 : -1, y: 0.4 }; if (cfg.stop && t > cfg.stop) m = { x: 0, y: -1 }; input.stickVec = m; };\n  const done = new Function('S', 'g', 'return ' + cfg.until);\n  // `lead` steps short of the moment first (the \"before\" frame), then up to it, held there for the picture, then on\n  const log = []; const snap = () => [S.events.length];\n  S.advance = (max, stop) => { let k = 0; while (k < max && !(stop && done(S, g))) { act(); step(false); k++; } act(); step(true); return done(S, g); };\n  if (cfg.before) S.advance(Math.round(cfg.before * 60), true); else S.advance(3600, true);\n  S.go = () => { if (S.ready) return true; if (S.advance(3600, true)) { S.advance(cfg.linger ?? 6, false); S.ready = true; setTimeout(() => S.advance(cfg.after ?? 40, false), 7000); } return S.ready; };\n  return true;\n})({\"run\": \"downhill\", \"before\": 0.6, \"until\": \"S.events.includes('start')\", \"linger\": 14, \"after\": 70})"
+    }
+   ],
+   "wait_for": {
+    "js": "window.__run && window.__run.go && window.__run.go()",
+    "timeout_ms": 30000
+   },
+   "sequence": {
+    "after_ms": 9800
+   }
+  },
+  {
+   "id": "big-carve",
+   "name": "A loaded carve at speed: over on the edge, snow flying",
+   "kind": "moment",
+   "moment": "big-carve",
+   "steps": [
+    {
+     "eval": "(async (cfg) => {\n  const nap = (ms) => new Promise((r) => setTimeout(r, ms));\n  const till = async (f, ms = 90000) => { for (const t = Date.now(); Date.now() - t < ms; await nap(100)) { try { if (f()) return true; } catch {} } throw new Error('never: ' + f); };\n  await till(() => window.patrol && document.querySelector('[data-a=new]'));\n  document.querySelector('[data-a=new]').click();\n  await till(() => window.patrol.game.p.active && window.patrol.kit().loaded);\n  const P = window.patrol, g = P.game;\n  await till(() => !document.querySelector('.chapter:not(.out)'), 20000); await nap(700);\n  P.closePanel(); g.skipIntro(); g.hud.cutRadio(); P.setTime(630);\n  const frame = g.frame.bind(g), draw = g.rig.render.bind(g.rig), input = g.input;\n  let hold = true;\n  g.frame = () => { if (!hold) frame(); };\n  const pts = g.terrain.routes.find((r) => r.route.id === cfg.run).line.pts;\n  const S = (window.__run = { t: 0, events: [], top: 0, ready: false });\n  const says = g.onRun.bind(g); g.onRun = (e) => { S.events.push(e.type); says(e); };\n  const falls = g.wipeout.bind(g); g.wipeout = (s) => { S.events.push('wipeout'); falls(s); };\n  const step = (show) => { g.last = performance.now() - 1000 / 60; g.rig.render = show ? draw : () => {}; frame(); S.t += 1 / 60; S.top = Math.max(S.top, g.ski.speed * 3.6); };\n  const near = () => { let b = 0, d = 1e9; pts.forEach((p, i) => { const q = Math.hypot(p[0] - g.skis.x, p[1] - g.skis.z); if (q < d) { d = q; b = i; } }); return b; };\n  const steer = () => {\n    const s = g.skis, v = Math.hypot(s.vx, s.vz), j = pts[Math.min(pts.length - 1, near() + 1 + Math.round(Math.max(8, v * 1.05) / 9))];\n    let d = Math.atan2(-(j[0] - s.x), -(j[1] - s.z)) - s.yaw; d = Math.atan2(Math.sin(d), Math.cos(d));\n    return Math.max(-1, Math.min(1, -d * 2.4));\n  };\n  let from = Math.round((pts.length - 1) * (cfg.from || 0));\n  let [x, z] = pts[from], n = pts[Math.min(pts.length - 1, from + 2)];\n  if (cfg.tree) { const tr = g.trees.filter((a) => a.z < -100 && a.x > 480 && a.x < 700 && g.terrain.slope(a.x, a.z) < 0.5).find((a) => !g.grid.near(a.x, a.z - 9, 3).length && !g.grid.near(a.x, a.z - 16, 3).length); x = tr.x; z = tr.z - 16; n = [tr.x, tr.z]; }\n  const yaw = Math.atan2(-(n[0] - x), -(n[1] - z));\n  P.teleport(x, z, yaw); g.toggleSkis(true); g.skis.yaw = yaw; P.camYaw(yaw);\n  if (cfg.v) { g.skis.vx = -Math.sin(yaw) * cfg.v; g.skis.vz = -Math.cos(yaw) * cfg.v; }\n  const act = () => { const t = S.t; let m = { x: cfg.tree ? 0 : steer(), y: 1 }; if (cfg.carve && t > cfg.carve) m = { x: Math.sin((t - cfg.carve) * 2.6) >= 0 ? 1 : -1, y: 0.4 }; if (cfg.stop && t > cfg.stop) m = { x: 0, y: -1 }; input.stickVec = m; };\n  const done = new Function('S', 'g', 'return ' + cfg.until);\n  // `lead` steps short of the moment first (the \"before\" frame), then up to it, held there for the picture, then on\n  const log = []; const snap = () => [S.events.length];\n  S.advance = (max, stop) => { let k = 0; while (k < max && !(stop && done(S, g))) { act(); step(false); k++; } act(); step(true); return done(S, g); };\n  if (cfg.before) S.advance(Math.round(cfg.before * 60), true); else S.advance(3600, true);\n  S.go = () => { if (S.ready) return true; if (S.advance(3600, true)) { S.advance(cfg.linger ?? 6, false); S.ready = true; setTimeout(() => S.advance(cfg.after ?? 40, false), 7000); } return S.ready; };\n  return true;\n})({\"run\": \"downhill\", \"from\": 0.3, \"v\": 22, \"before\": 0.6, \"until\": \"Math.abs(g.ski.gees) > 1.6 && Math.abs(g.skis.lean) > 0.75 && !g.skis.airborne && S.t > 1.2\", \"linger\": 6, \"after\": 45})"
+    }
+   ],
+   "wait_for": {
+    "js": "window.__run && window.__run.go && window.__run.go()",
+    "timeout_ms": 30000
+   },
+   "sequence": {
+    "after_ms": 9800
+   }
+  },
+  {
+   "id": "hockey-stop",
+   "name": "The hockey stop",
+   "kind": "moment",
+   "moment": "hockey-stop",
+   "steps": [
+    {
+     "eval": "(async (cfg) => {\n  const nap = (ms) => new Promise((r) => setTimeout(r, ms));\n  const till = async (f, ms = 90000) => { for (const t = Date.now(); Date.now() - t < ms; await nap(100)) { try { if (f()) return true; } catch {} } throw new Error('never: ' + f); };\n  await till(() => window.patrol && document.querySelector('[data-a=new]'));\n  document.querySelector('[data-a=new]').click();\n  await till(() => window.patrol.game.p.active && window.patrol.kit().loaded);\n  const P = window.patrol, g = P.game;\n  await till(() => !document.querySelector('.chapter:not(.out)'), 20000); await nap(700);\n  P.closePanel(); g.skipIntro(); g.hud.cutRadio(); P.setTime(630);\n  const frame = g.frame.bind(g), draw = g.rig.render.bind(g.rig), input = g.input;\n  let hold = true;\n  g.frame = () => { if (!hold) frame(); };\n  const pts = g.terrain.routes.find((r) => r.route.id === cfg.run).line.pts;\n  const S = (window.__run = { t: 0, events: [], top: 0, ready: false });\n  const says = g.onRun.bind(g); g.onRun = (e) => { S.events.push(e.type); says(e); };\n  const falls = g.wipeout.bind(g); g.wipeout = (s) => { S.events.push('wipeout'); falls(s); };\n  const step = (show) => { g.last = performance.now() - 1000 / 60; g.rig.render = show ? draw : () => {}; frame(); S.t += 1 / 60; S.top = Math.max(S.top, g.ski.speed * 3.6); };\n  const near = () => { let b = 0, d = 1e9; pts.forEach((p, i) => { const q = Math.hypot(p[0] - g.skis.x, p[1] - g.skis.z); if (q < d) { d = q; b = i; } }); return b; };\n  const steer = () => {\n    const s = g.skis, v = Math.hypot(s.vx, s.vz), j = pts[Math.min(pts.length - 1, near() + 1 + Math.round(Math.max(8, v * 1.05) / 9))];\n    let d = Math.atan2(-(j[0] - s.x), -(j[1] - s.z)) - s.yaw; d = Math.atan2(Math.sin(d), Math.cos(d));\n    return Math.max(-1, Math.min(1, -d * 2.4));\n  };\n  let from = Math.round((pts.length - 1) * (cfg.from || 0));\n  let [x, z] = pts[from], n = pts[Math.min(pts.length - 1, from + 2)];\n  if (cfg.tree) { const tr = g.trees.filter((a) => a.z < -100 && a.x > 480 && a.x < 700 && g.terrain.slope(a.x, a.z) < 0.5).find((a) => !g.grid.near(a.x, a.z - 9, 3).length && !g.grid.near(a.x, a.z - 16, 3).length); x = tr.x; z = tr.z - 16; n = [tr.x, tr.z]; }\n  const yaw = Math.atan2(-(n[0] - x), -(n[1] - z));\n  P.teleport(x, z, yaw); g.toggleSkis(true); g.skis.yaw = yaw; P.camYaw(yaw);\n  if (cfg.v) { g.skis.vx = -Math.sin(yaw) * cfg.v; g.skis.vz = -Math.cos(yaw) * cfg.v; }\n  const act = () => { const t = S.t; let m = { x: cfg.tree ? 0 : steer(), y: 1 }; if (cfg.carve && t > cfg.carve) m = { x: Math.sin((t - cfg.carve) * 2.6) >= 0 ? 1 : -1, y: 0.4 }; if (cfg.stop && t > cfg.stop) m = { x: 0, y: -1 }; input.stickVec = m; };\n  const done = new Function('S', 'g', 'return ' + cfg.until);\n  // `lead` steps short of the moment first (the \"before\" frame), then up to it, held there for the picture, then on\n  const log = []; const snap = () => [S.events.length];\n  S.advance = (max, stop) => { let k = 0; while (k < max && !(stop && done(S, g))) { act(); step(false); k++; } act(); step(true); return done(S, g); };\n  if (cfg.before) S.advance(Math.round(cfg.before * 60), true); else S.advance(3600, true);\n  S.go = () => { if (S.ready) return true; if (S.advance(3600, true)) { S.advance(cfg.linger ?? 6, false); S.ready = true; setTimeout(() => S.advance(cfg.after ?? 40, false), 7000); } return S.ready; };\n  return true;\n})({\"run\": \"downhill\", \"from\": 0.45, \"v\": 26, \"stop\": 0.8, \"before\": 0.8, \"until\": \"g.ski.skid > 0.9\", \"linger\": 22, \"after\": 70})"
+    }
+   ],
+   "wait_for": {
+    "js": "window.__run && window.__run.go && window.__run.go()",
+    "timeout_ms": 30000
+   },
+   "sequence": {
+    "after_ms": 9800
+   }
+  },
+  {
+   "id": "wipeout",
+   "name": "The instant of a wipeout, square into a tree",
+   "kind": "fail",
+   "steps": [
+    {
+     "eval": "(async (cfg) => {\n  const nap = (ms) => new Promise((r) => setTimeout(r, ms));\n  const till = async (f, ms = 90000) => { for (const t = Date.now(); Date.now() - t < ms; await nap(100)) { try { if (f()) return true; } catch {} } throw new Error('never: ' + f); };\n  await till(() => window.patrol && document.querySelector('[data-a=new]'));\n  document.querySelector('[data-a=new]').click();\n  await till(() => window.patrol.game.p.active && window.patrol.kit().loaded);\n  const P = window.patrol, g = P.game;\n  await till(() => !document.querySelector('.chapter:not(.out)'), 20000); await nap(700);\n  P.closePanel(); g.skipIntro(); g.hud.cutRadio(); P.setTime(630);\n  const frame = g.frame.bind(g), draw = g.rig.render.bind(g.rig), input = g.input;\n  let hold = true;\n  g.frame = () => { if (!hold) frame(); };\n  const pts = g.terrain.routes.find((r) => r.route.id === cfg.run).line.pts;\n  const S = (window.__run = { t: 0, events: [], top: 0, ready: false });\n  const says = g.onRun.bind(g); g.onRun = (e) => { S.events.push(e.type); says(e); };\n  const falls = g.wipeout.bind(g); g.wipeout = (s) => { S.events.push('wipeout'); falls(s); };\n  const step = (show) => { g.last = performance.now() - 1000 / 60; g.rig.render = show ? draw : () => {}; frame(); S.t += 1 / 60; S.top = Math.max(S.top, g.ski.speed * 3.6); };\n  const near = () => { let b = 0, d = 1e9; pts.forEach((p, i) => { const q = Math.hypot(p[0] - g.skis.x, p[1] - g.skis.z); if (q < d) { d = q; b = i; } }); return b; };\n  const steer = () => {\n    const s = g.skis, v = Math.hypot(s.vx, s.vz), j = pts[Math.min(pts.length - 1, near() + 1 + Math.round(Math.max(8, v * 1.05) / 9))];\n    let d = Math.atan2(-(j[0] - s.x), -(j[1] - s.z)) - s.yaw; d = Math.atan2(Math.sin(d), Math.cos(d));\n    return Math.max(-1, Math.min(1, -d * 2.4));\n  };\n  let from = Math.round((pts.length - 1) * (cfg.from || 0));\n  let [x, z] = pts[from], n = pts[Math.min(pts.length - 1, from + 2)];\n  if (cfg.tree) { const tr = g.trees.filter((a) => a.z < -100 && a.x > 480 && a.x < 700 && g.terrain.slope(a.x, a.z) < 0.5).find((a) => !g.grid.near(a.x, a.z - 9, 3).length && !g.grid.near(a.x, a.z - 16, 3).length); x = tr.x; z = tr.z - 16; n = [tr.x, tr.z]; }\n  const yaw = Math.atan2(-(n[0] - x), -(n[1] - z));\n  P.teleport(x, z, yaw); g.toggleSkis(true); g.skis.yaw = yaw; P.camYaw(yaw);\n  if (cfg.v) { g.skis.vx = -Math.sin(yaw) * cfg.v; g.skis.vz = -Math.cos(yaw) * cfg.v; }\n  const act = () => { const t = S.t; let m = { x: cfg.tree ? 0 : steer(), y: 1 }; if (cfg.carve && t > cfg.carve) m = { x: Math.sin((t - cfg.carve) * 2.6) >= 0 ? 1 : -1, y: 0.4 }; if (cfg.stop && t > cfg.stop) m = { x: 0, y: -1 }; input.stickVec = m; };\n  const done = new Function('S', 'g', 'return ' + cfg.until);\n  // `lead` steps short of the moment first (the \"before\" frame), then up to it, held there for the picture, then on\n  const log = []; const snap = () => [S.events.length];\n  S.advance = (max, stop) => { let k = 0; while (k < max && !(stop && done(S, g))) { act(); step(false); k++; } act(); step(true); return done(S, g); };\n  if (cfg.before) S.advance(Math.round(cfg.before * 60), true); else S.advance(3600, true);\n  S.go = () => { if (S.ready) return true; if (S.advance(3600, true)) { S.advance(cfg.linger ?? 6, false); S.ready = true; setTimeout(() => S.advance(cfg.after ?? 40, false), 7000); } return S.ready; };\n  return true;\n})({\"run\": \"piste\", \"tree\": 1, \"v\": 17, \"before\": 0.1, \"until\": \"S.events.includes('wipeout')\", \"linger\": 10})"
+    }
+   ],
+   "wait_for": {
+    "js": "window.__run && window.__run.go && window.__run.go() && window.patrol.game.tricks.recoverT > 0",
+    "timeout_ms": 30000
+   },
+   "settle_ms": 400
+  },
+  {
+   "id": "finish",
+   "name": "Through the finish: the time, the top speed",
+   "kind": "results",
+   "steps": [
+    {
+     "eval": "(async (cfg) => {\n  const nap = (ms) => new Promise((r) => setTimeout(r, ms));\n  const till = async (f, ms = 90000) => { for (const t = Date.now(); Date.now() - t < ms; await nap(100)) { try { if (f()) return true; } catch {} } throw new Error('never: ' + f); };\n  await till(() => window.patrol && document.querySelector('[data-a=new]'));\n  document.querySelector('[data-a=new]').click();\n  await till(() => window.patrol.game.p.active && window.patrol.kit().loaded);\n  const P = window.patrol, g = P.game;\n  await till(() => !document.querySelector('.chapter:not(.out)'), 20000); await nap(700);\n  P.closePanel(); g.skipIntro(); g.hud.cutRadio(); P.setTime(630);\n  const frame = g.frame.bind(g), draw = g.rig.render.bind(g.rig), input = g.input;\n  let hold = true;\n  g.frame = () => { if (!hold) frame(); };\n  const pts = g.terrain.routes.find((r) => r.route.id === cfg.run).line.pts;\n  const S = (window.__run = { t: 0, events: [], top: 0, ready: false });\n  const says = g.onRun.bind(g); g.onRun = (e) => { S.events.push(e.type); says(e); };\n  const falls = g.wipeout.bind(g); g.wipeout = (s) => { S.events.push('wipeout'); falls(s); };\n  const step = (show) => { g.last = performance.now() - 1000 / 60; g.rig.render = show ? draw : () => {}; frame(); S.t += 1 / 60; S.top = Math.max(S.top, g.ski.speed * 3.6); };\n  const near = () => { let b = 0, d = 1e9; pts.forEach((p, i) => { const q = Math.hypot(p[0] - g.skis.x, p[1] - g.skis.z); if (q < d) { d = q; b = i; } }); return b; };\n  const steer = () => {\n    const s = g.skis, v = Math.hypot(s.vx, s.vz), j = pts[Math.min(pts.length - 1, near() + 1 + Math.round(Math.max(8, v * 1.05) / 9))];\n    let d = Math.atan2(-(j[0] - s.x), -(j[1] - s.z)) - s.yaw; d = Math.atan2(Math.sin(d), Math.cos(d));\n    return Math.max(-1, Math.min(1, -d * 2.4));\n  };\n  let from = Math.round((pts.length - 1) * (cfg.from || 0));\n  let [x, z] = pts[from], n = pts[Math.min(pts.length - 1, from + 2)];\n  if (cfg.tree) { const tr = g.trees.filter((a) => a.z < -100 && a.x > 480 && a.x < 700 && g.terrain.slope(a.x, a.z) < 0.5).find((a) => !g.grid.near(a.x, a.z - 9, 3).length && !g.grid.near(a.x, a.z - 16, 3).length); x = tr.x; z = tr.z - 16; n = [tr.x, tr.z]; }\n  const yaw = Math.atan2(-(n[0] - x), -(n[1] - z));\n  P.teleport(x, z, yaw); g.toggleSkis(true); g.skis.yaw = yaw; P.camYaw(yaw);\n  if (cfg.v) { g.skis.vx = -Math.sin(yaw) * cfg.v; g.skis.vz = -Math.cos(yaw) * cfg.v; }\n  const act = () => { const t = S.t; let m = { x: cfg.tree ? 0 : steer(), y: 1 }; if (cfg.carve && t > cfg.carve) m = { x: Math.sin((t - cfg.carve) * 2.6) >= 0 ? 1 : -1, y: 0.4 }; if (cfg.stop && t > cfg.stop) m = { x: 0, y: -1 }; input.stickVec = m; };\n  const done = new Function('S', 'g', 'return ' + cfg.until);\n  // `lead` steps short of the moment first (the \"before\" frame), then up to it, held there for the picture, then on\n  const log = []; const snap = () => [S.events.length];\n  S.advance = (max, stop) => { let k = 0; while (k < max && !(stop && done(S, g))) { act(); step(false); k++; } act(); step(true); return done(S, g); };\n  if (cfg.before) S.advance(Math.round(cfg.before * 60), true); else S.advance(3600, true);\n  S.go = () => { if (S.ready) return true; if (S.advance(3600, true)) { S.advance(cfg.linger ?? 6, false); S.ready = true; setTimeout(() => S.advance(cfg.after ?? 40, false), 7000); } return S.ready; };\n  return true;\n})({\"run\": \"downhill\", \"before\": 20, \"until\": \"S.events.includes('finish')\", \"linger\": 12})"
+    }
+   ],
+   "wait_for": {
+    "js": "window.__run && window.__run.go && window.__run.go() && /km\\/h/.test(document.querySelector('.trickpop.on')?.textContent ?? '')",
+    "timeout_ms": 30000
+   },
+   "settle_ms": 400
+  }
+ ]
+}

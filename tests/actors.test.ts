@@ -4,7 +4,8 @@ import { buildColliders, HQ, HQ_SHIFT, SPOTS } from '../src/world/station';
 import { Colliders } from '../src/world/colliders';
 import type { Terrain } from '../src/world/terrain';
 import { newWalker, stepWalker, RUN } from '../src/actors/walker';
-import { newGlider, stepGlider, SLED, SKIS, glideSpeed, forwardSpeed, skiThrottle } from '../src/actors/glide';
+import { newGlider, stepGlider, SLED, glideSpeed, forwardSpeed, skiThrottle } from '../src/actors/glide';
+import { newSki, stepSkis } from '../src/actors/ski';
 import { newHeli, stepHeli, HELI, heliAgl } from '../src/actors/heli';
 import { newHusky, stepHusky, startTrack, pet, PET_REACH } from '../src/actors/husky';
 import { pad } from '../src/world/places';
@@ -156,16 +157,19 @@ describe('the snowmobile', () => {
 describe('skis', () => {
   it('pick up speed down the Tannberg run without power', () => {
     const g = newGlider(560, -250, Math.PI, t);
-    for (let i = 0; i < 60 * 5; i++) stepGlider(g, SKIS, 0, 0, dt, t, solid, null);
+    const k = newSki();
+    for (let i = 0; i < 60 * 5; i++) stepSkis(g, k, { steer: 0, throttle: 0 }, dt, t, solid, null);
     expect(glideSpeed(g)).toBeGreaterThan(6);
   });
 
-  it('snowplough slows you down', () => {
+  it('pulling back slows you down', () => {
     const a = newGlider(560, -250, Math.PI, t);
     const b = newGlider(560, -250, Math.PI, t);
+    const ka = newSki();
+    const kb = newSki();
     for (let i = 0; i < 60 * 4; i++) {
-      stepGlider(a, SKIS, 0, 0, dt, t, solid, null);
-      stepGlider(b, SKIS, 0, -1, dt, t, solid, null);
+      stepSkis(a, ka, { steer: 0, throttle: 0 }, dt, t, solid, null);
+      stepSkis(b, kb, { steer: 0, throttle: -1 }, dt, t, solid, null);
     }
     expect(glideSpeed(b)).toBeLessThan(glideSpeed(a));
   });
@@ -226,6 +230,25 @@ describe('Koda', () => {
     expect(found).toBe(true);
   });
 
+  it('never runs through the camera when you ski away at speed', () => {
+    const empty = new Colliders();
+    const o = { x: 0, z: 200, yaw: 0, speed: 0 };
+    const d = newHusky(1.4, 202, t);
+    let nearest = Infinity;
+    for (let i = 0; i < 60 * 14; i++) {
+      o.speed = Math.min(45, o.speed + 7 * dt);
+      o.z -= o.speed * dt;
+      stepHusky(d, o, dt, t, empty, []);
+      // the ski camera sits about 7 m behind you
+      if (o.speed > 8) nearest = Math.min(nearest, Math.hypot(d.x - o.x, d.z - (o.z + 7)));
+    }
+    expect(nearest).toBeGreaterThan(3.2);
+    // and Koda comes back to you once you stop
+    o.speed = 0;
+    for (let i = 0; i < 60 * 12; i++) stepHusky(d, o, dt, t, empty, []);
+    expect(Math.hypot(d.x - o.x, d.z - o.z)).toBeLessThan(4);
+  });
+
   it('is happy when petted', () => {
     const d = newHusky(HQ.x, HQ.z, t);
     pet(d);
@@ -249,24 +272,25 @@ describe('Koda', () => {
   });
 });
 
-describe('the snowplough on the keys', () => {
-  // an even pitch falling away along -z, steep enough (0.33) that a 62% plough only matches gravity
+describe('the hockey stop on the keys', () => {
+  // an even pitch falling away along -z, as steep as the steepest groomed runs
   const grade = 0.33;
   const l = Math.hypot(grade, 1);
   const pitch = { height: (_x: number, z: number) => 100 + grade * z, normal: () => ({ x: 0, y: 1 / l, z: -grade / l }), surface: () => 'packed', inBounds: () => true } as unknown as Terrain;
-  const plough = (throttle: number) => {
+  const stopAt = (throttle: number) => {
     const g = newGlider(0, 0, 0, pitch);
     g.vz = -9;
-    for (let i = 0; i < 60 * 6; i++) stepGlider(g, SKIS, 0, throttle, 1 / 60, pitch, new Colliders(), null);
+    const k = newSki();
+    for (let i = 0; i < 60 * 6; i++) stepSkis(g, k, { steer: 0, throttle }, 1 / 60, pitch, new Colliders(), null);
     return glideSpeed(g);
   };
 
-  it('S is a full snowplough, as a stick pulled right back is, so a skier on the keys can stop on a steep pitch', () => {
-    // the keys give 0.62 without Shift: at that the skier never comes to a stop
-    expect(plough(-0.62)).toBeGreaterThan(5);
+  it('S is a full stop, as a stick pulled right back is, so a skier on the keys can stop on a steep pitch', () => {
+    // a little stick back only checks the speed; the keys give 0.62 without Shift, and S means stop
+    expect(stopAt(-0.2)).toBeGreaterThan(5);
     expect(skiThrottle(-0.62, true, 0)).toBe(-1);
-    expect(plough(skiThrottle(-0.62, true, 0))).toBeLessThan(1);
-    // a stick is taken as it is; pushing forward, or a butter's press, is not a plough
+    expect(stopAt(skiThrottle(-0.62, true, 0))).toBeLessThan(1);
+    // a stick is taken as it is; pushing forward, or a butter's press, is not a stop
     expect(skiThrottle(-0.5, false, 0)).toBe(-0.5);
     expect(skiThrottle(0.62, false, 0)).toBe(0.62);
     expect(skiThrottle(-0.62, true, 0.8)).toBe(0);

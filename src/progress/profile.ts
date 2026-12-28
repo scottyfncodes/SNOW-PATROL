@@ -6,6 +6,7 @@ import type { ControlDay } from '../missions/control';
 import { newStreak, type DayState, type Streak } from '../missions/patrolDay';
 import { FIELD_IDS, type FieldId } from '../game/coach';
 import { mulberry32 } from '../sim/noise';
+import type { RunBest } from '../actors/runClock';
 import type { QualitySetting } from '../render/rig';
 import type { MissionRun } from '../missions/runner';
 import { newWeather, type WeatherState } from '../world/weather';
@@ -81,6 +82,8 @@ export interface Profile {
   /** tricks on skis: every clean landing's points, and the best single jump */
   trickPoints: number;
   trickBest: number;
+  /** best times on the timed runs, by course */
+  runs: Record<string, RunBest>;
   /** Koda's bond (0..100), treats in your pocket, and pets that counted today (and which day) */
   bond: number;
   treats: number;
@@ -136,6 +139,7 @@ export function newProfile(): Profile {
     settings: { volMaster: DEFAULT_MIX.master, volMusic: DEFAULT_MIX.music, volSfx: DEFAULT_MIX.sfx, muted: false, look: 1, invertY: false, quality: 'auto', vibrate: true, heliAssist: false, sledAssist: false, routeLine: false },
     trickPoints: 0,
     trickBest: 0,
+    runs: {},
     bond: 10,
     treats: 0,
     pets: { day: 0, n: 0 },
@@ -212,6 +216,9 @@ export function migrate(raw: unknown): Profile {
   if (!Number.isFinite(p.cleanReads)) p.cleanReads = 0;
   if (!Number.isFinite(p.trickPoints)) p.trickPoints = 0;
   if (!Number.isFinite(p.trickBest)) p.trickBest = 0;
+  const runs: Record<string, RunBest> = {};
+  for (const [id, b] of Object.entries(p.runs && typeof p.runs === 'object' ? p.runs : {})) if (b && Number.isFinite(b.t) && b.t > 0 && Number.isFinite(b.split)) runs[id] = { t: b.t, split: b.split };
+  p.runs = runs;
   // Koda's bond starts where the affection the old save built up puts it
   if (!Number.isFinite((raw as Partial<Profile>).bond)) p.bond = Math.min(60, 10 + Math.floor((Number.isFinite(p.affection) ? p.affection : 0) / 3));
   p.bond = Math.max(0, Math.min(100, p.bond));

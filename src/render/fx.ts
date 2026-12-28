@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { NOISE_GLSL } from './shaderChunks';
 import type { Terrain } from '../world/terrain';
 import { airLight } from './snowLight';
 
@@ -18,19 +19,27 @@ const PARTICLE_VERT = /* glsl */ `
   varying vec3 vColor;
   varying vec2 vCell;
   varying float vLit;
+  varying float vGrain;
   uniform float uScale;
   void main() {
     vAlpha = aAlpha;
     vColor = aColor;
     // snow and smoke take the light of the hour; fire and flash are their own
-    vLit = 1.0 - step(1.5, aKind);
+    vLit = 1.0 - step(1.5, aKind) * step(aKind, 3.5);
+    // a clump of grains: drawn, not from the atlas; the fraction is its seed
+    vGrain = aKind > 3.5 ? fract(aKind) + 0.001 : 0.0;
     // which flipbook frame: a quadrant per kind, 4x4 frames each, played once over the particle's life
     float frame = min(15.0, floor(aAge * 16.0));
     vec2 quad = vec2(mod(aKind, 2.0), floor(aKind / 2.0));
     vCell = quad * 4.0 + vec2(mod(frame, 4.0), floor(frame / 4.0));
     vec4 mv = modelViewMatrix * vec4(position, 1.0);
     gl_PointSize = aSize * uScale / max(0.5, -mv.z);
+    // snow thrown at the lens: thin it out as it gets close, so it never whites out the view
+    vAlpha *= smoothstep(0.7, 3.4, -mv.z);
     gl_Position = projectionMatrix * mv;
+    // a puff has depth: it is tested by its near side, so the snow it sits on does not slice it in half
+    vec4 nearSide = projectionMatrix * vec4(mv.xy, min(mv.z + aSize * 0.6, -0.3), 1.0);
+    gl_Position.z = nearSide.z / nearSide.w * gl_Position.w;
   }
 `;
 const PARTICLE_FRAG = /* glsl */ `
@@ -38,6 +47,7 @@ const PARTICLE_FRAG = /* glsl */ `
   varying vec3 vColor;
   varying vec2 vCell;
   varying float vLit;
+  varying float vGrain;
   uniform vec3 uLit;
   uniform vec3 uShade;
   uniform vec3 uFogColor;
@@ -51,7 +61,17 @@ const PARTICLE_FRAG = /* glsl */ `
     if (r > 0.5) discard;
     vec3 col = vColor;
     float a;
-    if (uUseAtlas > 0.5) {
+    if (vGrain > 0.0) {
+      // nine crystals and crumbs, scattered by the seed
+      float g = 0.0;
+      for (int i = 0; i < 9; i++) {
+        vec3 h = fract(sin(vec3(float(i) + 1.0) * vec3(12.9898, 78.233, 37.719) * (vGrain + 0.13)) * 43758.5453);
+        vec2 q = d - (h.xy - 0.5) * 0.8;
+        float rad = 0.02 + 0.05 * h.z * h.z;
+        g += smoothstep(rad, rad * 0.45, length(q));
+      }
+      a = min(1.0, g) * vAlpha;
+    } else if (uUseAtlas > 0.5) {
       vec4 t = texture2D(uAtlas, (vCell + gl_PointCoord) / 8.0);
       col *= t.rgb;
       a = t.a * vAlpha;
@@ -68,7 +88,7 @@ const PARTICLE_FRAG = /* glsl */ `
 `;
 
 /** Flipbook quadrants in public/fx/kessel-fx.png (art/fx/build_fx.py). */
-export const FX_KIND = { puff: 0, powder: 1, blast: 2, fire: 3 } as const;
+export const FX_KIND = { puff: 0, powder: 1, blast: 2, fire: 3, /** thrown snow: a clump of crystals, drawn by the shader */ grain: 4 } as const;
 export type FxKind = (typeof FX_KIND)[keyof typeof FX_KIND];
 
 interface P {
@@ -184,6 +204,7 @@ export class Particles {
     p.drag = opts.drag ?? 1.5;
     p.rise = opts.rise ?? -4;
     p.kind = opts.kind ?? FX_KIND.puff;
+    if (p.kind === FX_KIND.grain) p.kind += Math.random() * 0.98;
   }
 
   /** A burst of powder (sled spray, a landing, a fall). */
@@ -399,9 +420,12 @@ export class Snowfall {
   }
 }
 
-const ORDER = [0, 2, 1, 1, 2, 3];
+const ORDER = [0, 1, 2, 1, 3, 2];
 
 /** Ribbons pressed into the snow. Each source lays down quads; old ones fade and are reused. */
+/** the shade in the bottom of a track: cobalt over whatever the snow is */
+const TRACK = new THREE.Color(0x6f8cc4);
+
 export class Tracks {
   readonly mesh: THREE.Mesh;
   private pos: Float32Array;
@@ -409,25 +433,66 @@ export class Tracks {
   private ages: Float32Array;
   private head = 0;
   private last = new Map<string, { lx: number; lz: number; rx: number; rz: number; y1: number; y2: number; x: number; z: number }>();
+  /** the quad each ribbon is still drawing out, so a track always reaches the ski that is cutting it */
+  private live = new Map<string, number>();
   /** seconds a track lasts (fresh snow fills them in faster) */
   life = 240;
   private readonly quad = new Float32Array(12);
+  /** how deep each quad was pressed (its darkness, 0..1) */
+  private depth: Float32Array;
 
   constructor(private terrain: Terrain, private max = 1600) {
+    this.depth = new Float32Array(max);
     this.pos = new Float32Array(max * 6 * 3);
     this.col = new Float32Array(max * 6 * 4);
     this.ages = new Float32Array(max).fill(1e9);
     const geo = new THREE.BufferGeometry();
     geo.setAttribute('position', new THREE.BufferAttribute(this.pos, 3).setUsage(THREE.DynamicDrawUsage));
     geo.setAttribute('color', new THREE.BufferAttribute(this.col, 4).setUsage(THREE.DynamicDrawUsage));
-    const mat = new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
+    // a groove is snow in its own shade: it multiplies whatever light the snow has, so a track reads in sun,
+    // in shadow and by moonlight alike, and never glows
+    const mat = new THREE.MeshBasicMaterial({
+      vertexColors: true,
+      transparent: true,
+      depthWrite: false,
+      polygonOffset: true,
+      polygonOffsetFactor: -2,
+      polygonOffsetUnits: -2,
+      toneMapped: false,
+      fog: false,
+      blending: THREE.CustomBlending,
+      blendSrc: THREE.ZeroFactor,
+      blendDst: THREE.SrcColorFactor,
+      // (the canvas keeps its own alpha: the page must not show through a track)
+      blendSrcAlpha: THREE.ZeroFactor,
+      blendDstAlpha: THREE.OneFactor,
+    });
+    mat.onBeforeCompile = (sh) => {
+      sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute float aAcross;\nvarying float vAcross;\nvarying vec2 vTP;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvAcross = aAcross;\nvTP = position.xz;');
+      sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>\n${NOISE_GLSL}\nvarying float vAcross;\nvarying vec2 vTP;`).replace(
+        '#include <dithering_fragment>',
+        `#include <dithering_fragment>
+        {
+          // soft shoulders, the deepest shade in the middle, and the snow's own crumbs breaking it up
+          float across = abs(vAcross);
+          float groove = 1.0 - smoothstep(0.35, 1.0, across);
+          float crumb = eNoise2(vTP * 9.0) * 0.6 + eNoise2(vTP * 26.0) * 0.4;
+          groove *= 0.62 + 0.62 * smoothstep(0.2, 0.8, crumb);
+          gl_FragColor.rgb = mix(vec3(1.0), gl_FragColor.rgb, clamp(groove * vColor.a, 0.0, 1.0));
+        }`,
+      );
+    };
+    mat.customProgramCacheKey = () => 'snow-tracks';
+    const across = new Float32Array(max * 6);
+    for (let i = 0; i < across.length; i++) across[i] = ORDER[i % 6] % 2 ? 1 : -1;
+    geo.setAttribute('aAcross', new THREE.BufferAttribute(across, 1));
     this.mesh = new THREE.Mesh(geo, mat);
     this.mesh.frustumCulled = false;
     this.mesh.renderOrder = 1;
   }
 
-  /** Lay track from `id` at (x, z) heading (fx, fz), `half` the ribbon half width, `offset` sideways. */
-  add(id: string, x: number, z: number, fx: number, fz: number, half: number, offset = 0, depth = 0.35) {
+  /** Lay track from `id` at (x, z) heading (fx, fz), `half` the ribbon half width, `offset` sideways, a quad every `gap` metres. */
+  add(id: string, x: number, z: number, fx: number, fz: number, half: number, offset = 0, depth = 0.35, gap = 0.6) {
     const rx = -fz;
     const rz = fx;
     const cx = x + rx * offset;
@@ -442,11 +507,14 @@ export class Tracks {
     this.last.set(id, { lx, lz, rx: qx, rz: qz, y1, y2, x: cx, z: cz });
     if (!prev) return;
     const d = Math.hypot(cx - prev.x, cz - prev.z);
-    if (d < 0.6) {
-      this.last.set(id, prev);
-      return;
-    }
+    let slot = this.live.get(id);
+    this.live.delete(id);
     if (d > 6) return;
+    slot ??= this.claim();
+    if (d < gap) {
+      this.last.set(id, prev);
+      this.live.set(id, slot);
+    }
     const v = this.quad;
     v[0] = prev.lx;
     v[1] = prev.y1;
@@ -460,7 +528,7 @@ export class Tracks {
     v[9] = qx;
     v[10] = y2;
     v[11] = qz;
-    this.put(depth);
+    this.put(slot, depth);
   }
 
   /**
@@ -488,12 +556,18 @@ export class Tracks {
     v[9] = tx + rx * half;
     v[10] = y;
     v[11] = tz + rz * half;
-    this.put(depth);
+    this.put(this.claim(), depth);
   }
 
-  private put(depth: number) {
+  /** the next quad to use: the oldest one */
+  private claim() {
     const i = this.head;
     this.head = (this.head + 1) % this.max;
+    return i;
+  }
+
+  private put(i: number, depth: number) {
+    this.depth[i] = depth;
     this.ages[i] = 0;
     const v = this.quad;
     for (let k = 0; k < 6; k++) {
@@ -503,9 +577,9 @@ export class Tracks {
       this.pos[o + 1] = v[s + 1];
       this.pos[o + 2] = v[s + 2];
       const c = (i * 6 + k) * 4;
-      this.col[c] = 0.62;
-      this.col[c + 1] = 0.7;
-      this.col[c + 2] = 0.82;
+      this.col[c] = TRACK.r;
+      this.col[c + 1] = TRACK.g;
+      this.col[c + 2] = TRACK.b;
       this.col[c + 3] = depth;
     }
   }
@@ -513,6 +587,7 @@ export class Tracks {
   /** Smooth snow again (a new patrol). */
   clear() {
     this.last.clear();
+    this.live.clear();
     this.ages.fill(1e9);
     this.pos.fill(0);
     this.col.fill(0);
@@ -523,6 +598,7 @@ export class Tracks {
   /** Stop a ribbon (so the next one does not join it). */
   lift(id: string) {
     this.last.delete(id);
+    this.live.delete(id);
   }
 
   update(dt: number, snowfall: number) {
@@ -531,7 +607,7 @@ export class Tracks {
       if (this.ages[i] > 1e8) continue;
       this.ages[i] += dt;
       const a = this.ages[i] > life ? 0 : 1 - this.ages[i] / life;
-      for (let k = 0; k < 6; k++) this.col[(i * 6 + k) * 4 + 3] = Math.min(this.col[(i * 6 + k) * 4 + 3], 0.35 * a + 0.0001);
+      for (let k = 0; k < 6; k++) this.col[(i * 6 + k) * 4 + 3] = this.depth[i] * Math.min(1, a * 2);
       if (a <= 0) {
         this.ages[i] = 1e9;
         for (let k = 0; k < 6; k++) this.pos.fill(0, (i * 6 + k) * 3, (i * 6 + k) * 3 + 3);

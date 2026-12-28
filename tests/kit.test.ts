@@ -3,16 +3,18 @@ import { describe, expect, it } from 'vitest';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { getTerrain } from '../src/world/terrain';
-import { plantForest, TreeGrid } from '../src/world/forest';
+import { clearRuns, layForest, TreeGrid } from '../src/world/forest';
 import { BADGES } from '../src/progress/catalog';
 import { CHARGE_SPOTS, LAKE, PADS } from '../src/world/places';
 import { buildColliders, SPOTS } from '../src/world/station';
 import { KIT_IDS, kitObstacles, PATROL_PROPS, scatterKit } from '../src/world/scatter';
 import { flattenScene, weather } from '../src/render/kitView';
+import { bake, box } from '../src/render/kit';
 
 const t = getTerrain();
-const trees = plantForest(t, 0.55);
-const kit = scatterKit(t, trees, 0.55);
+const forest = layForest(t, 0.55);
+const trees = clearRuns(t, forest);
+const kit = scatterKit(t, forest, 0.55);
 
 function load(id: string): Promise<THREE.Group> {
   const buf = readFileSync(`public/models/${id}.glb`);
@@ -106,7 +108,7 @@ describe('weathered stone', () => {
 
 describe('where the kit goes', () => {
   it('places the same world every time', () => {
-    const again = scatterKit(t, trees, 0.55);
+    const again = scatterKit(t, forest, 0.55);
     expect(again.length).toBe(kit.length);
     expect(again[17]).toEqual(kit[17]);
   });
@@ -150,5 +152,16 @@ describe('where the kit goes', () => {
     const grid = new TreeGrid([...trees, ...kitObstacles(kit)]);
     const crag = kit.find((p) => p.kind === 'rs_crag_a')!;
     expect(grid.near(crag.x, crag.z, 0.5).length).toBeGreaterThan(0);
+  });
+});
+
+describe('baking a place into a few meshes', () => {
+  it('casts shadows, but not from sheer things such as safety netting', () => {
+    const net = new THREE.MeshLambertMaterial();
+    net.userData.sheer = true;
+    const g = new THREE.Group().add(box(1, 1, 1, 0xffffff), new THREE.Mesh(new THREE.PlaneGeometry(4, 2), net));
+    const meshes = bake(g).children as THREE.Mesh[];
+    expect(meshes.length).toBe(2);
+    for (const m of meshes) expect(m.castShadow).toBe(m.material !== net);
   });
 });

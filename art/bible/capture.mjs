@@ -164,9 +164,11 @@ async function at(page, name, kind, s, note, wait = 2600) {
   }
   if (want('ui-chapter')) {
     await stage(page, { x: 415, z: 304, yaw: 0.35, minute: 9 * 60 + 30 });
-    await G(() => window.patrol.accept('rounds'));
+    // the card fades on a timer a slow renderer can miss: a copy of it stays up for the picture
+    await G(() => { window.patrol.accept('rounds'); const card = document.querySelector('.chapter'); card.replaceWith(card.cloneNode(true)); });
     await page.waitForTimeout(900);
     await shot(page, 'ui-chapter', 'ui', 'Chapter card on accepting a call');
+    await G(() => document.querySelector('.chapter')?.remove());
     await page.waitForTimeout(4000);
   }
   await G(() => { const p = window.patrol.profile(); if (p.settings) p.settings.routeLine = true; window.patrol.apply && window.patrol.apply(); });
@@ -191,6 +193,39 @@ async function at(page, name, kind, s, note, wait = 2600) {
     await G(() => { const g = window.patrol.game; g.cam.__dist = null; });
     await G(() => window.patrol.game.dismount());
     await page.waitForTimeout(800);
+  }
+  // the Weisskopf Downhill: two real seconds of skiing between the gates, stepped by hand at 60 Hz
+  if (want('env-downhill')) {
+    await G(() => {
+      const P = window.patrol, g = P.game;
+      const pts = g.terrain.routes.find((r) => r.route.id === 'downhill').line.pts;
+      const near = () => pts.reduce((b, p, i) => (Math.hypot(p[0] - g.skis.x, p[1] - g.skis.z) < Math.hypot(pts[b][0] - g.skis.x, pts[b][1] - g.skis.z) ? i : b), 0);
+      const aim = (i, k) => Math.atan2(-(pts[Math.min(pts.length - 1, i + k)][0] - g.skis.x), -(pts[Math.min(pts.length - 1, i + k)][1] - g.skis.z));
+      P.setTime(10 * 60 + 30);
+      const at = pts[Math.round(pts.length * 0.5)];
+      P.teleport(at[0], at[1], 0);
+      g.toggleSkis(true);
+      P.dogTo(-600, 600);
+      g.skis.yaw = aim(near(), 2);
+      g.skis.vx = -Math.sin(g.skis.yaw) * 20;
+      g.skis.vz = -Math.cos(g.skis.yaw) * 20;
+      P.camYaw(g.skis.yaw);
+      const draw = g.rig.render.bind(g.rig);
+      for (let f = 0; f < 120; f++) {
+        const d = aim(near(), 4) - g.skis.yaw;
+        const t = f > 85 ? 0.9 : -Math.atan2(Math.sin(d), Math.cos(d)) * 2;
+        g.input.stickVec = { x: Math.max(-1, Math.min(1, t)), y: 0.5 };
+        g.last = performance.now() - 1000 / 60;
+        g.rig.render = f < 119 ? () => {} : draw;
+        g.frame();
+      }
+      // held there: the clock stands still until the picture is taken
+      g.input.stickVec = { x: 0, y: 0 };
+      g.frame = () => {};
+    });
+    await shot(page, 'env-downhill', 'env', 'The Weisskopf Downhill on skis: gates, nets, tracks in the groomed snow');
+    await G(() => { const g = window.patrol.game; delete g.frame; delete g.rig.render; g.toggleSkis(false); });
+    await page.waitForTimeout(500);
   }
   if (['ui-hud-heli', 'env-heli', 'env-air-hollin', 'env-air-tannberg', 'env-air-bowl', 'env-air-lake', 'env-air-station'].some(want)) {
     await G(() => window.patrol.game.mountHeli(true));

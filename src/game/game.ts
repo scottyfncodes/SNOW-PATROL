@@ -12,7 +12,7 @@ import { coach, FIELD_IDS, fieldCoach, fieldLearned, learned, type CoachId, type
 import type { GameSnapshot } from './snapshot';
 import { TitleScreen } from '../ui/title';
 import { RoadNet, trimWay, wayTo, type Way } from '../world/routing';
-import { cleanLanding, forwardSpeed, glideSpeed, newGlider, SKIS, skiThrottle, SLED, sledThrottle, stepGlider, type Glider } from '../actors/glide';
+import { cleanLanding, forwardSpeed, glideSpeed, newGlider, skiSteer, skiThrottle, SLED, sledThrottle, stepGlider, type Glider } from '../actors/glide';
 import { HELI, heliAgl, newHeli, stepHeli, type Heli } from '../actors/heli';
 import { newTricks, stepTricks, TRICK, type TrickState } from '../actors/tricks';
 import { crouchOf, newJump, stepJump, type JumpState } from '../actors/jump';
@@ -50,6 +50,8 @@ import { shared } from '../render/materials';
 import { AvalancheView, Markers } from '../render/markers';
 import { catMesh, MissionProps } from '../render/missionProps';
 import { detectQuality, presetQuality, Rig } from '../render/rig';
+import { SkiSpray } from '../render/skiSpray';
+import { newSki, SKI, stepSkis, type SkiGear, type SkiState } from '../actors/ski';
 import { AutoQuality, skipFrame } from '../render/autoQuality';
 import { SledMesh } from '../render/sledMesh';
 import { StationView } from '../render/stationView';
@@ -57,11 +59,15 @@ import { findPanes, Lamplight } from '../render/lamplight';
 import { buildTerrain, snowUniforms } from '../render/terrainView';
 import { drawTopo, topoJob } from '../render/topoMap';
 import { buildOps, opsObstacles } from '../render/opsView';
-import { BUNKER, districtAt, LIFT, LZS, PEAKS, ROPE_TOW, VILLAGE } from '../world/places';
+import { cableAt, LIFTS, liftTowers, type Lift, type Tower } from '../world/lifts';
+import { newRunClock, runTime, stepRunClock, type ClockEvent } from '../actors/runClock';
+import { BUNKER, districtAt, LZS, PEAKS, ROPE_TOW, VILLAGE } from '../world/places';
 import { GRETA } from '../missions/catalog';
 
 /** Pepper's windowsill at the Kettle, once she is home */
 /** the bunker's door (west face), the rescue drill field south of it, and Greta on the Kettle's porch */
+/** a chair's seat hangs this far under the cable, and you sit this much lower than you stand (m) */
+const CHAIR_SEAT = 2.15;
 const BUNKER_DOOR = { x: BUNKER.x - 5, z: BUNKER.z };
 const DRILL = { x: 412, z: 384 };
 const GRETA_AT = GRETA;
@@ -82,7 +88,7 @@ import { kitObstacles, scatterKit, type Placed } from '../world/scatter';
 import { Hud } from '../ui/hud';
 import { Panels } from '../ui/panels';
 import type { Colliders } from '../world/colliders';
-import { plantForest, TreeGrid, type Tree } from '../world/forest';
+import { clearRuns, layForest, TreeGrid, type Tree } from '../world/forest';
 import { CHARGE_SPOTS, elevation } from '../world/places';
 import { buildColliders, HQ, inGarage, inLodge, LODGE, SPOTS, UPGRADES, type UpgradeId } from '../world/station';
 import { getTerrain, SURFACE_LABEL, type Terrain } from '../world/terrain';
@@ -139,6 +145,13 @@ export class Game {
   private walker!: Walker;
   private sled!: Glider;
   private skis!: Glider;
+  private readonly skiIn = { steer: 0, throttle: 0 };
+  /** the skier's own part of it: edges, tuck, the hockey stop */
+  private ski: SkiState = newSki();
+  private readonly skiGear: SkiGear = { turn: 1, climb: 0, tow: 0 };
+  private spray!: SkiSpray;
+  /** the way up off the snow, as the skier stands to it (eased) */
+  private readonly snowUp = new THREE.Vector3(0, 1, 0);
   private heli!: Heli;
   private dog!: Husky;
   private mode: Mode = 'foot';
@@ -237,7 +250,9 @@ export class Game {
   /** seconds left of the legs snapping straight after a pop (the pose) */
   private extendT = 0;
   /** riding the chairlift or the rope tow: along a line, then off at the top on skis */
-  private ride: { kind: 'chair' | 'tow'; ax: number; az: number; bx: number; bz: number; t: number; dur: number; endYaw: number } | null = null;
+  private ride: { lift: Lift | null; towers: Tower[]; t: number; dur: number } | null = null;
+  /** the clock on the timed runs */
+  private readonly runClock = newRunClock();
   /** the ground's last vertical speed under you, for the shake on rough snow */
   private lastVy = 0;
   private fov = 0;
@@ -289,10 +304,11 @@ export class Game {
     this.solid = buildColliders();
     await pause();
     progress(0.35, 'Planting the forest');
-    this.trees = plantForest(this.terrain, this.rig.quality.trees);
+    const laid = layForest(this.terrain, this.rig.quality.trees);
+    this.trees = clearRuns(this.terrain, laid);
     await pause();
     // the Kessel kit (MeshCraft): tors on the steeps, boulders, deadwood and the patrol's own gear
-    const scattered = (this.scattered = scatterKit(this.terrain, this.trees, this.rig.quality.trees));
+    const scattered = (this.scattered = scatterKit(this.terrain, laid, this.rig.quality.trees));
     // collisions use the same trees and rocks you see
     this.grid = new TreeGrid([...this.trees, ...kitObstacles(scattered.filter((p) => kit[p.kind])), ...opsObstacles(this.terrain)]);
     progress(0.5, 'Drawing the map');
@@ -337,6 +353,7 @@ export class Game {
     this.modelled.props = PROP_IDS.every((id) => models[id]);
     this.modelled.lift = this.world.liftModelled;
     this.particles = new Particles(this.rig.quality.tier === 'low' ? 1600 : 2600);
+    this.spray = new SkiSpray(this.particles);
     this.moments = new JourneyStage({
       scene: this.rig.scene,
       camera: this.rig.camera,
@@ -361,7 +378,7 @@ export class Game {
     this.loadSnowVeil();
     this.snowfall = new Snowfall(this.rig.quality.snowflakes);
     this.drift = new GroundDrift(this.terrain, this.rig.quality.tier === 'low' ? 380 : 700, this.rig.quality.tier === 'low' ? 36 : 64);
-    this.tracks = new Tracks(this.terrain, this.rig.quality.tier === 'low' ? 1100 : 1800);
+    this.tracks = new Tracks(this.terrain, this.rig.quality.tier === 'low' ? 1400 : 2600);
     scene.add(this.station.group, this.world.group, this.markers.group, this.avView.group, this.props.group, this.particles.points, this.snowfall.points, this.tracks.mesh, this.drift.group);
     scene.add(this.player.group, this.dogMesh.group, this.sledMesh.group, this.heliMesh.group, this.contact.group);
     // warm light thrown on the snow by the lit windows (one draw call) and Vince's headlamp
@@ -792,7 +809,7 @@ export class Game {
       f.skied += moved;
       if (!s.airborne && speed > 5 && Math.abs(mv.x) > 0.4) f.carveT += dt;
       if (speed > 6) f.fast = true;
-      // a snowplough stop: from speed to a standstill with the stick pulled back
+      // a hockey stop: from speed to a standstill with the stick pulled back
       if (f.fast && speed < 1 && mv.y < -0.3) f.stopped = true;
       if (speed < 1 && mv.y >= -0.3) f.fast = false;
     }
@@ -1641,15 +1658,7 @@ export class Game {
         this.hud.trickPop('Stumble', `${Math.round(ev.off ?? 0)}° off`, 'bad', 1.1);
         this.cam.kick(0.35);
         buzz(v, BUZZ.landing);
-      } else {
-        this.hud.trickPop('Wipeout', 'Up you get', 'bad', 1.2);
-        // Koda runs over to check on you
-        if (this.dog.mode === 'follow') this.kodaCheckT = 3;
-        this.audio.crash();
-        this.cam.kick(0.9);
-        buzz(v, BUZZ.crash);
-        this.particles.powder(s.x, s.y + 0.5, s.z, 22, 5, 3.5, s.vx * 0.3, s.vz * 0.3, 1.3, FX_KIND.powder);
-      }
+      } else this.wipeout(s);
     } else if (ev.type === 'butter' && ev.trick) {
       this.hud.trickPop(ev.trick.name, `+${ev.points}`, 'clean', 1.3);
       this.audio.stomp(1);
@@ -1660,6 +1669,19 @@ export class Game {
       this.audio.reward();
       buzz(v, BUZZ.trick);
     }
+  }
+
+  /** Down in the snow: a tumble you are up from in about a second. */
+  private wipeout(s: Glider) {
+    this.tricks.last = 'wipeout';
+    this.tricks.recoverT = TRICK.wipeoutSecs;
+    this.hud.trickPop('Wipeout', 'Up you get', 'bad', 1.2);
+    // Koda runs over to check on you
+    if (this.dog.mode === 'follow') this.kodaCheckT = 3;
+    this.audio.crash();
+    this.cam.kick(0.9);
+    buzz(this.p.settings.vibrate, BUZZ.crash);
+    this.spray.burst(s, 1);
   }
 
   /**
@@ -1689,18 +1711,15 @@ export class Game {
     return this.hopFrom !== null && this.hopFrom - s.y < 1.5;
   }
 
-  /** Start riding the chairlift or the rope tow (on skis: they go on if you are on foot). */
-  private startRide(kind: 'chair' | 'tow') {
+  /** Start riding a chairlift, or the rope tow (null) (on skis: they go on if you are on foot). */
+  private startRide(lift: Lift | null) {
     if (this.mode === 'foot') this.toggleSkis(true);
     if (this.mode !== 'skis') return;
-    const a = kind === 'chair' ? { x: LIFT.from[0], z: LIFT.from[1] } : ROPE_TOW.from;
-    const b = kind === 'chair' ? { x: LIFT.to[0], z: LIFT.to[1] } : ROPE_TOW.to;
-    const len = Math.hypot(b.x - a.x, b.z - a.z);
-    // fast-forwarded: the chair takes 9 s, the tow 5
-    this.ride = { kind, ax: a.x, az: a.z, bx: b.x, bz: b.z, t: 0, dur: kind === 'chair' ? 9 : 5, endYaw: Math.PI };
-    void len;
+    // fast-forwarded: each chair takes its own few seconds, the tow 5
+    this.ride = { lift, towers: lift ? liftTowers(this.terrain, lift) : [], t: 0, dur: lift ? lift.secs : 5 };
+    this.runClock.course = null;
     this.audio.click();
-    this.hud.toast(kind === 'chair' ? 'Chairlift to the top station' : 'Rope tow to the top of the park', '', 2);
+    this.hud.toast(lift ? lift.toast : 'Rope tow to the top of the park', '', 2);
     this.tricks.recoverT = 0;
     this.jump = newJump();
   }
@@ -1711,28 +1730,59 @@ export class Game {
     r.t += dt;
     const k = Math.min(1, r.t / r.dur);
     const e = k * k * (3 - 2 * k);
-    s.x = r.ax + (r.bx - r.ax) * e;
-    s.z = r.az + (r.bz - r.az) * e;
-    const g = this.terrain.height(s.x, s.z);
-    // on the chair, up on the cable; on the tow, on the snow
-    s.y = r.kind === 'chair' ? g + Math.min(7, 2 + Math.sin(Math.PI * k) * 9) : g;
-    s.yaw = Math.atan2(-(r.bx - r.ax), -(r.bz - r.az));
+    const a = r.lift ? { x: r.lift.from[0], z: r.lift.from[1] } : ROPE_TOW.from;
+    const b = r.lift ? { x: r.lift.to[0], z: r.lift.to[1] } : ROPE_TOW.to;
+    s.yaw = Math.atan2(-(b.x - a.x), -(b.z - a.z));
+    if (r.lift) {
+      // in the chair, under the cable's uphill side: the lift runs at your pace while you are on it
+      const c = cableAt(r.towers, e);
+      s.x = c.x - Math.cos(s.yaw) * 1.5;
+      s.z = c.z + Math.sin(s.yaw) * 1.5;
+      s.y = Math.max(c.y - CHAIR_SEAT, this.terrain.height(s.x, s.z));
+      this.world.carry = { id: r.lift.id, f: e };
+    } else {
+      s.x = a.x + (b.x - a.x) * e;
+      s.z = a.z + (b.z - a.z) * e;
+      s.y = this.terrain.height(s.x, s.z);
+    }
     s.vx = s.vy = s.vz = 0;
     s.airborne = false;
-    if (k >= 1 || this.input.pressed('btn:action') && r.t > 1.5) {
+    if (k >= 1 || (this.input.pressed('btn:action') && r.t > 1.5)) {
       // off at the top, a few metres on, facing down
-      const top = r.kind === 'chair' ? { x: 594, z: -322 } : { x: r.bx - 6, z: r.bz + 4 };
+      const top = r.lift ? r.lift.off : { x: b.x - 6, z: b.z + 4, yaw: Math.PI };
       s.x = top.x;
       s.z = top.z;
       s.y = this.terrain.height(top.x, top.z);
-      s.yaw = r.endYaw;
-      this.ride = null;
+      s.yaw = top.yaw;
+      this.ride = this.world.carry = null;
       this.cam.snapBehind(s.yaw);
       // Koda was waiting at the bottom: he catches up
       this.dog.x = s.x + 2;
       this.dog.z = s.z + 1.5;
       this.audio.click();
     }
+  }
+
+  /** The clock on the runs: started, a split against your best, and the time at the bottom. */
+  private onRun(ev: ClockEvent) {
+    const best = this.p.runs[ev.course.id];
+    if (ev.type === 'start') {
+      this.hud.trickPop(ev.course.name, best ? `Best ${runTime(best.t)}` : 'The clock is running', 'trick', 1.6);
+      this.audio.click();
+      return;
+    }
+    if (ev.type === 'split') {
+      const d = best ? ev.split - best.split : 0;
+      this.hud.trickPop(best ? `${d <= 0 ? '−' : '+'}${Math.abs(d).toFixed(2)}` : runTime(ev.split), best ? (d <= 0 ? 'Ahead of your best' : 'Behind your best') : 'Halfway', !best || d <= 0 ? 'clean' : 'trick', 1.4);
+      return;
+    }
+    const record = !best || ev.t < best.t;
+    if (record) this.p.runs[ev.course.id] = { t: ev.t, split: ev.split };
+    this.hud.trickPop(runTime(ev.t), `${record ? (best ? `New best by ${(best.t - ev.t).toFixed(2)} s` : ev.course.name) : `${(ev.t - best.t).toFixed(2)} s off your best`} · top ${Math.round(ev.top * 3.6)} km/h`, record ? 'hot' : 'clean', 4);
+    if (record) this.audio.reward();
+    else this.audio.stomp(1);
+    buzz(this.p.settings.vibrate, BUZZ.trick);
+    this.save();
   }
 
   private gradeDim = false;
@@ -1760,6 +1810,9 @@ export class Game {
         return;
       }
       this.skis = newGlider(this.walker.x, this.walker.z, this.walker.yaw, this.terrain);
+      this.ski = newSki();
+      this.runClock.course = null;
+      this.snowUp.set(0, 1, 0);
       // a fresh start: no crouch carried over from the last time the skis were on
       this.jump = newJump();
       this.hopFrom = null;
@@ -2111,7 +2164,12 @@ export class Game {
       this.cam.hold = f.dist;
       // the watch camera looks from its lift above the point: put the point so the eye is at Koda's height
       this.cam.update(dt, this.tmp2.set(f.x, this.terrain.height(f.x, f.z) + FIND_EYE - PROFILE.watch.lift, f.z), f.yaw, 0);
-    } else this.cam.update(dt, pos, this.headingNow(), this.speedNow());
+    } else {
+      this.cam.aloft = !!this.ride?.lift;
+      this.cam.fall = this.mode === 'skis' && !this.ride ? this.snowUp.x * -Math.sin(this.skis.yaw) + this.snowUp.z * -Math.cos(this.skis.yaw) : 0;
+      this.cam.bank = this.mode === 'skis' ? this.skis.lean : 0;
+      this.cam.update(dt, pos, this.headingNow(), this.speedNow());
+    }
 
     this.rig.setConditions(c, this.indoors);
     this.grade();
@@ -2275,21 +2333,29 @@ export class Game {
     } else if (this.mode === 'skis') {
       const s = this.skis;
       const tr = this.tricks;
-      const st = item(e.skis).stat ?? 1;
-      const prof = { ...SKIS, turn: SKIS.turn * st, climb: item(e.skins).stat ?? 0, engine: 0 };
-      if (prof.climb > 0) {
-        // skins: walk the skis uphill
-        prof.push = 2.6;
-        prof.pushTop = 2.4;
-      }
+      const k = this.ski;
+      const gear = this.skiGear;
+      gear.turn = item(e.skis).stat ?? 1;
+      gear.climb = item(e.skins).stat ?? 0;
+      gear.tow = this.p.active && currentStep(this.p.active)?.kind === 'tow' ? SKI.tow : 0;
       // a wipeout takes the stick away for a moment; a stumble only dulls it
       const ctl = tr.recoverT <= 0 ? 1 : tr.last === 'wipeout' ? 0 : 0.4;
       // JUMP: crouch while it is held, spring up when it lets go (off a lip, on top of what the lip gives)
       const jp = stepJump(this.jump, free && this.input.held('jump'), s.airborne, s.air, dt, tr.recoverT <= 0);
       if (jp) this.popSkis(s, jp.vy, jp.charge, jp.lip);
-      const thr = skiThrottle(mv.y, this.input.key('KeyS', 'ArrowDown'), tr.press);
-      stepGlider(s, prof, free ? mv.x * ctl : 0, free ? thr * ctl : 0, dt, this.terrain, this.solid, this.grid, 1);
+      const thr = skiThrottle(mv.y, this.input.key('KeyS', 'ArrowDown'), tr.press, this.input.key('KeyW', 'ArrowUp'));
+      this.skiIn.steer = free ? skiSteer(mv.x, this.input.key('KeyA', 'KeyD', 'ArrowLeft', 'ArrowRight')) * ctl : 0;
+      this.skiIn.throttle = free ? thr * ctl : 0;
+      stepSkis(s, k, this.skiIn, dt, this.terrain, this.solid, this.grid, gear);
+      const run = stepRunClock(this.runClock, s.x, s.z, k.speed, dt);
+      if (run) this.onRun(run);
       const sp = glideSpeed(s);
+      // let out of a loaded carve: the kick into the next turn, felt and heard, and it earns style
+      if (k.sprung > 0.6) {
+        this.audio.pop((k.sprung / SKI.spring) * 0.45);
+        buzz(this.p.settings.vibrate, BUZZ.air);
+        tr.style = Math.min(1, tr.style + k.sprung * 0.03);
+      }
       const fx = -Math.sin(s.yaw);
       const fz = -Math.cos(s.yaw);
       // tricks in the air; clean fast lines on the snow feed the style meter
@@ -2310,21 +2376,20 @@ export class Game {
         if (sp > 2 && Math.random() < dt * 20) this.particles.powder(s.x, s.y + 0.4, s.z, 2, 1.6, 2, s.vx * 0.3, s.vz * 0.3, 0.7, FX_KIND.powder);
       }
       if (!s.airborne && sp > 0.6) {
-        this.tracks.add('ski-l', s.x, s.z, fx, fz, 0.06, -0.16, 0.5);
-        this.tracks.add('ski-r', s.x, s.z, fx, fz, 0.06, 0.16, 0.5);
+        // a clean edge cuts a fine line, the outside ski's deeper; a skid smears it wide
+        const smear = Math.min(1, s.slip * 0.09 + k.skid);
+        const half = 0.085 + smear * 0.3;
+        const deep = 0.85 * (1 - smear * 0.55);
+        const gap = Math.max(0.5, sp * 0.04);
+        this.tracks.add('ski-l', s.x, s.z, fx, fz, half, -0.17, k.edge > 0.2 ? deep : deep * 0.7, gap);
+        this.tracks.add('ski-r', s.x, s.z, fx, fz, half, 0.17, k.edge < -0.2 ? deep : deep * 0.7, gap);
       } else if (s.airborne) {
         this.tracks.lift('ski-l');
         this.tracks.lift('ski-r');
       }
-      // spray: off the edges in a carve, more the harder and faster you turn
-      const carve = Math.min(1, Math.abs(s.lean) * Math.min(1, sp / 14));
-      if (!s.airborne && (s.slip > 1.5 || sp > 9) && s.surface !== 'ice') {
-        const n = Math.round(s.slip * 0.8 + (sp > 9 ? 1 : 0) + carve * (this.rig.quality.tier === 'low' ? 2 : 4));
-        const side = Math.sign(s.lean) || 1;
-        this.particles.powder(s.x, s.y + 0.2, s.z, n, 1.5 + carve, 1.5 + sp * 0.08 + carve, (-fz * side * (s.slip + carve * 4)) * 0.6, (fx * side * (s.slip + carve * 4)) * 0.6, 0.6 + carve * 0.3);
-      }
+      this.spray.step(dt, s, k, this.rig.quality.tier === 'low' ? 0.6 : 1);
       if (s.landed > 3) {
-        this.particles.powder(s.x, s.y + 0.2, s.z, 10, 4, 2.5, 0, 0, 1, FX_KIND.powder);
+        this.spray.burst(s, Math.min(1, s.landed / 9));
         this.audio.landing(s.landed, 'ski');
         // the same weight on the legs as on the sled, a little lighter
         this.cam.kick(Math.min(0.8, s.landed / 12));
@@ -2338,6 +2403,8 @@ export class Game {
         this.cam.kick(0.5);
         // a knock you can see: snow shaken loose where you hit
         this.particles.powder(s.x, s.y + 0.8, s.z, 8, 3, 1.8, 0, 0, 0.9, FX_KIND.powder);
+        // square into a tree or a wall at speed: down you go
+        if (s.bump > SKI.crash && tr.recoverT <= 0) this.wipeout(s);
       }
       // rough snow at speed: the ground's vertical speed jumping about shakes the camera a little
       if (!s.airborne) {
@@ -2856,8 +2923,8 @@ export class Game {
     if (this.mode === 'heli' && this.heli.landed && this.heli.rotor < 0.3) out.push({ id: 'off', label: 'Climb out', hold: 0, run: () => this.dismount() });
     // the chairlift and the park's rope tow, from their bottom stations, on foot or on skis
     if ((this.mode === 'foot' || this.mode === 'skis') && !this.ride) {
-      if (near(LIFT.from[0], LIFT.from[1], 9)) out.push({ id: 'chair', label: 'Ride the chairlift', hold: 0, run: () => this.startRide('chair') });
-      if (near(ROPE_TOW.from.x, ROPE_TOW.from.z, 7)) out.push({ id: 'tow', label: 'Rope tow', hold: 0, run: () => this.startRide('tow') });
+      for (const l of LIFTS) if (near(l.from[0], l.from[1], 9)) out.push({ id: 'chair', label: l.id === 'tannberg' ? 'Ride the chairlift' : 'Weisskopf chair', hold: 0, run: () => this.startRide(l) });
+      if (near(ROPE_TOW.from.x, ROPE_TOW.from.z, 7)) out.push({ id: 'tow', label: 'Rope tow', hold: 0, run: () => this.startRide(null) });
     }
     if (this.ride && this.ride.t > 1.5) out.push({ id: 'hop', label: 'Skip to the top', hold: 0, run: () => (this.ride!.t = this.ride!.dur) });
     // the station
@@ -3151,9 +3218,17 @@ export class Game {
     } else if (this.mode === 'skis') {
       const s = this.skis;
       const tr = this.tricks;
-      pl.group.position.set(s.x, s.y + 0.08, s.z);
-      // the spin turns you about the vertical, the flip about your own side, both round the hips
-      this.qa.setFromAxisAngle(UP, s.yaw - tr.spin);
+      const k = this.ski;
+      pl.group.position.set(s.x, s.y + 0.03, s.z);
+      // skis lie along the slope: he stands square to the snow, eased over its facets, and in the air tips
+      // slowly to meet the slope he is coming down on
+      const n = this.terrain.normal(s.x, s.z);
+      const up = this.ride ? this.tmpAxis.set(0, 1, 0) : this.tmpAxis.set(n.x, n.y, n.z);
+      this.snowUp.lerp(up, 1 - Math.exp(-dt * (s.airborne ? 2.5 : 14))).normalize();
+      this.qa.setFromUnitVectors(UP, this.snowUp);
+      // the spin turns you about the vertical, the flip about your own side, both round the hips; a hockey
+      // stop throws the skis across the way you are going
+      this.qa.multiply(this.qb.setFromAxisAngle(UP, s.yaw - tr.spin - k.skidSide * k.skid * 1.4));
       let roll = 0;
       if (tr.recoverT > 0 && tr.last === 'wipeout') {
         // down in the snow on your side, then back up
@@ -3192,6 +3267,9 @@ export class Game {
       sk.flip = Math.sign(tr.flipRate);
       if (tr.grabT > 0) sk.grabKind = (['tail', 'safety', 'japan', 'blunt'] as const).find((k) => tr.grabName.toLowerCase().startsWith(k)) ?? 'mute';
       sk.press = s.airborne ? 0 : tr.press;
+      sk.tuck = k.tuck;
+      sk.skate = this.ride ? 0 : k.skate;
+      sk.stop = k.skid * k.skidSide;
       if (Math.abs(sk.press) > 0.01) {
         // the butter: the body tips onto the tips (tails up) or the tails (tips up), pivoting about the
         // end still on the snow
@@ -3201,7 +3279,7 @@ export class Game {
         pl.group.position.add(pivot.sub(swung).applyQuaternion(pl.group.quaternion));
         pl.group.quaternion.multiply(this.qb.setFromAxisAngle(this.tmpAxis2.set(1, 0, 0), a));
       }
-      if (this.ride?.kind === 'chair') pl.animate('ride', 0, 0, 0, dt);
+      if (this.ride?.lift) pl.animate('ride', 0, 0, 0, dt);
       else pl.animate('ski', s.x + s.z, this.ride ? 0 : glideSpeed(s), s.lean, dt);
     }
     // Nils, from the find to the clinic door
@@ -3414,7 +3492,7 @@ export class Game {
     this.updateOpsHud();
     this.hud.setLever(this.mode === 'heli');
     if (this.mode === 'sled') this.hud.setSpeedo(Math.abs(forwardSpeed(this.sled)) * 3.6, SURFACE_LABEL[this.sled.surface]);
-    else if (this.mode === 'skis') this.hud.setSpeedo(glideSpeed(this.skis) * 3.6, SURFACE_LABEL[this.skis.surface], this.tricks.style, this.tricks.hotT > 0);
+    else if (this.mode === 'skis') this.hud.setSpeedo((this.ride ? 0 : this.ski.speed) * 3.6, this.runClock.course ? runTime(this.runClock.t) : SURFACE_LABEL[this.skis.surface], this.tricks.style, this.tricks.hotT > 0, !!this.runClock.course);
     else this.hud.setSpeedo(null, '');
     // TRICK takes the action button's place on skis; on the snow, a job or a lift to ride comes first
     const air = this.mode === 'skis' && this.skis.airborne;
@@ -3424,10 +3502,11 @@ export class Game {
     else this.hud.setAlt(null);
     // speed: lines at the edges and the view widening, on skis and the sled past about 50 km/h
     const sp = this.mode === 'skis' || this.mode === 'sled' ? this.speedNow() : this.mode === 'heli' ? this.speedNow() * 0.55 : 0;
-    const fast = THREE.MathUtils.smoothstep(sp, 13, 27) * (this.cam.reduced ? 0 : 1);
-    this.fov += (fast * 9 - this.fov) * Math.min(1, dt * 3);
+    const onSkis = this.mode === 'skis';
+    const fast = (onSkis ? THREE.MathUtils.smoothstep(sp, 11, 34) : THREE.MathUtils.smoothstep(sp, 13, 27)) * (this.cam.reduced ? 0 : 1);
+    this.fov += (fast * (onSkis ? 17 : 9) - this.fov) * Math.min(1, dt * 3);
     this.rig.pushFov(this.fov);
-    this.hud.setSpeedLines(fast * 0.85);
+    this.hud.setSpeedLines(onSkis ? THREE.MathUtils.smoothstep(sp, 20, 38) * (this.cam.reduced ? 0 : 0.7) : fast * 0.85);
     // the minimap, five times a second
     this.miniT -= dt;
     if (this.miniT <= 0) {
@@ -3489,7 +3568,7 @@ export class Game {
       speed: sp,
       rotor: this.heli.rotor * (this.mode === 'heli' ? 1 : Math.max(0, 1 - Math.hypot(this.heli.x - this.walker.x, this.heli.z - this.walker.z) / 120)),
       hiss: s && !s.airborne ? Math.min(1, sp / 15) : 0,
-      carve: s && !s.airborne ? Math.min(1, Math.abs(s.lean) * Math.min(1, sp / 12) + s.slip * 0.08) : 0,
+      carve: s && !s.airborne ? Math.min(1, Math.abs(s.lean) * Math.min(1, sp / 12) + s.slip * 0.08 + (m === 'skis' ? this.ski.skid : 0)) : 0,
       wind: this.cond.wind,
       rumble: Math.max(this.ops.rumble, this.pack.fired && !this.pack.done ? Math.min(1, this.pack.moving / 120) : 0),
       rumbleDist: Math.min(this.ops.rumbleDist, this.pack.fired && !this.pack.done ? this.packDist() : Infinity),

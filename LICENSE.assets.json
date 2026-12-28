@@ -1,0 +1,48 @@
+{
+  "public/tex/rock_detail.jpg": {
+    "license": "CC0-1.0",
+    "attribution": "Tiger Rock by Dario Barresi, Poly Haven",
+    "source": "https://polyhaven.com/a/tiger_rock"
+  },
+  "public/tex/snow_normal.jpg": {
+    "license": "CC0-1.0",
+    "attribution": "Snow 02 by Rob Tuytel, Poly Haven",
+    "source": "https://polyhaven.com/a/snow_02"
+  },
+  "public/models/*": {
+    "license": "LicenseRef-SnowPatrol-Owned",
+    "first_party": true,
+    "owner": "SNOW PATROL",
+    "source": "Made for this project; tools and details in CREDITS.md"
+  },
+  "public/audio/*": {
+    "license": "LicenseRef-SnowPatrol-Owned",
+    "first_party": true,
+    "owner": "SNOW PATROL",
+    "source": "Made for this project; tools and details in CREDITS.md"
+  },
+  "public/icons/*": {
+    "license": "LicenseRef-SnowPatrol-Owned",
+    "first_party": true,
+    "owner": "SNOW PATROL",
+    "source": "Made for this project; tools and details in CREDITS.md"
+  },
+  "public/fx/*": {
+    "license": "LicenseRef-SnowPatrol-Owned",
+    "first_party": true,
+    "owner": "SNOW PATROL",
+    "source": "Made for this project; tools and details in CREDITS.md"
+  },
+  "public/og-image.jpg": {
+    "license": "LicenseRef-SnowPatrol-Owned",
+    "first_party": true,
+    "owner": "SNOW PATROL",
+    "source": "Made for this project; tools and details in CREDITS.md"
+  },
+  "public/favicon.svg": {
+    "license": "LicenseRef-SnowPatrol-Owned",
+    "first_party": true,
+    "owner": "SNOW PATROL",
+    "source": "Made for this project; tools and details in CREDITS.md"
+  }
+}

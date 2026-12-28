@@ -93,7 +93,8 @@ describe('tricks', () => {
 
 describe('the terrain park', async () => {
   const { getTerrain } = await import('../src/world/terrain');
-  const { newGlider, stepGlider, SKIS } = await import('../src/actors/glide');
+  const { newGlider } = await import('../src/actors/glide');
+  const { newSki, stepSkis } = await import('../src/actors/ski');
   const { buildColliders } = await import('../src/world/station');
   const { JUMPS } = await import('../src/world/places');
   const t = getTerrain();
@@ -104,10 +105,11 @@ describe('the terrain park', async () => {
       // run in from 25 m above the kicker, straight down the line
       const g = newGlider(j.x, j.z - j.len / 2 - 25, Math.PI, t);
       g.vz = 9;
+      const k = newSki();
       let air = 0;
       let longest = 0;
       for (let i = 0; i < 60 * 6; i++) {
-        stepGlider(g, SKIS, 0, 0, 1 / 60, t, solid, null);
+        stepSkis(g, k, { steer: 0, throttle: 0 }, 1 / 60, t, solid, null);
         if (g.airborne) air += 1 / 60;
         else if (air) {
           longest = Math.max(longest, air);
@@ -123,7 +125,8 @@ describe('the terrain park', async () => {
 
 describe('natural jumps on the Tannberg run', async () => {
   const { getTerrain } = await import('../src/world/terrain');
-  const { newGlider, stepGlider, SKIS } = await import('../src/actors/glide');
+  const { newGlider } = await import('../src/actors/glide');
+  const { newSki, stepSkis } = await import('../src/actors/ski');
   const { buildColliders } = await import('../src/world/station');
   const { JUMPS } = await import('../src/world/places');
   const t = getTerrain();
@@ -133,10 +136,11 @@ describe('natural jumps on the Tannberg run', async () => {
     for (const j of JUMPS.filter((k) => k.kind !== 'kicker')) {
       const g = newGlider(j.x, j.z - j.len / 2 - 30, Math.PI, t);
       g.vz = 15;
+      const k = newSki();
       let air = 0;
       let longest = 0;
       for (let i = 0; i < 60 * 5; i++) {
-        stepGlider(g, SKIS, 0, 0, 1 / 60, t, solid, null);
+        stepSkis(g, k, { steer: 0, throttle: 0 }, 1 / 60, t, solid, null);
         if (g.airborne) air += 1 / 60;
         else if (air) {
           longest = Math.max(longest, air);

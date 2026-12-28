@@ -210,7 +210,7 @@ export function createSnowMaterial(lite = false): THREE.MeshStandardMaterial {
             }
             g *= (1.0 - uFresh * 0.4) * mix(1.0, wild, 0.6);
             // corduroy: the groomer's combed ridges, a hand's width apart, running down the piste
-            float comb = vLane.y * (1.0 - smoothstep(9.0, 26.0, sDist)) * (1.0 - uFresh * 0.55);
+            float comb = vLane.y * (1.0 - smoothstep(12.0, 34.0, sDist)) * (1.0 - uFresh * 0.55);
             if (comb > 0.01) {
               vec2 side = vec2(dFdx(vLane.x), dFdy(vLane.x));
               vec2 px = vec2(dFdx(p.x), dFdy(p.x));
@@ -218,8 +218,12 @@ export function createSnowMaterial(lite = false): THREE.MeshStandardMaterial {
               float det = px.x * pz.y - px.y * pz.x;
               // which way is "across the run", from how the lane coordinate changes over the ground
               vec2 dir = abs(det) > 1e-9 ? vec2(side.x * pz.y - side.y * pz.x, side.y * px.x - side.x * px.y) / det : vec2(1.0, 0.0);
-              float aa = 1.0 - smoothstep(0.35, 1.1, fwidth(vLane.x) * 21.0);
-              g += normalize(dir + 1e-5) * cos(vLane.x * 21.0) * 0.26 * comb * aa;
+              float aa = 1.0 - smoothstep(0.3, 0.85, fwidth(vLane.x) * 27.0);
+              // each pass of the machine is five metres wide, combed its own way, with a low seam between
+              float pass = vLane.x / 5.2 + 0.5;
+              float seam = fract(pass) - 0.5;
+              float row = eNoise2(vec2(floor(pass) * 7.3, 2.0) + p * 0.05);
+              g += normalize(dir + 1e-5) * (cos(vLane.x * 27.0 + row * 5.0) * (0.12 + 0.1 * row) * aa - seam * exp(-seam * seam * 420.0) * 5.0) * comb;
             }
             g *= 1.0 - gRock;
           }
@@ -275,7 +279,7 @@ export function createSnowMaterial(lite = false): THREE.MeshStandardMaterial {
         #include <opaque_fragment>`,
       );
   };
-  m.customProgramCacheKey = () => (lite ? 'snow-terrain-v9-lite' : 'snow-terrain-v9');
+  m.customProgramCacheKey = () => (lite ? 'snow-terrain-v10-lite' : 'snow-terrain-v10');
   return m;
 }
 

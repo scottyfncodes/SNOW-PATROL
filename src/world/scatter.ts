@@ -1,9 +1,9 @@
 import { fbm2, mulberry32 } from '../sim/noise';
 import { INTRO, MISSIONS } from '../missions/catalog';
 import { BADGES } from '../progress/catalog';
-import { CHARGE_SPOTS, LAKE, pad } from './places';
+import { BEFORE, CHARGE_SPOTS, LAKE, pad } from './places';
 import { SPOTS } from './station';
-import { treeFree, type Tree } from './forest';
+import { offRuns, treeFree, type Tree } from './forest';
 import type { Terrain } from './terrain';
 
 /**
@@ -101,13 +101,18 @@ export const PATROL_PROPS: { kind: KitId; x: number; z: number; rot: number; han
   { kind: 'rs_lantern', x: 766, z: -55, rot: 0, hang: 2.35 },
 ];
 
-/** Steep-ground tors, boulders on the open slopes, deadwood at the forest edges, and the patrol props. */
-export function scatterKit(t: Terrain, trees: readonly Tree[], density = 1): Placed[] {
+/**
+ * Steep-ground tors, boulders on the open slopes, deadwood at the forest edges, and the patrol props.
+ * `trees`: the forest as it was laid (layForest), so the deadwood lies where it always has.
+ */
+export function scatterKit(ground: Terrain, trees: readonly Tree[], density = 1): Placed[] {
   const rng = mulberry32(9071);
-  const out: Placed[] = [];
+  // laid out on the mountain as the forest was (see BEFORE in places.ts), then cleared off the runs
+  const t = ground.beforeRuns();
+  let out: Placed[] = [];
   const clear = keepClearPoints();
   const free = (x: number, z: number, r: number, clearR = 16) => {
-    if (!treeFree(t, x, z)) return false;
+    if (!treeFree(t, x, z, BEFORE.pads, BEFORE.jumps)) return false;
     if (Math.hypot(x - LAKE.x, z - LAKE.z) < LAKE.r + 10) return false;
     for (const p of clear) if (Math.abs(p.x - x) < clearR + r && Math.abs(p.z - z) < clearR + r && Math.hypot(p.x - x, p.z - z) < clearR + r) return false;
     for (const o of out) if (Math.hypot(o.x - x, o.z - z) < o.r + r + 3) return false;
@@ -166,10 +171,14 @@ export function scatterKit(t: Terrain, trees: readonly Tree[], density = 1): Pla
     out.push({ kind, x: px, z: pz, y: t.height(px, pz), rot: rng() * Math.PI * 2, scale, r: kind === 'rs_stump' ? 0.4 * scale : 0 });
   }
 
+  // (and off ground the runs have since cut into a bank)
+  out = out.filter((p) => offRuns(ground, p.x, p.z) && (Math.abs(ground.slope(p.x, p.z) - t.slope(p.x, p.z)) < 0.02 || !p.kind.startsWith('rs_crag') || (ground.slope(p.x, p.z) > 0.4 && ground.slope(p.x, p.z) < 0.92)));
+  for (const p of out) p.y = ground.height(p.x, p.z);
+
   // the patrol's own kit, placed by hand
   for (const p of PATROL_PROPS) {
     const r = p.kind === 'rs_lantern' ? 0.18 : p.kind === 'rs_cache' ? 0.55 : 0;
-    out.push({ kind: p.kind, x: p.x, z: p.z, y: groundUnder(t, p.x, p.z, Math.min(1, FOOTPRINT[p.kind])), rot: p.rot, scale: 1, r, hang: p.hang });
+    out.push({ kind: p.kind, x: p.x, z: p.z, y: groundUnder(ground, p.x, p.z, Math.min(1, FOOTPRINT[p.kind])), rot: p.rot, scale: 1, r, hang: p.hang });
   }
   return out;
 }

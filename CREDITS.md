@@ -42,3 +42,5 @@ AssetCraft's licence report over the catalogue (`assetcraft_license_report`, re-
 this file: the 115 shipped assets under `public/`): 113 `LicenseRef-SnowPatrol-Owned` (made for this project, as
 above), 2 `CC0-1.0` (the Poly Haven textures, attributed); no non-commercial or no-derivatives assets, no copyleft
 outputs, no unknown licences.
+
+The same licences are declared for tools in `LICENSE.assets.json`; change both together.

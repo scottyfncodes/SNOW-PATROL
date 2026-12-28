@@ -1,4 +1,4 @@
-"""SNOW PATROL (formerly ROCKSLIDE): the Kessel art bible, edition 2.8. Laid out in GITCRAFT DesignCraft from captures of the
+"""SNOW PATROL (formerly ROCKSLIDE): the Kessel art bible, edition 2.9. Laid out in GITCRAFT DesignCraft from captures of the
 running game and colour tokens read from the game's own code. Reproducible end to end:
 
   npm ci && npx vite build && (npx vite preview --port 4173 &)
@@ -96,7 +96,7 @@ d = None
 
 def chrome(sp, n, section, source, dark=False):
     ink = MUTED if dark else BTN
-    d.text(sp, [M, 26, 600, 38], "SNOW PATROL  ·  KESSEL ART BIBLE  ·  EDITION 2.8", J, "SemiBold", 7.5, ink, tracking=300)
+    d.text(sp, [M, 26, 600, 38], "SNOW PATROL  ·  KESSEL ART BIBLE  ·  EDITION 2.9", J, "SemiBold", 7.5, ink, tracking=300)
     d.text(sp, [W - M - 300, 26, W - M, 38], f"{section}   {n:02d} / {PAGES}", J, "SemiBold", 7.5, ink, tracking=300, align="right")
     d.rect(sp, [M, 42, W - M, 42.75], fill=MUTED if not dark else "#6A4552")
     if source:
@@ -167,12 +167,12 @@ def p_cover(sp):
     d.gradient(sp, [428, 0, 800, H], [{"location": 0, "color": INK, "opacity": 100}, {"location": 40, "color": INK, "opacity": 78}, {"location": 100, "color": INK, "opacity": 0}])
     d.rect(sp, [20, 20, W - 20, H - 20], stroke=CREAM, weight=1.5)
     d.tool("place_image", {"path": os.path.join(WORK, "emblem-round.png"), "x": 72, "y": 76, "width": 96, "spread": sp})
-    d.text(sp, [72, 214, 1000, 226], "THE KESSEL PATROL  ·  ART BIBLE  ·  EDITION 2.8", J, "Medium", 10, PINK, tracking=420)
+    d.text(sp, [72, 214, 1000, 226], "THE KESSEL PATROL  ·  ART BIBLE  ·  EDITION 2.9", J, "Medium", 10, PINK, tracking=420)
     d.text(sp, [66, 242, 900, 330], "SNOW PATROL", J, "SemiBold", 72, CREAM, tracking=110, leading=80)
     d.text(sp, [72, 334, 800, 360], "KESSEL VALLEY", J, "Medium", 20, PINK, tracking=520)
     d.rect(sp, [72, 386, 118, 387.5], fill=CREAM)
     d.text(sp, [72, 402, 520, 520], "Storybook card stock over a working Colorado mountain. The canonical visual reference for the game as it ships today: interface, colour, type, characters, places, light and the rules for anything new.", C, "Regular", 14, CREAM, leading=20)
-    d.text(sp, [72, 690, 700, 702], "NOVEMBER 2026  ·  SUPERSEDES EDITION 1 (THE DARK-SLATE KIT SHEET)", J, "SemiBold", 8, AMBER, tracking=260)
+    d.text(sp, [72, 690, 700, 702], "DECEMBER 2026  ·  SUPERSEDES EDITION 1 (THE DARK-SLATE KIT SHEET)", J, "SemiBold", 8, AMBER, tracking=260)
     d.text(sp, [72, 708, 700, 730], "Every picture in this book is a frame of the running game unless it is tagged otherwise.", P, "Medium", 7.5, MUTED)
 
 
@@ -573,19 +573,20 @@ def p_station(sp):
 
 
 def p_valley(sp):
-    chrome(sp, 14, "PLACES", "capture.mjs: env-air-hollin, env-air-tannberg, env-hollin, env-air-bowl, env-air-lake · src/world/places.ts · art/3d/scripts/working_mountain.py")
+    chrome(sp, 14, "PLACES", "capture.mjs: env-air-hollin, env-air-tannberg, env-hollin, env-air-bowl, env-air-lake, env-downhill · src/world/places.ts · art/3d/scripts/working_mountain.py")
     head(sp, "PLACES  ·  THE VALLEY", "Kessel valley, two kilometres of it", "Hollin's working row, the Tannberg ski area, Kessel Bowl above the pass road, the Grauhorn weather station, Mirror Lake. Every road lined with orange-tipped poles.")
     big = (W - 2 * M - 16) / 2
     figure(sp, [M, 196, M + big, 196 + big * 0.5], "env-air-hollin", "staged", "env-air-hollin · Hollin from the air: the row, the chapel and its onion dome (helicopter hidden)")
-    figure(sp, [M + big + 16, 196, W - M, 196 + big * 0.5], "env-air-tannberg", "staged", "env-air-tannberg · the Tannberg: base lodge, the chairlift, the run (helicopter hidden)")
+    figure(sp, [M + big + 16, 196, W - M, 196 + big * 0.5], "env-air-tannberg", "staged", "env-air-tannberg · the Tannberg: base lodge, the chairlifts, the run (helicopter hidden)")
     y = 196 + big * 0.5 + 40
-    sm = (W - 2 * M - 32) / 3
-    for i, (s, k_, c_) in enumerate([("env-hollin", "capture", "env-hollin · on the ground in Hollin: the Kettle"), ("env-air-bowl", "staged", "env-air-bowl · the open track of the Kessel Bowl avalanche path, fences on the ridge"), ("env-air-lake", "staged", "env-air-lake · Mirror Lake, frozen")]):
+    sm = (W - 2 * M - 48) / 4
+    for i, (s, k_, c_) in enumerate([("env-hollin", "capture", "env-hollin · on the ground in Hollin: the Kettle"), ("env-air-bowl", "staged", "env-air-bowl · the open track of the Kessel Bowl avalanche path, fences on the ridge"), ("env-air-lake", "staged", "env-air-lake · Mirror Lake, frozen"), ("env-downhill", "staged", "env-downhill · the Weisskopf Downhill: gates, nets, tracks")]):
         figure(sp, [M + i * (sm + 16), y, M + i * (sm + 16) + sm, y + sm * 0.45], s, k_, c_)
     y2 = y + sm * 0.45 + 42
     bullets(sp, [M, y2, W / 2 - 20, 760], [
         "The ground knows what it is: packed (roads, pistes, yards), powder, wind crust on the steeps, lake ice.",
-        "Exposed granite from about 30 degrees and on wind-scoured crests, its edge broken by the stone's own grain, snow lying on the ledges; roads carry ruts, pistes the groomer's corduroy.",
+        "Exposed granite from about 30 degrees and on wind-scoured crests, its edge broken by the stone's own grain, snow lying on the ledges; roads carry ruts, pistes the groomer's corduroy in overlapping passes.",
+        "Race furniture is barn red, signal blue and red netting; a track in the snow is the snow's own shade, cobalt, never grey or black.",
     ], size=9, gap=3)
     bullets(sp, [W / 2, y2, W - M, 760], [
         "A real avalanche operation: snow fences, remote exploders on Kessel Ridge, warning signs where the road crosses the runout, an old silver-mine headframe.",
@@ -785,7 +786,7 @@ def main():
     shots, _ = captures()
     shutil.copy(os.path.join(REPO, "public/og-image.jpg"), os.path.join(CAPS, "share-card.jpg"))
     d = DC(REPO, os.path.join(WORK, "designcraft.log"))
-    d.tool("new_document", {"width": W, "height": H, "pages": PAGES, "facingPages": False, "intent": "print", "margins": 0, "title": "SNOW PATROL: the Kessel art bible, edition 2.8"})
+    d.tool("new_document", {"width": W, "height": H, "pages": PAGES, "facingPages": False, "intent": "print", "margins": 0, "title": "SNOW PATROL: the Kessel art bible, edition 2.9"})
     d.tool("save_document", {"path": DOC})
     r = d.tool("open_document", {"path": DOC})
     print("document fonts:", r.get("documentFonts"))
@@ -813,7 +814,7 @@ def main():
     elif over:
         raise SystemExit(f"overset text: {json.dumps([(s['id'], s.get('preview')) for s in over])[:1500]}")
     d.tool("save_document", {"path": DOC})
-    r = d.x("file.exportPdf", {"path": PDF, "title": "SNOW PATROL: the Kessel art bible, edition 2.8", "author": "The Kessel Patrol (SNOW PATROL)", "compressImages": True})
+    r = d.x("file.exportPdf", {"path": PDF, "title": "SNOW PATROL: the Kessel art bible, edition 2.9", "author": "The Kessel Patrol (SNOW PATROL)", "compressImages": True})
     print("pdf:", r)
     os.makedirs(os.path.join(WORK, "pages"), exist_ok=True)
     for i in range(PAGES):

@@ -1,6 +1,6 @@
 import { clamp, lerp, makeMonotoneCubic, makePolyline, pathDistance, smoothstep, type PathHit, type Polyline } from '../sim/geom';
 import { fbm2, ridged2 } from '../sim/noise';
-import { BOWL, JUMPS, jumpHeight, LAKE, PADS, PEAKS, ROUTES, SHELVES, WORLD_HALF, type Jump, type Route } from './places';
+import { BEFORE, BOWL, JUMPS, jumpHeight, LAKE, PADS, PEAKS, ROUTES, SHELVES, WORLD_HALF, type Jump, type Pad, type Route } from './places';
 
 /**
  * The park's kickers ride on top of the snow (built from it, drawn as their own mesh): each one's
@@ -36,11 +36,23 @@ export const SURFACE_LABEL: Record<Surface, string> = {
 export const SURFACE_GRIP: Record<Surface, number> = { packed: 1, powder: 0.72, crust: 0.8, ice: 0.22 };
 export const SURFACE_DRAG: Record<Surface, number> = { packed: 0.02, powder: 0.11, crust: 0.05, ice: 0.004 };
 
+/** how far (m) a run's edge takes to ease back into the hill beside it */
+const BANK = 26;
+
 interface RouteGeo {
   route: Route;
   line: Polyline;
   /** ground height sampled densely along the route, smoothed (one value per metre of arclength) */
   heights: Float32Array;
+}
+
+/** What is laid on the raw mountains to shape the ground. */
+interface Works {
+  pads: readonly Pad[];
+  routes: RouteGeo[];
+  jumps: readonly Jump[];
+  /** the runs as recut for speed: graded all the way across, banks eased into the hill (else the first cut's way) */
+  recut: boolean;
 }
 
 const _hit: PathHit = { d: 0, t: 0, s: 0, px: 0, pz: 0, tx: 1, tz: 0 };
@@ -91,34 +103,58 @@ export class Terrain {
   readonly n: number;
   readonly cell: number;
   readonly heights: Float32Array;
-  readonly routes: RouteGeo[] = [];
-  private shapingOrder: RouteGeo[] = [];
+  readonly routes: RouteGeo[];
+  /** the ground as it was when the forest was planted (see BEFORE in places.ts) */
+  private readonly planted: Float32Array;
 
   constructor(cell = 6.25) {
     this.cell = cell;
     this.n = Math.round(this.size / cell) + 1;
     // the shape before roads, then roads derived from it
-    const pre = (x: number, z: number) => this.shaped(x, z, false);
-    for (const r of ROUTES) this.routes.push(this.buildRoute(r, pre));
-    this.shapingOrder = [...this.routes.filter((g) => g.route.kind !== 'road'), ...this.routes.filter((g) => g.route.kind === 'road')];
+    const before = this.lay(BEFORE.pads, BEFORE.routes, BEFORE.jumps, false);
     const n = this.n;
-    this.heights = new Float32Array(n * n);
+    this.planted = new Float32Array(n * n);
     for (let j = 0; j < n; j++) {
       const z = -WORLD_HALF + j * cell;
-      for (let i = 0; i < n; i++) {
-        const x = -WORLD_HALF + i * cell;
-        this.heights[j * n + i] = this.shaped(x, z, true);
-      }
+      for (let i = 0; i < n; i++) this.planted[j * n + i] = this.shaped(-WORLD_HALF + i * cell, z, before);
+    }
+    // then the runs as they are cut today: only the ground they touch is worked out again
+    const now = this.lay(PADS, ROUTES, JUMPS, true);
+    this.routes = now.routes;
+    this.heights = this.planted.slice();
+    const boxes = [
+      ...now.routes.filter((g) => g.route.kind === 'piste').map((g) => ({ x0: g.line.minX, x1: g.line.maxX, z0: g.line.minZ, z1: g.line.maxZ, m: g.route.width + BANK + 1 })),
+      ...PADS.filter((p) => BEFORE.pads.find((q) => q.id === p.id)?.h !== p.h).map((p) => ({ x0: p.x, x1: p.x, z0: p.z, z1: p.z, m: p.r + p.blend + 60 })),
+    ];
+    for (const b of boxes) {
+      const lo = (v: number) => clamp(Math.floor((v - b.m + WORLD_HALF) / cell), 0, n - 1);
+      const hi = (v: number) => clamp(Math.ceil((v + b.m + WORLD_HALF) / cell), 0, n - 1);
+      for (let j = lo(b.z0); j <= hi(b.z1); j++) for (let i = lo(b.x0); i <= hi(b.x1); i++) this.heights[j * n + i] = this.shaped(-WORLD_HALF + i * cell, -WORLD_HALF + j * cell, now);
     }
   }
 
-  private buildRoute(route: Route, pre: (x: number, z: number) => number): RouteGeo {
+  /** The valley as the forest was planted on it: the same ground, without what was cut since. */
+  beforeRuns(): Terrain {
+    const t: Terrain = Object.create(this);
+    const own = (key: 'heights' | 'routes', value: unknown) => Object.defineProperty(t, key, { value });
+    own('heights', this.planted);
+    own('routes', this.lay(BEFORE.pads, BEFORE.routes, BEFORE.jumps, false).routes);
+    return t;
+  }
+
+  private lay(pads: readonly Pad[], routes: readonly Route[], jumps: readonly Jump[], recut: boolean): Works {
+    const w: Works = { pads, routes: [], jumps, recut };
+    for (const r of routes) w.routes.push(this.buildRoute(r, w));
+    return w;
+  }
+
+  private buildRoute(route: Route, works: Works): RouteGeo {
     const line = makePolyline(route.pts);
     const count = Math.max(2, Math.ceil(line.length) + 1);
     const raw = new Float32Array(count);
     for (let s = 0; s < count; s++) {
       const p = pointAt(line, s);
-      raw[s] = pre(p.x, p.z);
+      raw[s] = this.shaped(p.x, p.z, works, false);
     }
     // smooth with a wide moving average, so roads climb steadily instead of following every bump
     const win = route.kind === 'piste' ? 24 : 40;
@@ -137,7 +173,7 @@ export class Terrain {
     const fixed = new Uint8Array(count);
     for (let s = 0; s < count; s++) {
       const p = pointAt(line, s);
-      for (const pd of PADS) {
+      for (const pd of works.pads) {
         if (Math.hypot(p.x - pd.x, p.z - pd.z) < pd.r) {
           heights[s] = pd.h;
           fixed[s] = 1;
@@ -147,7 +183,7 @@ export class Terrain {
     // where it branches off a road already laid (the lake trail off the pass road, the ridge track),
     // it leaves at that road's height: otherwise the later route, laid over the first, cuts a step or a
     // pit into it (the lake trail left a 21 m deep notch in the pass road)
-    for (const g of this.routes) {
+    for (const g of works.routes) {
       for (let s = 0; s < count; s++) {
         const p = pointAt(line, s);
         const hit = pathDistance(g.line, p.x, p.z, _hit);
@@ -158,16 +194,24 @@ export class Terrain {
       }
     }
     // then never steeper than a sled can comfortably climb
-    const g = route.kind === 'road' ? 0.25 : route.kind === 'track' ? 0.36 : 0.5;
+    const g = route.grade ?? (route.kind === 'road' ? 0.25 : route.kind === 'track' ? 0.36 : 0.5);
     for (let pass = 0; pass < 3; pass++) {
       for (let s = 1; s < count; s++) if (!fixed[s]) heights[s] = clamp(heights[s], heights[s - 1] - g, heights[s - 1] + g);
       for (let s = count - 2; s >= 0; s--) if (!fixed[s]) heights[s] = clamp(heights[s], heights[s + 1] - g, heights[s + 1] + g);
     }
-    return { route, line, heights };
+    if (!works.recut || route.kind !== 'piste') return { route, line, heights };
+    // a run ridden at 100 km/h has no creases: the changes of pitch are rounded off
+    const eased = heights.slice();
+    for (let s = 0; s < count; s++) {
+      let sum = 0;
+      for (let o = -15; o <= 15; o++) sum += heights[clamp(s + o, 0, count - 1)];
+      eased[s] = sum / 31;
+    }
+    return { route, line, heights: eased };
   }
 
   /** The designed shape (expensive: used to build the grid). */
-  private shaped(x: number, z: number, withRoutes: boolean): number {
+  private shaped(x: number, z: number, works: Works, withRoutes = true): number {
     let h = rawHeight(x, z);
     // the bowl
     const bm = bowlMask(x, z);
@@ -191,31 +235,45 @@ export class Terrain {
       }
     }
     // pads
-    for (const p of PADS) {
+    for (const p of works.pads) {
       const d = Math.hypot(x - p.x, z - p.z);
       if (d < p.r + p.blend) h = lerp(p.h, h, smoothstep(p.r, p.r + p.blend, d));
     }
     if (withRoutes) {
       // tracks and the piste first, the roads last: where a track branches off a road, the road keeps
       // its own surface and the track's shoulder does not pull it out of shape
-      for (const g of this.shapingOrder) {
+      for (const g of [...works.routes].sort((a, b) => Number(a.route.kind === 'road') - Number(b.route.kind === 'road'))) {
         const l = g.line;
         const w = g.route.width;
-        const shoulder = g.route.kind === 'piste' ? 10 : 14;
+        const piste = g.route.kind === 'piste';
+        const shoulder = piste ? (works.recut ? BANK : 10) : 14;
         if (x < l.minX - w - shoulder || x > l.maxX + w + shoulder || z < l.minZ - w - shoulder || z > l.maxZ + w + shoulder) continue;
         pathDistance(l, x, z, _hit);
         if (_hit.d > w + shoulder) continue;
         const rh = g.heights[clamp(Math.round(_hit.s), 0, g.heights.length - 1)];
-        const k = 1 - smoothstep(w, w + shoulder, _hit.d);
-        h = lerp(h, rh, g.route.kind === 'piste' ? k * 0.85 : k);
+        const d = _hit.d;
+        const at = _hit.s;
+        let k = 1 - smoothstep(w, w + shoulder, d);
+        // where a track leaves the run, its cutting through the run's shoulder stays open
+        let open = 1;
+        if (piste && works.recut && d > w - 2)
+          for (const o of works.routes) {
+            if (o.route.kind !== 'track' || x < o.line.minX - 20 || x > o.line.maxX + 20 || z < o.line.minZ - 20 || z > o.line.maxZ + 20) continue;
+            const near = pathDistance(o.line, x, z, _hit).d;
+            open = Math.min(open, 1 - (1 - smoothstep(o.route.width + 1, o.route.width + 11, near)) * smoothstep(w - 2, w + 7, d));
+          }
+        k *= open;
+        h = lerp(h, rh, piste && !works.recut ? k * 0.85 : k);
+        // the snow the groomers push out to the sides: a low bank that hands a fast skier back to the run
+        if (piste && works.recut) h += 2.2 * open * smoothstep(w - 5, w + 3, d) * (1 - smoothstep(w + 3, w + 14, d)) * smoothstep(20, 60, at) * (1 - smoothstep(l.length - 60, l.length - 25, at));
       }
-      for (const p of PADS) {
+      for (const p of works.pads) {
         const d = Math.hypot(x - p.x, z - p.z);
         if (d < p.r) h = lerp(p.h, h, smoothstep(p.r * 0.7, p.r, d));
       }
       if (bm > 0) h += bermHeight(x, z);
       // the natural jumps on the run: rollers and the cornice, part of the snow
-      for (const j of JUMPS) if (j.kind !== 'kicker' && Math.abs(x - j.x) < j.len * 2 + j.w && Math.abs(z - j.z) < j.len * 2 + j.w) h += jumpHeight(j, x, z);
+      for (const j of works.jumps) if (j.kind !== 'kicker' && Math.abs(x - j.x) < j.len * 2 + j.w && Math.abs(z - j.z) < j.len * 2 + j.w) h += jumpHeight(j, x, z);
     }
     return h;
   }

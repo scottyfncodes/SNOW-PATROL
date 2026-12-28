@@ -4,6 +4,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { MissionProps } from '../src/render/missionProps';
 import { WorldView } from '../src/render/worldView';
+import { LIFTS } from '../src/world/lifts';
 import { LIFT_IDS, PROP_IDS, type PatrolModels } from '../src/render/patrolModels';
 import { getTerrain } from '../src/world/terrain';
 
@@ -108,21 +109,23 @@ describe('the chairlift (MeshCraft)', () => {
     const code = new WorldView(terrain);
     const model = new WorldView(terrain, await models(LIFT_IDS));
     for (let i = 0; i < 40; i++) code.update(0.5, 0, 0), model.update(0.5, 0, 0);
-    const inst: THREE.InstancedMesh[] = [];
-    model.group.traverse((o) => (o as THREE.InstancedMesh).isInstancedMesh && (o as THREE.InstancedMesh).count === 22 && inst.push(o as THREE.InstancedMesh));
-    expect(inst.length).toBeGreaterThan(0);
-    expect(inst.length).toBeLessThanOrEqual(4);
-    const chairs = (v: WorldView) => (v as unknown as { chairs: { m: THREE.Object3D }[] }).chairs;
-    expect(chairs(model).length).toBe(chairs(code).length);
-    for (const it of inst) expect(it.count).toBe(chairs(code).length);
+    const lifts = (v: WorldView) => (v as unknown as { lifts: { chairs: THREE.Object3D[]; inst: THREE.InstancedMesh[] }[] }).lifts;
+    expect(lifts(model).length).toBe(LIFTS.length);
     const m = new THREE.Matrix4();
     const p = new THREE.Vector3();
-    chairs(code).forEach((c, i) => {
-      inst[0].getMatrixAt(i, m);
-      p.setFromMatrixPosition(m);
-      expect(p.distanceTo(c.m.position), `chair ${i}`).toBeLessThan(1e-3);
+    lifts(model).forEach((l, li) => {
+      const plain = lifts(code)[li].chairs;
+      expect(l.inst.length).toBeGreaterThan(0);
+      expect(l.inst.length).toBeLessThanOrEqual(4);
+      expect(plain.length).toBe(LIFTS[li].chairs);
+      for (const it of l.inst) expect(it.count).toBe(plain.length);
+      plain.forEach((c, i) => {
+        l.inst[0].getMatrixAt(i, m);
+        p.setFromMatrixPosition(m);
+        expect(p.distanceTo(c.position), `lift ${li} chair ${i}`).toBeLessThan(1e-3);
+      });
     });
-    // fewer draw calls than 22 separate chairs
+    // fewer draw calls than a mesh for every chair
     expect(meshes(model.group)).toBeLessThan(meshes(code.group));
   });
 

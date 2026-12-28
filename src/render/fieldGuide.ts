@@ -36,7 +36,7 @@ export const RANGE_BANDS: Band[] = [
 
 /** Multipliers on the light that falls on snow (linear rgb): [lit, shade]. */
 export const SNOW_LIGHT = {
-  day: { lit: [1.03, 1.0, 0.94], shade: [0.8, 0.9, 1.2] },
+  day: { lit: [1.06, 1.0, 0.91], shade: [0.8, 0.9, 1.2] },
   golden: { lit: [1.16, 0.93, 0.8], shade: [0.9, 0.82, 1.14] },
   night: { lit: [0.92, 0.98, 1.1], shade: [0.86, 0.94, 1.12] },
   /** how much darker the shaded snow sits against the lit (indirect light is scaled by this) */

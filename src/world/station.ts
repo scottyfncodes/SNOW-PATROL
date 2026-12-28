@@ -1,4 +1,6 @@
 import { Colliders, roomWalls } from './colliders';
+import { LIFTS } from './lifts';
+import { nets } from './raceway';
 import { BC_GATE, BUNKER, FUEL, VILLAGE } from './places';
 
 /**
@@ -99,6 +101,9 @@ export function buildColliders(): Colliders {
     const size = v.kind === 'lodge' || v.kind === 'bar' ? [9, 7] : v.kind === 'baselodge' ? [10, 7.5] : v.kind === 'condo' ? [8, 6.5] : v.kind === 'gear' || v.kind === 'rentals' ? [6.5, 5.5] : v.kind === 'chapel' ? [5, 8] : v.kind === 'clinic' ? [7, 6] : [5.5, 5];
     c.add({ x: v.x, z: v.z, hw: size[0] / 2, hd: size[1] / 2, rot: v.rot });
   }
+  // the lift towers, and the nets on the outside of the downhill's bends
+  for (const l of LIFTS) for (const f of l.at) c.add({ x: l.from[0] + (l.to[0] - l.from[0]) * f, z: l.from[1] + (l.to[1] - l.from[1]) * f, hw: 0.4, hd: 0.4, rot: 0 });
+  for (const n of nets()) c.add({ x: (n.ax + n.bx) / 2, z: (n.az + n.bz) / 2, hw: 0.2, hd: Math.hypot(n.bx - n.ax, n.bz - n.az) / 2 + 0.1, rot: Math.atan2(n.bx - n.ax, n.bz - n.az) });
   return c;
 }
 

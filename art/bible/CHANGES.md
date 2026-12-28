@@ -1,3 +1,18 @@
+# Art bible edition 2.9: real skiing and the Weisskopf Downhill (2026-12-28)
+
+The same world, interface, kit colours, `grade()`, type and `:root` tokens. What moved is how fast you go through
+it: a second lift and a kilometre of steep piste, race furniture in the kit's own colours, tracks you can see,
+and Vince's skiing poses. The midday sun is a touch less yellow on the snow, so `tokens.json` is regenerated.
+
+| Page | What changed in the game | In the bible |
+| --- | --- | --- |
+| Every page with a world capture | Finer corduroy in overlapping passes; day snow light [1.06, 1.00, 0.91] and exposure 1.04 (`fieldGuide.ts`, `rig.ts`) | All captures re-taken from the new build (`capture.mjs`) |
+| 11 Vince | Poles are held in the hands and planted, trailed or tucked; carve, tuck and hockey stop | Captures |
+| 14 Places | The Weisskopf Downhill and its chairlift: gates, arches and netting in barn red, signal blue and white (`raceway.ts`, `worldView.ts`) | New capture `env-downhill`, one line on race furniture and tracks |
+| 14 Places | Tracks in the snow are drawn in the snow's own shade, cobalt (they were laid face down and never seen) | The same line |
+| In play | The trick and run-time pop stands on a small aubergine card, so a time reads against sunlit snow | No page shows it |
+| Running header | Edition | SNOW PATROL · KESSEL ART BIBLE · EDITION 2.9 |
+
 # Art bible edition 2.8: Visual Evolution (2026-12-23)
 
 The same world and interface, taken further: how light, snow, stone, trees and sky are drawn. Kit colours,

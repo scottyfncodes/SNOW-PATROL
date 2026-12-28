@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { CLEAN, cleanLanding, newGlider, SKIS, SLED, stepGlider, type Glider } from '../src/actors/glide';
+import { CLEAN, cleanLanding, newGlider, SLED, stepGlider, type Glider } from '../src/actors/glide';
+import { newSki, stepSkis } from '../src/actors/ski';
 import { Colliders } from '../src/world/colliders';
 import type { Terrain } from '../src/world/terrain';
 
@@ -25,15 +26,17 @@ describe('the clean-landing callout', () => {
     expect(cleanLanding(with_(0, 0))).toBe(0); // no landing this step
   });
 
-  for (const [name, p] of [['sled', SLED], ['skis', SKIS]] as const)
+  for (const name of ['sled', 'skis'] as const)
     it(`reports the ${name}'s flight once, on the step it lands, with its real air time`, () => {
       const g = newGlider(0, 0, 0, kicker);
+      const k = newSki();
       g.vz = -18;
       let air = 0;
       const landings: { flew: number; air: number; into: number; landed: number }[] = [];
-      for (let i = 0; i < 60 * 5; i++) {
+      for (let i = 0; i < 60 * 8; i++) {
         const was = g.airborne;
-        stepGlider(g, p, 0, 0.6, dt, kicker, solid, null);
+        if (name === 'sled') stepGlider(g, SLED, 0, 0.6, dt, kicker, solid, null);
+        else stepSkis(g, k, { steer: 0, throttle: 0.6 }, dt, kicker, solid, null);
         if (g.airborne) air += dt;
         if (g.flew) landings.push({ flew: g.flew, air, into: g.into, landed: g.landed });
         if (was && !g.airborne) air = 0;
