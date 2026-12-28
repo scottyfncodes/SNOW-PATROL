@@ -2646,6 +2646,12 @@ body:has(.panel-wrap) .stats {
 .hud .alt .big .u {
   color: rgba(47, 43, 38, 0.66);
 }
+/* on a timed run the clock is the figure that matters */
+.hud .speedo .u.clock {
+  font-size: 16px;
+  font-weight: 600;
+  color: var(--graphite);
+}
 .hud .cond .box.paid .big,
 .hud .cond .gain {
   color: #a8741a;
@@ -3380,17 +3386,18 @@ body:has(.panel-wrap) .stats {
     right: 11px;
     bottom: 108px;
   }
+  /* one column up the edge: the middle of the screen is Vince's, and a carve swings him right */
   .hud .actions.skiing .side .chip[data-slot='1'] {
-    right: 111px;
-    bottom: 127px;
+    right: 11px;
+    bottom: 172px;
   }
   .hud .actions.skiing .side .chip[data-slot='2'] {
     right: 11px;
-    bottom: 194px;
+    bottom: 236px;
   }
   .hud .actions.skiing .side .chip[data-slot='3'] {
-    right: 111px;
-    bottom: 213px;
+    right: 11px;
+    bottom: 300px;
   }
 }
 

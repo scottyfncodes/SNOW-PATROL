@@ -15,7 +15,7 @@ export type CamMode = 'foot' | 'sled' | 'skis' | 'heli' | 'indoor' | 'watch';
 export const PROFILE: Record<CamMode, { dist: number; pitch: number; lift: number; follow: number; ahead: number; portrait: number; aheadPortrait?: number }> = {
   foot: { dist: 5.6, pitch: 0.3, lift: 1.5, follow: 0.6, ahead: 0.32, portrait: 0.1, aheadPortrait: 0.24 },
   sled: { dist: 8.6, pitch: 0.26, lift: 1.6, follow: 3.2, ahead: 0.5, portrait: 0.16, aheadPortrait: 0.42 },
-  skis: { dist: 6.6, pitch: 0.2, lift: 1.25, follow: 5, ahead: 0.3, portrait: 0.1, aheadPortrait: 0.44 },
+  skis: { dist: 6.6, pitch: 0.2, lift: 1.25, follow: 5, ahead: 0.3, portrait: 0.1, aheadPortrait: 0.36 },
   heli: { dist: 19, pitch: 0.36, lift: 2.5, follow: 1.4, ahead: 0.4, portrait: 0.4 },
   indoor: { dist: 9.5, pitch: 0.95, lift: 0.8, follow: 0, ahead: 0, portrait: 0.15 },
   watch: { dist: 115, pitch: 0.2, lift: 4, follow: 0, ahead: 0, portrait: 0.35 },

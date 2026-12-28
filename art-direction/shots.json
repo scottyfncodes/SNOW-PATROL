@@ -13,7 +13,8 @@
    "steps": [],
    "wait_for": {
     "selector": "[data-a=new]",
-    "timeout_ms": 30000
+    "js": "document.body.classList.contains('booted') && getComputedStyle(document.getElementById('loading')).display === 'none'",
+    "timeout_ms": 90000
    }
   },
   {
