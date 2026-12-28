@@ -62,6 +62,8 @@ export interface Owner {
 }
 
 const DOG_R = 0.4;
+/** m/s: faster than this you are on skis or the sled, and Koda runs out to the side */
+const SKI_PACE = 6;
 
 function moveToward(d: Husky, tx: number, tz: number, speed: number, dt: number, t: Terrain, solid: Colliders) {
   const dx = tx - d.x;
@@ -119,8 +121,10 @@ export function stepHusky(d: Husky, o: Owner, dt: number, t: Terrain, solid: Col
   const distO = Math.hypot(o.x - d.x, o.z - d.z);
   // left far behind (you drove off on skis, or flew): catch up off-screen
   if (d.mode !== 'stay' && d.mode !== 'bed' && distO > 70) {
-    const bx = o.x + Math.sin(o.yaw) * 6;
-    const bz = o.z + Math.cos(o.yaw) * 6;
+    // at ski speed that is well behind the camera (a dog cannot hold 100 km/h): Koda runs in when you slow
+    const back = o.speed > SKI_PACE ? 24 : 6;
+    const bx = o.x + Math.sin(o.yaw) * back;
+    const bz = o.z + Math.cos(o.yaw) * back;
     d.x = bx;
     d.z = bz;
     d.trailI = Math.max(0, d.trailI);
@@ -223,8 +227,10 @@ export function stepHusky(d: Husky, o: Owner, dt: number, t: Terrain, solid: Col
         break;
       }
       // follow: settle at your side, a little behind; at ski speed, run alongside a few metres out
-      const fast = o.speed > 6;
-      const side = fast ? 3.2 : 1.4;
+      const fast = o.speed > SKI_PACE;
+      // coming up from behind (or dropping back) Koda swings wide, past the camera and not in front of it
+      const behind = (d.x - o.x) * Math.sin(o.yaw) + (d.z - o.z) * Math.cos(o.yaw);
+      const side = fast ? 3.2 + 3.8 * Math.min(1, Math.max(0, behind / 4)) : 1.4;
       const back = fast ? -0.5 : 2.0;
       const tx = o.x + Math.sin(o.yaw) * back + Math.cos(o.yaw) * side;
       const tz = o.z + Math.cos(o.yaw) * back - Math.sin(o.yaw) * side;

@@ -230,6 +230,25 @@ describe('Koda', () => {
     expect(found).toBe(true);
   });
 
+  it('never runs through the camera when you ski away at speed', () => {
+    const empty = new Colliders();
+    const o = { x: 0, z: 200, yaw: 0, speed: 0 };
+    const d = newHusky(1.4, 202, t);
+    let nearest = Infinity;
+    for (let i = 0; i < 60 * 14; i++) {
+      o.speed = Math.min(45, o.speed + 7 * dt);
+      o.z -= o.speed * dt;
+      stepHusky(d, o, dt, t, empty, []);
+      // the ski camera sits about 7 m behind you
+      if (o.speed > 8) nearest = Math.min(nearest, Math.hypot(d.x - o.x, d.z - (o.z + 7)));
+    }
+    expect(nearest).toBeGreaterThan(3.2);
+    // and Koda comes back to you once you stop
+    o.speed = 0;
+    for (let i = 0; i < 60 * 12; i++) stepHusky(d, o, dt, t, empty, []);
+    expect(Math.hypot(d.x - o.x, d.z - o.z)).toBeLessThan(4);
+  });
+
   it('is happy when petted', () => {
     const d = newHusky(HQ.x, HQ.z, t);
     pet(d);
