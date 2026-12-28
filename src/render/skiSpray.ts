@@ -25,8 +25,8 @@ export class SkiSpray {
     const carve = Math.min(1, Math.abs(k.gees) / 1.5) * fast;
     const skid = Math.min(1, s.slip / 8 + k.skid) * Math.min(1, sp / 6);
     const hard = Math.min(1, carve + skid);
-    this.grains += dt * amount * (carve * 150 + skid * 230 + soft * fast * 70 + fast * 12);
-    this.mist += dt * amount * (hard * 16 + soft * fast * 12 + (sp > 22 ? 5 : 0));
+    this.grains += dt * amount * (carve * 150 + skid * 230 + k.skid * fast * 260 + soft * fast * 70 + fast * 12);
+    this.mist += dt * amount * (hard * 16 + k.skid * fast * 44 + soft * fast * 12 + (sp > 22 ? 5 : 0));
 
     const fx = -Math.sin(s.yaw);
     const fz = -Math.cos(s.yaw);
@@ -44,27 +44,38 @@ export class SkiSpray {
       const side = 0.12 + Math.random() * 0.22;
       const r = Math.random();
       const throwOut = (1.2 + hard * 5.5) * (0.35 + r * 0.9);
-      const x = s.x + fx * along + ox * side;
-      const z = s.z + fz * along + oz * side;
+      // (in a stop the skis lie across the slide, so the wall is as wide as they are long, and it flies on
+      // ahead while you slow down behind it)
+      const wide = k.skid * (Math.random() - 0.5) * 2.2;
+      const x = s.x + fx * along * (1 - k.skid) + ox * (side + k.skid * 0.3) - oz * wide;
+      const z = s.z + fz * along * (1 - k.skid) + oz * (side + k.skid * 0.3) + ox * wide;
+      const carry = 0.3 + 0.25 * r + k.skid * 0.36;
       this.fx.emit(
         x,
         s.y + 0.06 + (s.vy / sp) * along,
         z,
-        s.vx * (0.3 + 0.25 * r) + ox * throwOut + (Math.random() - 0.5) * 1.4,
-        Math.max(-4, s.vy * 0.4) + 0.7 + hard * 3.4 * Math.random() + soft * 1.1,
-        s.vz * (0.3 + 0.25 * r) + oz * throwOut + (Math.random() - 0.5) * 1.4,
-        { life: 0.42 + Math.random() * 0.4, size: 0.3 + hard * 0.36 * Math.random() + soft * 0.12, grow: 1.5, alpha: 0.95, drag: 1.3, rise: -9.5, kind: FX_KIND.grain },
+        s.vx * carry + ox * throwOut - oz * wide * 1.3 + (Math.random() - 0.5) * 1.4,
+        Math.max(-4, s.vy * 0.4) + 0.7 + hard * (3.4 + k.skid * fast * 2.4) * Math.random() + soft * 1.1,
+        s.vz * carry + oz * throwOut + ox * wide * 1.3 + (Math.random() - 0.5) * 1.4,
+        { life: 0.42 + Math.random() * 0.4, size: 0.3 + hard * (0.36 + k.skid * 0.4) * Math.random() + soft * 0.12, grow: 1.5, alpha: 0.95, drag: 1.3, rise: -9.5, kind: FX_KIND.grain },
       );
     }
     for (; this.mist >= 1; this.mist--)
-      this.fx.emit(s.x - fx * 1.2 + ox * 0.5, s.y + 0.15, s.z - fz * 1.2 + oz * 0.5, s.vx * 0.22 + ox * hard * 2.4 + (Math.random() - 0.5), 0.5 + hard * 0.9, s.vz * 0.22 + oz * hard * 2.4 + (Math.random() - 0.5), {
+{
+      // (off the tails in a turn; along the whole length of the skis in a stop, and carried with them)
+      const back = 1.2 * (1 - k.skid);
+      const ahead = 0.5 + k.skid * 1.3;
+      const wide = k.skid * (Math.random() - 0.5) * 2.4;
+      const carry = 0.22 + k.skid * 0.52;
+      this.fx.emit(s.x - fx * back + ox * ahead - oz * wide, s.y + 0.15, s.z - fz * back + oz * ahead + ox * wide, s.vx * carry + ox * hard * 2.4 + (Math.random() - 0.5), 0.5 + hard * 0.9 + k.skid * 1.6 * Math.random(), s.vz * carry + oz * hard * 2.4 + (Math.random() - 0.5), {
         life: 0.7 + Math.random() * 0.6,
         size: 0.5 + hard * 0.5,
         grow: 2.6,
-        alpha: 0.13 + hard * 0.09,
+        alpha: 0.13 + hard * 0.09 + k.skid * 0.15,
         drag: 1.6,
         rise: -0.8,
       });
+    }
   }
 
   /** A landing or a fall: a ring of snow kicked out, 0..1 how hard. */

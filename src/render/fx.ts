@@ -433,6 +433,8 @@ export class Tracks {
   private ages: Float32Array;
   private head = 0;
   private last = new Map<string, { lx: number; lz: number; rx: number; rz: number; y1: number; y2: number; x: number; z: number }>();
+  /** the quad each ribbon is still drawing out, so a track always reaches the ski that is cutting it */
+  private live = new Map<string, number>();
   /** seconds a track lasts (fresh snow fills them in faster) */
   life = 240;
   private readonly quad = new Float32Array(12);
@@ -505,11 +507,14 @@ export class Tracks {
     this.last.set(id, { lx, lz, rx: qx, rz: qz, y1, y2, x: cx, z: cz });
     if (!prev) return;
     const d = Math.hypot(cx - prev.x, cz - prev.z);
+    let slot = this.live.get(id);
+    this.live.delete(id);
+    if (d > 6) return;
+    slot ??= this.claim();
     if (d < gap) {
       this.last.set(id, prev);
-      return;
+      this.live.set(id, slot);
     }
-    if (d > 6) return;
     const v = this.quad;
     v[0] = prev.lx;
     v[1] = prev.y1;
@@ -523,7 +528,7 @@ export class Tracks {
     v[9] = qx;
     v[10] = y2;
     v[11] = qz;
-    this.put(depth);
+    this.put(slot, depth);
   }
 
   /**
@@ -551,13 +556,18 @@ export class Tracks {
     v[9] = tx + rx * half;
     v[10] = y;
     v[11] = tz + rz * half;
-    this.put(depth);
+    this.put(this.claim(), depth);
   }
 
-  private put(depth: number) {
+  /** the next quad to use: the oldest one */
+  private claim() {
     const i = this.head;
-    this.depth[i] = depth;
     this.head = (this.head + 1) % this.max;
+    return i;
+  }
+
+  private put(i: number, depth: number) {
+    this.depth[i] = depth;
     this.ages[i] = 0;
     const v = this.quad;
     for (let k = 0; k < 6; k++) {
@@ -577,6 +587,7 @@ export class Tracks {
   /** Smooth snow again (a new patrol). */
   clear() {
     this.last.clear();
+    this.live.clear();
     this.ages.fill(1e9);
     this.pos.fill(0);
     this.col.fill(0);
@@ -587,6 +598,7 @@ export class Tracks {
   /** Stop a ribbon (so the next one does not join it). */
   lift(id: string) {
     this.last.delete(id);
+    this.live.delete(id);
   }
 
   update(dt: number, snowfall: number) {

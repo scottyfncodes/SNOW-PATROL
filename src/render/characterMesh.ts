@@ -1067,11 +1067,11 @@ export class PatrollerMesh {
       const as = Math.abs(stop);
       // over on the edges: the whole figure tips into the turn, up to about 48 degrees, and in a hockey
       // stop back up the hill, away from the way he is sliding
-      const e = clamp(lean * k + stop * 0.8, -1, 1);
+      const e = clamp(lean * k * (1 - as) + stop * 0.68, -1, 1);
       const ae = Math.abs(e);
       const over = 0.84 * e;
       // flexed deep in the middle of the turn, rising light through the change of edge
-      y = LEG - 0.12 - 0.1 * k - 0.15 * ae - 0.07 * as + 0.05 * (1 - ae) * k;
+      y = LEG - 0.12 - 0.1 * k - 0.15 * ae + 0.05 * as + 0.05 * (1 - ae) * k;
       spine = -0.34 - 0.16 * k - 0.1 * ae;
       chest = -0.05;
       bank = -over;

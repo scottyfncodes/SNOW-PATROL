@@ -3228,7 +3228,7 @@ export class Game {
       this.qa.setFromUnitVectors(UP, this.snowUp);
       // the spin turns you about the vertical, the flip about your own side, both round the hips; a hockey
       // stop throws the skis across the way you are going
-      this.qa.multiply(this.qb.setFromAxisAngle(UP, s.yaw - tr.spin - k.skidSide * k.skid * 1.25));
+      this.qa.multiply(this.qb.setFromAxisAngle(UP, s.yaw - tr.spin - k.skidSide * k.skid * 1.4));
       let roll = 0;
       if (tr.recoverT > 0 && tr.last === 'wipeout') {
         // down in the snow on your side, then back up
