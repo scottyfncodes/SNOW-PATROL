@@ -95,7 +95,7 @@
     }
    ],
    "wait_for": {
-    "js": "window.__run && window.__run.go && window.__run.go()",
+    "js": "window.__run && window.__run.go && window.__run.go() && window.patrol.game.tricks.recoverT > 0",
     "timeout_ms": 30000
    },
    "settle_ms": 400
@@ -110,7 +110,7 @@
     }
    ],
    "wait_for": {
-    "js": "window.__run && window.__run.go && window.__run.go()",
+    "js": "window.__run && window.__run.go && window.__run.go() && /km\\/h/.test(document.querySelector('.trickpop.on')?.textContent ?? '')",
     "timeout_ms": 30000
    },
    "settle_ms": 400
