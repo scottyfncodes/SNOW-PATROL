@@ -131,6 +131,37 @@
      "name": "tracks behind the skis"
     }
    ]
+  },
+  {
+   "name": "Skins go on by themselves uphill",
+   "requirement": "When going uphill on skis, auto apply skins and auto assign appropriate skinning movements",
+   "steps": [
+    {
+     "eval": "(async (cfg) => {\n  const nap = (ms) => new Promise((r) => setTimeout(r, ms));\n  const till = async (f, ms = 90000) => { for (const t = Date.now(); Date.now() - t < ms; await nap(100)) { try { if (f()) return true; } catch {} } throw new Error('never: ' + f); };\n  await till(() => window.patrol && document.querySelector('[data-a=new]'));\n  document.querySelector('[data-a=new]').click();\n  await till(() => window.patrol.game.p.active && window.patrol.kit().loaded);\n  const P = window.patrol, g = P.game;\n  await till(() => !document.querySelector('.chapter:not(.out)'), 20000); await nap(700);\n  P.closePanel(); g.skipIntro(); g.hud.cutRadio(); P.setTime(630);\n  const frame = g.frame.bind(g), draw = g.rig.render.bind(g.rig), input = g.input;\n  let hold = true;\n  g.frame = () => { if (!hold) frame(); };\n  const pts = g.terrain.routes.find((r) => r.route.id === 'downhill').line.pts, h = (p) => g.terrain.height(p[0], p[1]);\n  let i = pts.length - 8; while (i > 8 && (h(pts[i - 3]) - h(pts[i])) / Math.hypot(pts[i][0] - pts[i - 3][0], pts[i][1] - pts[i - 3][1]) < 0.4) i--;\n  const yaw = Math.atan2(-(pts[i - 2][0] - pts[i][0]), -(pts[i - 2][1] - pts[i][1]));\n  P.teleport(pts[i][0], pts[i][1], yaw); g.toggleSkis(true); g.skis.yaw = yaw; P.camYaw(yaw);\n  const y0 = g.skis.y;\n  const run = (secs, m) => { for (let k = 0; k < secs * 60; k++) { input.stickVec = m; g.last = performance.now() - 1000 / 60; g.rig.render = k === Math.round(secs * 60) - 1 ? draw : () => {}; frame(); } };\n  window.__climb = { run, up: () => g.skis.y - y0, g };\n  run(4, { x: 0, y: 1 });\n  return true;\n})()"
+    },
+    {
+     "assert": "(() => { const c = window.__climb; return c.g.ski.skins && c.g.ski.skin === 1 && c.up() > 2.5; })()",
+     "name": "pushing uphill put the skins on and climbed"
+    },
+    {
+     "assert": "/skins on/i.test(document.body.innerText)",
+     "name": "the speedo says so"
+    },
+    {
+     "eval": "(() => { const c = window.__climb; c.run(1, { x: 0, y: 0 }); const y = c.up(); c.run(2, { x: 0, y: 0 }); c.slid = Math.abs(c.up() - y); })()"
+    },
+    {
+     "assert": "window.__climb.slid < 0.05",
+     "name": "let go: no sliding back"
+    },
+    {
+     "eval": "(() => { const c = window.__climb; c.run(2, { x: 1, y: 1 }); c.run(2, { x: 0, y: 1 }); })()"
+    },
+    {
+     "assert": "!window.__climb.g.ski.skins && window.__climb.g.ski.speed > 5",
+     "name": "pointed back down: skins off and skiing"
+    }
+   ]
   }
  ]
 }

@@ -492,6 +492,7 @@ const HELP: [string, string, string][] = [
   ['Sled', 'Up to go, down to brake, sideways to steer', 'W, S, A and D'],
   ['Helicopter', 'Stick to fly, Climb and Descend buttons', 'W A S D to fly, R or Shift to climb, C or Ctrl to descend'],
   ['Skis', 'Up to skate and tuck, sideways to carve, back to stop', 'W to tuck, A and D to carve, S to stop'],
+  ['Ski uphill', 'Keep pushing up: climbing skins go on, and off at the top', 'Hold W: climbing skins go on, and off at the top'],
   ['Jumps', 'Hold JUMP to crouch, let go to pop; TRICK in the air', 'Hold Space, let go; T in the air'],
   ['Koda', 'The Koda button: stay or come; Bark', 'G: stay or come, B to bark'],
   ['Get on or off', 'The big button by a vehicle; Get off; Skis', 'E by a vehicle, X to get off, Q for skis'],

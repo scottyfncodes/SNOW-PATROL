@@ -116,9 +116,9 @@ export function coach(s: CoachState, seen: ReadonlySet<CoachId>): Prompt<CoachId
  * good once you have done the thing. Learned ones are kept in the save. Skipping the tutorial skips these.
  */
 
-export type FieldId = 'heli-climb' | 'heli-fly' | 'heli-hover' | 'heli-land' | 'ski-skate' | 'ski-carve' | 'ski-stop' | 'ski-jump' | 'ctl-charge' | 'ctl-read' | 'ctl-clear' | 'ctl-fire';
+export type FieldId = 'heli-climb' | 'heli-fly' | 'heli-hover' | 'heli-land' | 'ski-skate' | 'ski-carve' | 'ski-stop' | 'ski-jump' | 'ski-skin' | 'ctl-charge' | 'ctl-read' | 'ctl-clear' | 'ctl-fire';
 
-export const FIELD_IDS: readonly FieldId[] = ['heli-climb', 'heli-fly', 'heli-hover', 'heli-land', 'ski-skate', 'ski-carve', 'ski-stop', 'ski-jump', 'ctl-charge', 'ctl-read', 'ctl-clear', 'ctl-fire'];
+export const FIELD_IDS: readonly FieldId[] = ['heli-climb', 'heli-fly', 'heli-hover', 'heli-land', 'ski-skate', 'ski-carve', 'ski-stop', 'ski-jump', 'ski-skin', 'ctl-charge', 'ctl-read', 'ctl-clear', 'ctl-fire'];
 
 /** What the field lessons need to see, every frame (the counters run from the moment the mode began). */
 export interface FieldState {
@@ -143,6 +143,9 @@ export interface FieldState {
   braking: boolean;
   skied: number;
   carveT: number;
+  /** skis: pointed up a hill, and metres climbed on skins */
+  uphill: boolean;
+  climbed: number;
   stopped: boolean;
   pops: number;
   /** avalanche control: you choose the slopes; charges set; the fire button's state; fired */
@@ -165,6 +168,7 @@ export const FIELD_WORDS: Record<FieldId, Record<Device, string>> = {
   'ski-carve': { touch: 'Sideways to carve turns', keys: 'A and D to carve turns', pad: 'Left stick sideways to carve' },
   'ski-stop': { touch: 'Pull back for a hockey stop', keys: 'S for a hockey stop', pad: 'Left stick back for a hockey stop' },
   'ski-jump': { touch: 'Hold Jump, let go to pop', keys: 'Hold Space, let go to pop', pad: 'Hold A, let go to pop' },
+  'ski-skin': { touch: 'Keep pushing up: your skins go on', keys: 'Hold W uphill: your skins go on', pad: 'Keep pushing up: your skins go on' },
   'ctl-charge': { touch: 'Walk to each marked slope and set a charge', keys: 'Walk to each marked slope and set a charge', pad: 'Walk to each marked slope and set a charge' },
   'ctl-read': { touch: 'Charge only the slopes you judge loaded', keys: 'Charge only the slopes you judge loaded', pad: 'Charge only the slopes you judge loaded' },
   'ctl-clear': { touch: 'Too close. Get up on the ridge, then fire', keys: 'Too close. Get up on the ridge, then fire', pad: 'Too close. Get up on the ridge, then fire' },
@@ -197,6 +201,8 @@ export function fieldLearned(id: FieldId, s: FieldState): boolean {
       return s.stopped;
     case 'ski-jump':
       return s.pops > 0;
+    case 'ski-skin':
+      return s.climbed > 8;
     case 'ctl-charge':
     case 'ctl-read':
       return s.charges > 0;
@@ -237,6 +243,7 @@ export function fieldCoach(s: FieldState, seen: ReadonlySet<FieldId>): Prompt<Fi
       return null;
     }
     // slow because the skier is ploughing to a halt is not stuck: no telling them to skate on
+    if (s.uphill && !s.braking) return pick('ski-skin', 'stick');
     if (s.speed < 1.5 && !s.braking) return pick('ski-skate', 'stick');
     return null;
   }

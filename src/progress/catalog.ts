@@ -99,8 +99,8 @@ export const ITEMS: Item[] = [
   { id: 'skis-wood', slot: 'skis', name: 'Old wooden tourers', cost: 0, rank: 0, color: 0xb98a55, stat: 1 },
   { id: 'skis-red', slot: 'skis', name: 'Patrol race', cost: 180, rank: 1, needs: 'equipment', color: 0xd8382a, stat: 1.12, note: 'Quicker edge to edge' },
   { id: 'skis-fat', slot: 'skis', name: 'Powder planks', cost: 240, rank: 2, needs: 'equipment', color: 0x2a9d8f, stat: 1.05, note: 'Float in powder' },
-  { id: 'skins-none', slot: 'skins', name: 'No skins', cost: 0, rank: 0, stat: 0 },
-  { id: 'skins-mohair', slot: 'skins', name: 'Mohair skins', cost: 160, rank: 1, needs: 'equipment', stat: 0.7, note: 'Walk your skis uphill' },
+  { id: 'skins-none', slot: 'skins', name: 'Nylon skins', cost: 0, rank: 0, stat: 1 },
+  { id: 'skins-mohair', slot: 'skins', name: 'Mohair skins', cost: 160, rank: 1, needs: 'equipment', stat: 1.2, note: 'Climb a fifth quicker' },
   // koda
   { id: 'collar-red', slot: 'collar', name: 'Red collar', cost: 0, rank: 0, color: 0xd8382a },
   { id: 'collar-blue', slot: 'collar', name: 'Blue collar', cost: 60, rank: 0, color: 0x2f7fb8 },

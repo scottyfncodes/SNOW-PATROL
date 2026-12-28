@@ -20,6 +20,8 @@ const base: FieldState = {
   speed: 0,
   skied: 0,
   carveT: 0,
+  uphill: false,
+  climbed: 0,
   braking: false,
   stopped: false,
   pops: 0,
@@ -182,6 +184,7 @@ describe('the field lessons', () => {
         { mode: 'heli', agl: 10, step: 'land', padDist: 20 },
         { mode: 'skis' },
         { mode: 'skis', speed: 12 },
+        { mode: 'skis', uphill: true },
         { step: 'charges' },
         { step: 'fire', fire: 'too-close', charges: 1 },
         { step: 'fire', fire: 'ready', action: 'fire', charges: 1 },
@@ -200,6 +203,7 @@ describe('the field lessons', () => {
       ['ski-carve', { mode: 'skis', speed: 10 }, []],
       ['ski-stop', { mode: 'skis', speed: 10 }, ['ski-carve']],
       ['ski-jump', { mode: 'skis', speed: 10 }, ['ski-carve', 'ski-stop']],
+      ['ski-skin', { mode: 'skis', uphill: true }, []],
       ['ctl-charge', { step: 'charges' }, []],
       ['ctl-read', { step: 'charges', choose: true }, []],
       ['ctl-clear', { step: 'fire', fire: 'too-close', charges: 1 }, []],
@@ -227,7 +231,8 @@ describe('the field lessons', () => {
     expect(flown).not.toContain('ski-carve');
     expect(flown).not.toContain('ctl-fire');
     const all = migrate({ completed: { survey: 1, release: 1 }, trickPoints: 400 }).lessons;
-    expect([...all].sort()).toEqual([...FIELD_IDS].sort());
+    // (all but the climbing skins: they are newer than any such save)
+    expect([...all].sort()).toEqual(FIELD_IDS.filter((id) => id !== 'ski-skin').sort());
     expect(migrate({ completed: { rounds: 1 } }).lessons).toEqual([]);
   });
 });
