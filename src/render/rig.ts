@@ -6,7 +6,7 @@ import { installFilm } from './film';
 import { AIR_LIGHT, NIGHT, SNOW_LIGHT } from './fieldGuide';
 import { figureLight, snowBounce } from './kit';
 import { airLight, snowUniforms } from './snowLight';
-import { rangeUniforms } from './terrainView';
+import { DRAW_LAST, rangeUniforms } from './terrainView';
 
 // the high-country air replaces three's fog in every shader (before anything compiles)
 installAtmosphere();
@@ -205,7 +205,7 @@ export class Rig {
       new THREE.ShaderMaterial({ vertexShader: SKY_VERT, fragmentShader: SKY_FRAG, uniforms: this.skyU, side: THREE.BackSide, depthWrite: false, fog: false }),
     );
     this.sky.frustumCulled = false;
-    this.sky.renderOrder = -1;
+    this.sky.renderOrder = DRAW_LAST.sky;
     this.scene.add(this.sky);
     this.resize();
   }

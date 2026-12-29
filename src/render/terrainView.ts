@@ -759,26 +759,35 @@ function buildBackdrop(t: Terrain, lite: boolean): THREE.Object3D[] {
   geo.computeBoundingSphere();
   const m = new THREE.Mesh(geo, createRangeMaterial());
   m.name = 'range';
+  m.renderOrder = DRAW_LAST.range;
   return [m, farForest(geo, timberOf, lite)];
 }
 
 /** how much the bands are lifted into the haze (1 on a clear day; set with the weather) */
 export const rangeUniforms = { haze: { value: 1 } };
 
-/** The far forest's spruce, one unit tall: tiers of snow with dark tips (three, 15 triangles; two, 10, for phones). */
+/**
+ * What is drawn after the valley (renderOrder), so that a pixel something nearer already covers is thrown away
+ * before its shader runs: the far trees, the range they stand on, then the sky, which most of a frame hides.
+ */
+export const DRAW_LAST = { farForest: 1, range: 2, sky: 3 };
+
+/**
+ * The far forest's spruce, one unit tall: tiers of snow with dark tips (three, or two for phones). Only the
+ * side that faces the valley (+z) is made: each tier is two faces folded forward, one to the sun and one
+ * away from it. A tree a kilometre off is some ten pixels tall, and nobody ever sees its back.
+ */
 function farSpruce(lite: boolean): THREE.BufferGeometry {
-  const SIDES = 5;
   const SNOW = [0.84, 0.89, 0.95];
   const BOUGH = [0.05, 0.095, 0.09];
   const pos: number[] = [];
   const col: number[] = [];
   const tiers = lite ? [[0, 0.62, 0.21], [0.38, 1, 0.14]] : [[0, 0.5, 0.21], [0.27, 0.76, 0.155], [0.55, 1, 0.1]];
-  for (const [y0, y1, r] of tiers)
-    for (let i = 0; i < SIDES; i++) {
-      const p = (k: number) => [Math.cos((k / SIDES) * Math.PI * 2) * r, y0, Math.sin((k / SIDES) * Math.PI * 2) * r];
-      pos.push(0, y1, 0, ...p(i + 1), ...p(i));
-      col.push(...SNOW, ...BOUGH, ...BOUGH);
-    }
+  for (const [y0, y1, r] of tiers) {
+    const fold = [0, y0, r * 0.8];
+    pos.push(0, y1, 0, -r, y0, 0, ...fold, 0, y1, 0, ...fold, r, y0, 0);
+    for (let face = 0; face < 2; face++) col.push(...SNOW, ...BOUGH, ...BOUGH);
+  }
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
   g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
@@ -793,7 +802,7 @@ export const FAR_SECTORS = 16;
  * The forest on the foothills, as trees: small spruces of the valley's own shape standing on the timbered
  * slopes that face it, so a far hillside breaks into the same silhouettes as the forest at your feet
  * instead of into grain. The ground under them (createRangeMaterial) carries the stand's shade. One draw
- * call a sector; `lite` (phones) plants half as many.
+ * call a sector; `lite` (phones) plants well under half as many.
  */
 function farForest(range: THREE.BufferGeometry, timber: Float32Array, lite: boolean): THREE.Group {
   const group = new THREE.Group();
@@ -807,7 +816,7 @@ function farForest(range: THREE.BufferGeometry, timber: Float32Array, lite: bool
   const turn = new THREE.Quaternion();
   const UP = new THREE.Vector3(0, 1, 0);
   /** ground to a tree where the forest is thickest (m2) */
-  const each = lite ? 900 : 450;
+  const each = lite ? 1200 : 450;
   for (let f = 0; f < idx.count; f += 3) {
     const [i, j, k] = [idx.getX(f), idx.getX(f + 1), idx.getX(f + 2)];
     const most = Math.max(timber[i], timber[j], timber[k]);
@@ -831,7 +840,8 @@ function farForest(range: THREE.BufferGeometry, timber: Float32Array, lite: bool
       at.set(a.x * w + b.x * u + c.x * v, a.y * w + b.y * u + c.y * v - 0.6, a.z * w + b.z * u + c.z * v);
       const h = 13 + rnd() * 9;
       size.set(h * (0.9 + rnd() * 0.3), h, h);
-      turn.setFromAxisAngle(UP, rnd() * Math.PI);
+      // its face to the middle of the valley, a little either way so a stand is not a row of copies
+      turn.setFromAxisAngle(UP, Math.atan2(-at.x, -at.z) + (rnd() - 0.5) * 0.9);
       const sector = Math.floor((Math.atan2(at.z, at.x) / (Math.PI * 2) + 0.5) * FAR_SECTORS) % FAR_SECTORS;
       spots[sector].push(new THREE.Matrix4().compose(at, turn, size));
     }
@@ -843,6 +853,7 @@ function farForest(range: THREE.BufferGeometry, timber: Float32Array, lite: bool
     const m = new THREE.InstancedMesh(crown, wood, list.length);
     list.forEach((x, i) => m.setMatrixAt(i, x));
     m.computeBoundingSphere();
+    m.renderOrder = DRAW_LAST.farForest;
     group.add(m);
   }
   return group;
