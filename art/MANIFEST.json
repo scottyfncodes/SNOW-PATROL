@@ -338,11 +338,11 @@
   },
   {
    "path": "../public/models/rs_villager.glb",
-   "bytes": 276804,
+   "bytes": 671356,
    "tools": "MeshCraft",
    "status": "shipped",
-   "notes": "rs_villager: the villagers' outfit on the patroller's 25-bone skeleton: knitted cardigan with Fair Isle yoke, button band, elbow patches, fur-cuffed boots; goggles as their own mesh; no patrol gear; art/3d/scripts/patrol_people.py (civilian=True); Khronos 0 errors, engine-checked (three@0.170); Art Direction A milestone 1 (Stylized Alpine 3D, alpine_kit.py)",
-   "sha256": "faa2b7e8ec75c3ad322c093ac4df6ab4f508fa13f92bcf0c993d6030cfb13787"
+   "notes": "rs_villager: the villagers, carved the way Vince is, on the same 25-bone skeleton: lofted knitted cardigan with a Fair Isle yoke, ribbed hem and cuffs, horn buttons and patch pockets, leather elbows, sheepskin-cuffed boots, mittens in the scarf's wool, brown eyes; long hair and goggles as their own meshes; no patrol gear; art/3d/scripts/patrol_people.py (person(villager=True)); engine-checked (three@0.170: loads, vertex colours; the poles reach below the ground at rest, as Vince's do)",
+   "sha256": "b2a07591fcb9d4bd788246adf61fa4b1cf2e0ed6ef65592be2adf632691cbbe6"
   },
   {
    "path": "../public/og-image.jpg",
@@ -1170,27 +1170,27 @@
   },
   {
    "path": "kessel-art-bible.pdf",
-   "bytes": 8085966,
+   "bytes": 8308699,
    "tools": "DesignCraft layout and PDF export (Playwright captures of the game, colour tokens from the code)",
    "status": "shipped",
    "notes": "The art bible, edition 2: the canonical visual reference, 20 pages. Built by art/bible/build_bible.py from art/bible/captures (capture.mjs) and art/bible/tokens.json (tokens.ts); fonts pinned in art/bible/fonts.json; review in art/bible/QA.md. Supersedes edition 1 (dark slate).",
-   "sha256": "aaaf523b2f4bee90a79fc5a88472e82e9b6370b38a9d4467b551e0c32f1a7b91"
+   "sha256": "3196d9ea6dc059e571eefe95f5c56f3d552182625680d9f8178e77770a030166"
   },
   {
    "path": "bible/kessel-art-bible.designcraft",
-   "bytes": 4886322,
+   "bytes": 5002185,
    "tools": "DesignCraft",
    "status": "source",
    "notes": "The editable layout of the art bible (open beside a Document Fonts folder holding the fonts in art/bible/fonts.json)",
-   "sha256": "cee8589a7aaf2e30c4a26ddc311ba7c736697ce4aa19927356514032d6626589"
+   "sha256": "69f37ba9a3b88374afdcbd39b3d3f97d2ece638e88b2b1f1f3fd0583c4d6cd12"
   },
   {
    "path": "bible/qa-contact-sheet.jpg",
-   "bytes": 692868,
+   "bytes": 697691,
    "tools": "Poppler pdftoppm + Pillow",
    "status": "source",
    "notes": "Every page of art/kessel-art-bible.pdf as Poppler renders it: the evidence for art/bible/QA.md",
-   "sha256": "92d5bf07971b32577ea11ef1d9141f1ccba7188e1a2d6a6b28058075244cc354"
+   "sha256": "f68dd3ec5304dfdeee2535c628c837990eeeb69a6ce3411cb216481a22b48a11"
   }
  ],
  "files": 150,

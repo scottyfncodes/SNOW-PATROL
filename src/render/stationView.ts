@@ -598,7 +598,7 @@ export class StationView {
     g.add(box(0.7, 0.03, 4.4, PAL.white, -1.4, 0.12, 0), box(0.7, 0.03, 4.4, PAL.white, 1.4, 0.12, 0), box(2.2, 0.03, 0.7, PAL.white, 0, 0.12, 0));
     for (let i = 0; i < 8; i++) {
       const a = (i / 8) * Math.PI * 2;
-      g.add(box(0.25, 0.25, 0.25, glow(0x5ad1ff), Math.cos(a) * (PAD.r + 0.6), 0.15, Math.sin(a) * (PAD.r + 0.6)));
+      g.add(box(0.25, 0.25, 0.25, glow(0xa9d6ea), Math.cos(a) * (PAD.r + 0.6), 0.15, Math.sin(a) * (PAD.r + 0.6)));
     }
     // windsock
     const pole = cyl(0.06, 0.06, 4, 6, PAL.metal, PAD.r + 2, 2, -PAD.r);

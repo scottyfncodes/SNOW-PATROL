@@ -46,6 +46,13 @@ Found in the first full render, fixed, and checked again in the final render:
 | 19 Checklist | Rules, retired list | Retired-font note said the game never loaded Inter (it did, before #9); Archivo added; empty half now holds the review procedure |
 | 20 Sources | Commands and figures | Nothing to fix |
 
+## Edition 3.0
+
+All 44 captures were re-taken from a production build of this change, and the pages it touches (4, 5, 7, 8,
+10, 12, 16, 17) read again in Poppler's render. Found and fixed: the route dots rendered lighter than the
+nav pencil they are named after (the markers now skip the film curve); the forecast crop had moved with the
+panel; page 17's dusk caption promised a beam the frame barely shows (it fades by design inside 40 m).
+
 ## Compared against the live game
 
 The captures were taken from a production build of `main` at 78eecc9 (the deployed commit) served
@@ -55,9 +62,6 @@ screen.
 
 ## Open items (not changed here)
 
-- `.mrow.sel` in `src/ui/style.css` (the selected call on the mission table) uses #2F3D4B, the one
-  interface colour that is not a token. It is not edition 1's #141C24, so the guard allows it; it
-  should become a token or `--slate-2`.
 - The emblem's patch keeps its dark ground (#141C24/#1D2731 inside `public/icons/`). Page 18 treats
   it as the patch's own colours; recolouring the emblem would be a separate brand decision.
 - Captures come from SwiftShader (software WebGL): no MSAA, softer than a phone's GPU. Rebuild with

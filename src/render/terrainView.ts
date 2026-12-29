@@ -466,7 +466,7 @@ export function buildTerrain(t: Terrain, lite = false): THREE.Group {
       group.add(mesh);
     }
   group.add(buildJumps(t, material));
-  group.add(buildBackdrop(t));
+  group.add(...buildBackdrop(t, lite));
   return group;
 }
 
@@ -628,7 +628,7 @@ const smax = (a: number, b: number, k: number) => {
   return Math.max(a, b) + (h * h * k) / 4;
 };
 
-function buildBackdrop(t: Terrain): THREE.Mesh {
+function buildBackdrop(t: Terrain, lite: boolean): THREE.Object3D[] {
   const seg = 640;
   const rings = RANGE_RINGS.length;
   const nv = rings * (seg + 1);
@@ -718,6 +718,7 @@ function buildBackdrop(t: Terrain): THREE.Mesh {
   const cols = new Float32Array(pos.length);
   const rise = new Float32Array(nv);
   const rockOf = new Float32Array(nv);
+  const timberOf = new Float32Array(nv);
   const c = new THREE.Color();
   const SNOW = new THREE.Color(0.93, 0.95, 0.98);
   // Engelmann spruce seen from kilometres away: a dark blue-green, never black. (Character Evolution: a
@@ -743,7 +744,9 @@ function buildBackdrop(t: Terrain): THREE.Mesh {
     const patches = smoothstep(-0.45, -0.05, fbm2(x / 420, z / 420, 3, 49) + n2 * 0.25);
     const low = smoothstep(base0(i) + 260, base0(i) + 60, y);
     const timber = band === 0 ? patches * (0.75 + 0.25 * low) : band === 1 ? patches * low * 0.8 : 0;
-    c.lerp(TIMBER, timber * smoothstep(0.95, 0.5, slope) * 0.9);
+    const wooded = timber * smoothstep(0.95, 0.5, slope);
+    c.lerp(TIMBER, wooded * 0.9);
+    timberOf[i] = band === 0 ? wooded : 0;
     cols[i * 3] = c.r;
     cols[i * 3 + 1] = c.g;
     cols[i * 3 + 2] = c.b;
@@ -756,11 +759,94 @@ function buildBackdrop(t: Terrain): THREE.Mesh {
   geo.computeBoundingSphere();
   const m = new THREE.Mesh(geo, createRangeMaterial());
   m.name = 'range';
-  return m;
+  return [m, farForest(geo, timberOf, lite)];
 }
 
 /** how much the bands are lifted into the haze (1 on a clear day; set with the weather) */
 export const rangeUniforms = { haze: { value: 1 } };
+
+/** The far forest's spruce, one unit tall: tiers of snow with dark tips (three, 15 triangles; two, 10, for phones). */
+function farSpruce(lite: boolean): THREE.BufferGeometry {
+  const SIDES = 5;
+  const SNOW = [0.84, 0.89, 0.95];
+  const BOUGH = [0.05, 0.095, 0.09];
+  const pos: number[] = [];
+  const col: number[] = [];
+  const tiers = lite ? [[0, 0.62, 0.21], [0.38, 1, 0.14]] : [[0, 0.5, 0.21], [0.27, 0.76, 0.155], [0.55, 1, 0.1]];
+  for (const [y0, y1, r] of tiers)
+    for (let i = 0; i < SIDES; i++) {
+      const p = (k: number) => [Math.cos((k / SIDES) * Math.PI * 2) * r, y0, Math.sin((k / SIDES) * Math.PI * 2) * r];
+      pos.push(0, y1, 0, ...p(i + 1), ...p(i));
+      col.push(...SNOW, ...BOUGH, ...BOUGH);
+    }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+  g.computeVertexNormals();
+  return g;
+}
+
+/** how many stands of far trees the horizon is cut into, so only the ones in view are drawn */
+export const FAR_SECTORS = 16;
+
+/**
+ * The forest on the foothills, as trees: small spruces of the valley's own shape standing on the timbered
+ * slopes that face it, so a far hillside breaks into the same silhouettes as the forest at your feet
+ * instead of into grain. The ground under them (createRangeMaterial) carries the stand's shade. One draw
+ * call a sector; `lite` (phones) plants half as many.
+ */
+function farForest(range: THREE.BufferGeometry, timber: Float32Array, lite: boolean): THREE.Group {
+  const group = new THREE.Group();
+  group.name = 'far-forest';
+  const pos = range.getAttribute('position');
+  const idx = range.getIndex()!;
+  const rnd = mulberry32(8080);
+  const spots: THREE.Matrix4[][] = Array.from({ length: FAR_SECTORS }, () => []);
+  const [a, b, c, n, at] = Array.from({ length: 5 }, () => new THREE.Vector3());
+  const size = new THREE.Vector3();
+  const turn = new THREE.Quaternion();
+  const UP = new THREE.Vector3(0, 1, 0);
+  /** ground to a tree where the forest is thickest (m2) */
+  const each = lite ? 900 : 450;
+  for (let f = 0; f < idx.count; f += 3) {
+    const [i, j, k] = [idx.getX(f), idx.getX(f + 1), idx.getX(f + 2)];
+    const most = Math.max(timber[i], timber[j], timber[k]);
+    if (most < 0.12) continue;
+    a.fromBufferAttribute(pos, i);
+    b.fromBufferAttribute(pos, j);
+    c.fromBufferAttribute(pos, k);
+    n.crossVectors(b.clone().sub(a), at.copy(c).sub(a));
+    const area = Math.abs(n.y) / 2;
+    if (n.y < 0) n.negate();
+    // the far side of a hill is never seen from the valley
+    if (n.x * a.x + n.z * a.z > 0.12 * n.length() * Math.hypot(a.x, a.z)) continue;
+    for (let left = area / each; left > 0; left--) {
+      if (rnd() > left) break;
+      let u = rnd();
+      let v = rnd();
+      if (u + v > 1) [u, v] = [1 - u, 1 - v];
+      const w = 1 - u - v;
+      const thick = timber[i] * w + timber[j] * u + timber[k] * v;
+      if (rnd() > smoothstep(0.08, 0.5, thick)) continue;
+      at.set(a.x * w + b.x * u + c.x * v, a.y * w + b.y * u + c.y * v - 0.6, a.z * w + b.z * u + c.z * v);
+      const h = 13 + rnd() * 9;
+      size.set(h * (0.9 + rnd() * 0.3), h, h);
+      turn.setFromAxisAngle(UP, rnd() * Math.PI);
+      const sector = Math.floor((Math.atan2(at.z, at.x) / (Math.PI * 2) + 0.5) * FAR_SECTORS) % FAR_SECTORS;
+      spots[sector].push(new THREE.Matrix4().compose(at, turn, size));
+    }
+  }
+  const crown = farSpruce(lite);
+  const wood = new THREE.MeshLambertMaterial({ vertexColors: true });
+  for (const list of spots) {
+    if (!list.length) continue;
+    const m = new THREE.InstancedMesh(crown, wood, list.length);
+    list.forEach((x, i) => m.setMatrixAt(i, x));
+    m.computeBoundingSphere();
+    group.add(m);
+  }
+  return group;
+}
 
 /**
  * The range's material: Lambert with the light falling into soft bands (sunlit, turning, shade), the
@@ -801,21 +887,16 @@ export function createRangeMaterial(): THREE.MeshLambertMaterial {
             gRelief = vec3(a.r - 0.5, 0.0, a.g - 0.5) * 1.5 + vec3(b.g - 0.5, 0.0, b.r - 0.5) * 1.3;
           #endif
           float cover = 1.0 - smoothstep(0.1, 0.92, dot(diffuseColor.rgb, vec3(0.333)));
-          // timber is a forest, not a smear: the vertices say how thick it stands, and it is dealt out here
-          // as stands, then clumps, then single crowns, thinning to scattered trees at its edges
-          float crowns = 0.5;
+          // the floor of the far forest: the shade under the stands the trees (farForest) grow in, deepest
+          // where they stand thickest, opening softly into the glades
           float dark = 0.0;
-          if (cover > 0.01) {
-            crowns = eNoise2(wp.xz * 0.21 + wp.y * 0.05);
-            float deal = eNoise2(wp.xz * 0.012) * 0.3 + eNoise2(wp.xz * 0.05) * 0.3 + crowns * 0.4;
-            dark = smoothstep(-0.1, 0.12, cover * 0.86 - deal);
-          }
+          if (cover > 0.01) dark = smoothstep(0.12, 0.8, cover + (eNoise2(wp.xz * 0.012) - 0.5) * 0.3) * 0.68;
           diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.93, 0.95, 0.98), step(0.001, cover));
           gStone = smoothstep(0.4, 0.58, vRock + (macro - 0.5) * 1.1 + (fine - 0.5) * 0.7) * (1.0 - dark);
           vec3 stone = mix(vec3(0.27, 0.285, 0.33), vec3(0.36, 0.31, 0.28), smoothstep(0.4, 0.7, macro)) * (0.55 + fine * 0.9);
           diffuseColor.rgb = mix(diffuseColor.rgb, stone, gStone);
-          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.055, 0.095, 0.105) * (0.6 + crowns * 1.1), dark * 0.94);
-          gRelief *= 1.0 - dark * 0.6;
+          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.17, 0.22, 0.22), dark);
+          gRelief *= 1.0 - dark * 0.8;
         }
         #endif`,
       )
@@ -857,6 +938,6 @@ export function createRangeMaterial(): THREE.MeshLambertMaterial {
         #include <fog_fragment>`,
       );
   };
-  m.customProgramCacheKey = () => 'range-bands-v7';
+  m.customProgramCacheKey = () => 'range-bands-v9';
   return m;
 }

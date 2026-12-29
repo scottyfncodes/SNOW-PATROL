@@ -1,6 +1,9 @@
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { PAL, grade } from '../src/render/kit';
+import { Markers, NAV } from '../src/render/markers';
+import { Terrain } from '../src/world/terrain';
+import type * as THREE from 'three';
 
 /**
  * The art bible (art/kessel-art-bible.pdf, built from art/bible/) is the canonical visual reference.
@@ -42,6 +45,22 @@ describe('the art bible stays in step with the game', () => {
       expect(tokens.world[k].rendered, `PAL.${k}`).toBe(hex(grade(v)));
     }
     expect(Object.keys(tokens.world).sort()).toEqual(Object.keys(PAL).sort());
+  });
+
+  it("the way is marked in the interface's own two navigation blues", () => {
+    expect(hex(NAV.day)).toBe(tokens.ui['nav-ink'].toUpperCase());
+    expect(hex(NAV.night)).toBe(tokens.ui.cyan.toUpperCase());
+  });
+
+  it('the way is drawn in that blue on screen: no marker in it goes through the film curve', () => {
+    let seen = 0;
+    new Markers(new Terrain()).group.traverse((o) => {
+      const m = (o as THREE.Mesh).material as THREE.MeshBasicMaterial | undefined;
+      if (!m?.isMeshBasicMaterial || m.color.getHex() !== NAV.day) return;
+      seen++;
+      expect(m.toneMapped).toBe(false);
+    });
+    expect(seen).toBeGreaterThanOrEqual(3);
   });
 
   it('the bible, its layout and its captures are in the repository', () => {

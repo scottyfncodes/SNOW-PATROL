@@ -12,6 +12,18 @@ import { pieceGeometry } from './pieceGeometry';
  */
 const ROUTE_DOTS = 64;
 
+/**
+ * The navigation blue in the world: the notebook's nav pencil (--nav-ink) by day, so the way reads as
+ * drawn on the snow, easing to the interface's pale cyan (--cyan) at night, when ink would be lost on
+ * dark snow. The same two colours the HUD and the panels navigate with: like the HUD they are drawn,
+ * not lit, so the markers skip the film curve (toneMapped: false), which would lift the ink to teal.
+ */
+export const NAV = { day: 0x2f6f8f, night: 0xa9d6ea };
+/** a call waiting to be taken */
+export const WAITING = 0xf2c230;
+/** what a marker is about: the way (navigation) or a call waiting */
+export type MarkerTone = 'nav' | 'waiting';
+
 /** a shaft of light: bright down its middle, soft at its edges, spent by the time it reaches the sky */
 function beamMaterial(color: number) {
   return new THREE.ShaderMaterial({
@@ -52,22 +64,27 @@ export class Markers {
   private paws: THREE.InstancedMesh;
   private pawCount = 0;
   private t = 0;
+  /** the navigation blue for this hour (NAV) */
+  private readonly nav = new THREE.Color(NAV.day);
+  private readonly navDay = new THREE.Color(NAV.day);
+  private readonly navNight = new THREE.Color(NAV.night);
+  private readonly waiting = new THREE.Color(WAITING);
   /** the route line (an assist): dots on the ground along the way to the objective */
   private route: THREE.InstancedMesh;
   private routeMat: THREE.MeshBasicMaterial;
 
   constructor(private terrain: Terrain) {
-    this.beaconMat = beamMaterial(0x5ad1ff);
+    this.beaconMat = beamMaterial(NAV.day);
     this.beacon = new THREE.Group();
     const col = new THREE.Mesh(new THREE.CylinderGeometry(2.6, 1.7, 120, 20, 1, true), this.beaconMat);
     col.position.y = 60;
-    this.beaconRing = new THREE.Mesh(new THREE.RingGeometry(4, 4.8, 40), new THREE.MeshBasicMaterial({ color: 0x5ad1ff, transparent: true, opacity: 0.8, depthWrite: false, side: THREE.DoubleSide }));
+    this.beaconRing = new THREE.Mesh(new THREE.RingGeometry(4, 4.8, 40), new THREE.MeshBasicMaterial({ color: NAV.day, toneMapped: false, transparent: true, opacity: 0.8, depthWrite: false, side: THREE.DoubleSide }));
     this.beaconRing.rotation.x = -Math.PI / 2;
     this.beaconRing.position.y = 0.3;
     this.beacon.add(col, this.beaconRing);
     this.beacon.visible = false;
     this.group.add(this.beacon);
-    this.ringMat = new THREE.MeshBasicMaterial({ color: 0xf2c230, transparent: true, opacity: 0.85, depthWrite: false, side: THREE.DoubleSide });
+    this.ringMat = new THREE.MeshBasicMaterial({ color: WAITING, toneMapped: false, transparent: true, opacity: 0.85, depthWrite: false, side: THREE.DoubleSide });
     for (let i = 0; i < 4; i++) {
       const r = new THREE.Mesh(new THREE.RingGeometry(1, 1.25, 32), this.ringMat);
       r.rotation.x = -Math.PI / 2;
@@ -77,13 +94,13 @@ export class Markers {
     }
     const pawGeo = new THREE.CircleGeometry(0.16, 8);
     pawGeo.rotateX(-Math.PI / 2);
-    this.paws = new THREE.InstancedMesh(pawGeo, new THREE.MeshBasicMaterial({ color: 0x5ad1ff, transparent: true, opacity: 0.85, depthWrite: false }), 200);
+    this.paws = new THREE.InstancedMesh(pawGeo, new THREE.MeshBasicMaterial({ color: NAV.day, toneMapped: false, transparent: true, opacity: 0.85, depthWrite: false }), 200);
     this.paws.count = 0;
     this.paws.frustumCulled = false;
     this.group.add(this.paws);
     const dot = new THREE.CircleGeometry(0.46, 12);
     dot.rotateX(-Math.PI / 2);
-    this.routeMat = new THREE.MeshBasicMaterial({ color: 0x5ad1ff, transparent: true, opacity: 0.8, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, fog: true });
+    this.routeMat = new THREE.MeshBasicMaterial({ color: NAV.day, toneMapped: false, transparent: true, opacity: 0.8, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, fog: true });
     this.route = new THREE.InstancedMesh(dot, this.routeMat, ROUTE_DOTS);
     this.route.count = 0;
     this.route.frustumCulled = false;
@@ -100,12 +117,12 @@ export class Markers {
     return this.route.count;
   }
 
-  setRoute(pts: { x: number; z: number }[] | null, color = 0x5ad1ff) {
+  setRoute(pts: { x: number; z: number }[] | null, tone: MarkerTone = 'nav') {
     if (!pts || pts.length < 2) {
       this.route.count = 0;
       return;
     }
-    this.routeMat.color.setHex(color);
+    this.routeMat.color.copy(this.toneColor(tone));
     const m = new THREE.Matrix4();
     let total = 0;
     for (let i = 1; i < pts.length; i++) total += Math.hypot(pts[i].x - pts[i - 1].x, pts[i].z - pts[i - 1].z);
@@ -132,15 +149,19 @@ export class Markers {
     this.route.instanceMatrix.needsUpdate = true;
   }
 
-  setBeacon(x: number | null, z = 0, color = 0x5ad1ff) {
+  private toneColor(tone: MarkerTone) {
+    return tone === 'nav' ? this.nav : this.waiting;
+  }
+
+  setBeacon(x: number | null, z = 0, tone: MarkerTone = 'nav') {
     if (x === null) {
       this.beacon.visible = false;
       return;
     }
     this.beacon.visible = true;
     this.beacon.position.set(x, this.terrain.height(x, z), z);
-    (this.beaconMat.uniforms.uColor.value as THREE.Color).setHex(color);
-    (this.beaconRing.material as THREE.MeshBasicMaterial).color.setHex(color);
+    (this.beaconMat.uniforms.uColor.value as THREE.Color).copy(this.toneColor(tone));
+    (this.beaconRing.material as THREE.MeshBasicMaterial).color.copy(this.toneColor(tone));
   }
 
   setRings(spots: { x: number; z: number; r: number }[]) {
@@ -169,7 +190,7 @@ export class Markers {
         const tipM = new THREE.Mesh(new THREE.ConeGeometry(1.2, 2, 12), head);
         tipM.rotation.x = Math.PI;
         tipM.position.y = 9.1;
-        const prog = new THREE.Mesh(new THREE.RingGeometry(2.0, 2.5, 32, 1, 0, Math.PI * 2), new THREE.MeshBasicMaterial({ color: 0x5ad1ff, side: THREE.DoubleSide, fog: false }));
+        const prog = new THREE.Mesh(new THREE.RingGeometry(2.0, 2.5, 32, 1, 0, Math.PI * 2), new THREE.MeshBasicMaterial({ color: NAV.day, toneMapped: false, side: THREE.DoubleSide, fog: false }));
         prog.position.y = 10.5;
         g.add(h, tipM, prog);
         this.group.add(g);
@@ -240,8 +261,11 @@ export class Markers {
     this.paws.instanceMatrix.needsUpdate = true;
   }
 
-  update(dt: number, eye?: { x: number; z: number }) {
+  /** `night`: 0 by day to 1 at night (the rig's), for the navigation blue. */
+  update(dt: number, eye?: { x: number; z: number }, night = 0) {
     this.t += dt;
+    this.nav.lerpColors(this.navDay, this.navNight, night);
+    (this.paws.material as THREE.MeshBasicMaterial).color.copy(this.nav);
     const s = 1 + Math.sin(this.t * 3) * 0.08;
     this.beaconRing.scale.setScalar(s);
     // the column is a landmark from afar; arriving, the camera passes right by it, where it would wash the
@@ -250,8 +274,11 @@ export class Markers {
     const near = eye ? Math.min(1, Math.max(0, (Math.hypot(eye.x - p.x, eye.z - p.z) - 12) / 28)) : 1;
     this.beaconMat.uniforms.uOpacity.value = (0.62 + Math.sin(this.t * 2) * 0.1) * near;
     this.ringMat.opacity = 0.6 + Math.sin(this.t * 5) * 0.25;
-    this.routeMat.opacity = 0.78 + Math.sin(this.t * 2.4) * 0.1;
-    for (const [, p] of this.pins) p.g.rotation.y += dt * 0.6;
+    this.routeMat.opacity = 0.86 + Math.sin(this.t * 2.4) * 0.08;
+    for (const [, p] of this.pins) {
+      p.g.rotation.y += dt * 0.6;
+      (p.prog.material as THREE.MeshBasicMaterial).color.copy(this.nav);
+    }
     void this.pawCount;
   }
 }

@@ -3,6 +3,7 @@ import { addBond, BOND, hasSkill, searchStats } from '../actors/bond';
 import type { Husky } from '../actors/husky';
 import { GUNS, loaded, muzzle, naturalRisk, newControlDay, recordNatural, recordShot, safeToFire, shotOutcome, zone, ZONES, type ControlDay, type Method, type Outcome, type Zone } from '../missions/control';
 import { bury, probe, readBeacon, recordSaved, scoreRescue, shovel, survival, tickBurial, type Burial, type RescueScore, type Victim } from '../missions/rescue';
+import { gunModel } from '../render/opsView';
 import { mulberry32 } from '../sim/noise';
 import { Slide } from '../sim/slide';
 import type { Terrain } from '../world/terrain';
@@ -145,54 +146,18 @@ export class Ops {
     this.aimRing = new THREE.Mesh(new THREE.RingGeometry(5, 6.2, 32), new THREE.MeshBasicMaterial({ color: 0xd4422f, transparent: true, opacity: 0.85, depthWrite: false, side: THREE.DoubleSide }));
     this.aimRing.rotation.x = -Math.PI / 2;
     this.aimRing.visible = false;
-    this.guns = { howitzer: this.buildGun('howitzer'), avalauncher: this.buildGun('avalauncher') };
+    this.guns = { howitzer: this.placeGun('howitzer'), avalauncher: this.placeGun('avalauncher') };
     this.group.add(this.blobs, this.shellMesh, this.aimLine, this.aimRing, this.crackLines, this.poles);
     h.scene.add(this.group);
   }
 
-  /**
-   * The guns, built from the kit's simple solids in the patrol's colours: the howitzer on its
-   * pedestal by the bunker (olive drab, a long barrel, a shield), the Avalauncher on the top station's
-   * deck (a yellow pressure tube on a tripod with its gas bottle).
-   */
-  private buildGun(kind: AimGun) {
+  /** A gun (src/render/opsView.ts) stood on its spot, laid toward its first zone until someone mans it. */
+  private placeGun(kind: AimGun) {
     const g = GUNS[kind];
-    const y = this.h.terrain.height(g.x, g.z);
-    const olive = new THREE.MeshLambertMaterial({ color: kind === 'howitzer' ? 0x4d5a3c : 0xe0b042 });
-    const dark = new THREE.MeshLambertMaterial({ color: 0x262a30 });
-    const base = new THREE.Group();
-    base.position.set(g.x, y, g.z);
-    const turret = new THREE.Group();
-    const barrel = new THREE.Group();
-    if (kind === 'howitzer') {
-      base.add(new THREE.Mesh(new THREE.CylinderGeometry(1.1, 1.3, 0.6, 12), dark).translateY(0.3));
-      turret.add(new THREE.Mesh(new THREE.BoxGeometry(1.6, 0.8, 1.4), olive).translateY(0.9));
-      turret.add(new THREE.Mesh(new THREE.BoxGeometry(2.2, 1.2, 0.12), olive).translateY(1.5).translateZ(0.7));
-      const tube = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.17, 3.6, 10), dark);
-      tube.rotation.x = Math.PI / 2;
-      tube.position.z = 1.8;
-      barrel.add(tube);
-      barrel.position.y = 1.35;
-    } else {
-      for (const a of [0, 2.1, 4.2]) {
-        const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.04, 1.6, 5), dark);
-        leg.position.set(Math.cos(a) * 0.5, 0.7, Math.sin(a) * 0.5);
-        leg.rotation.set(Math.sin(a) * 0.4, 0, -Math.cos(a) * 0.4);
-        base.add(leg);
-      }
-      base.add(new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.16, 0.9, 10), new THREE.MeshLambertMaterial({ color: 0x2f6f8f })).translateX(0.6).translateY(0.45));
-      const tube = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.08, 3, 10), olive);
-      tube.rotation.x = Math.PI / 2;
-      tube.position.z = 1.2;
-      barrel.add(tube);
-      barrel.position.y = 1.5;
-    }
-    turret.add(barrel);
-    base.add(turret);
-    // laid toward its first zone until someone mans it
+    const { base, turret, barrel } = gunModel(kind);
+    base.position.set(g.x, this.h.terrain.height(g.x, g.z), g.z);
     const z0 = ZONES.find((z) => z.methods.includes(kind))!;
     turret.rotation.y = Math.atan2(z0.x - g.x, z0.z - g.z);
-    barrel.rotation.x = -0.4;
     this.group.add(base);
     return { turret, barrel };
   }

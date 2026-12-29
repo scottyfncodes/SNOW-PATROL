@@ -238,14 +238,16 @@ export interface District {
   z: number;
   /** radius it covers (m) */
   r: number;
+  /** the side of it its name stands on the map, so neighbours' names never meet */
+  side: 'left' | 'right';
 }
 export const DISTRICTS: District[] = [
-  { id: 'hq', name: 'Patrol HQ', x: 372, z: 282, r: 40 },
-  { id: 'yard', name: 'Vehicle Yard', x: 400, z: 336, r: 30 },
-  { id: 'village', name: 'Hollin Village', x: 505, z: 350, r: 50 },
-  { id: 'plaza', name: 'Lift Base Plaza', x: 470, z: 226, r: 34 },
-  { id: 'parking', name: 'Parking', x: 452, z: 432, r: 26 },
-  { id: 'park', name: 'Terrain Park', x: 410, z: 160, r: 48 },
+  { id: 'hq', name: 'Patrol HQ', x: 372, z: 282, r: 40, side: 'left' },
+  { id: 'yard', name: 'Vehicle Yard', x: 400, z: 336, r: 30, side: 'left' },
+  { id: 'village', name: 'Hollin Village', x: 505, z: 350, r: 50, side: 'right' },
+  { id: 'plaza', name: 'Lift Base Plaza', x: 470, z: 226, r: 34, side: 'right' },
+  { id: 'parking', name: 'Parking', x: 452, z: 432, r: 26, side: 'right' },
+  { id: 'park', name: 'Terrain Park', x: 410, z: 160, r: 48, side: 'right' },
 ];
 export const districtAt = (x: number, z: number): District | null => {
   let best: District | null = null;

@@ -4,7 +4,7 @@ import { contourRot, findSite, groundUnder, type Footprint, type Ground } from '
 import type { Terrain } from '../world/terrain';
 import type { Tree } from '../world/forest';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { box, cyl, mat, PAL } from './kit';
+import { ball, box, cyl, mat, PAL } from './kit';
 import { OPS_MODELS, paintModel, type PatrolModels } from './patrolModels';
 
 /**
@@ -217,6 +217,63 @@ function exploder(): THREE.Group {
   g.add(box(1.8, 0.18, 1.8, mat(PAL.snow), 0, 0.72, 0));
   g.add(box(0.7, 0.1, 0.5, mat(PAL.snow), 0.95, 1.5, -0.3));
   return g;
+}
+
+/**
+ * The control route's two guns, in the patrol's weathered paint: the howitzer on its pedestal by the
+ * bunker (olive drab, a long barrel, a shield), and the Avalauncher on the top station (a mustard
+ * pressure tube on a steel tripod, its gas bottle on the pad beside it). The barrel elevates inside the
+ * turret, the turret turns on the base; both barrels rest a little raised.
+ */
+export function gunModel(kind: 'howitzer' | 'avalauncher'): { base: THREE.Group; turret: THREE.Group; barrel: THREE.Group } {
+  const dark = mat(0x262a30);
+  const base = new THREE.Group();
+  const turret = new THREE.Group();
+  const barrel = new THREE.Group();
+  if (kind === 'howitzer') {
+    const olive = mat(0x4d5a3c);
+    base.add(cyl(1.1, 1.3, 0.6, 12, dark, 0, 0.3, 0));
+    turret.add(box(1.6, 0.8, 1.4, olive, 0, 0.9, 0), box(2.2, 1.2, 0.12, olive, 0, 1.5, 0.7));
+    const tube = cyl(0.12, 0.17, 3.6, 10, dark, 0, 0, 1.8);
+    tube.rotation.x = Math.PI / 2;
+    barrel.add(tube);
+    barrel.position.y = 1.35;
+  } else {
+    const steel = mat(STEEL);
+    const paint = mat(PAL.yellow);
+    // a trodden timber pad, so it stands on the station rather than in the snow
+    base.add(cyl(1.15, 1.2, 0.16, 14, mat(TIMBER_OLD), 0, 0.04, 0));
+    // the tripod: three legs from wide feet up into one head
+    for (const a of [0, 2.1, 4.2]) {
+      const leg = cyl(0.045, 0.055, 1.42, 8, dark, Math.cos(a) * 0.36, 0.76, Math.sin(a) * 0.36);
+      leg.rotation.set(-Math.sin(a) * 0.42, 0, Math.cos(a) * 0.42);
+      leg.name = 'leg';
+      base.add(leg, cyl(0.1, 0.12, 0.05, 8, steel, Math.cos(a) * 0.65, 0.14, Math.sin(a) * 0.65));
+    }
+    base.add(cyl(0.15, 0.17, 0.16, 12, steel, 0, 1.4, 0));
+    // the gas bottle, strapped upright between two legs, with its valve
+    base.add(cyl(0.15, 0.15, 0.78, 12, mat(0x3f6c86), -0.72, 0.5, 0), ball(0.15, mat(0x3f6c86), -0.72, 0.89, 0, 12), cyl(0.05, 0.05, 0.14, 8, steel, -0.72, 1.06, 0));
+    // the turret: a yoke that holds the tube by its middle
+    turret.add(box(0.07, 0.36, 0.2, dark, -0.16, 1.58, 0), box(0.07, 0.36, 0.2, dark, 0.16, 1.58, 0));
+    // the tube: a breech, the long barrel with two bands, a dark muzzle
+    const along = (m: THREE.Mesh) => {
+      m.rotation.x = Math.PI / 2;
+      barrel.add(m);
+    };
+    along(cyl(0.1, 0.1, 2.7, 14, paint, 0, 0, 1.05));
+    along(cyl(0.14, 0.14, 0.46, 14, paint, 0, 0, -0.42));
+    along(cyl(0.115, 0.115, 0.08, 14, steel, 0, 0, 0.5));
+    along(cyl(0.115, 0.115, 0.08, 14, steel, 0, 0, 1.7));
+    along(cyl(0.118, 0.118, 0.12, 14, dark, 0, 0, 2.42));
+    barrel.position.y = 1.64;
+  }
+  turret.add(barrel);
+  base.add(turret);
+  barrel.rotation.x = -0.4;
+  base.traverse((o) => {
+    if ((o as THREE.Mesh).isMesh) o.castShadow = o.receiveShadow = true;
+  });
+  return { base, turret, barrel };
 }
 
 function repeater(): THREE.Group {

@@ -1,9 +1,45 @@
 import { describe, expect, it } from 'vitest';
-import { fitPan, MAX_ZOOM, MIN_ZOOM, softZoom, zoomAbout } from '../src/ui/mapView';
+import { mapUV, placeLabels, type MapLabel } from '../src/render/topoMap';
+import { CLOSE_PX, fitPan, MAX_ZOOM, MIN_ZOOM, softZoom, zoomAbout } from '../src/ui/mapView';
+import { DISTRICTS } from '../src/world/places';
 import { ACCEL, BRAKE, RUN, stickSpeed, WALK } from '../src/actors/walker';
 
 // The map's pinch and pan, as numbers: what stays under the fingers, how it stays in the frame, and
 // how the limits give. (scripts/maptouch.mjs drives the real thing with multitouch on phone sizes.)
+
+describe('map labels', () => {
+  const box = (l: MapLabel, i: number) => ({ x0: l.at[i].x - l.w / 2, x1: l.at[i].x + l.w / 2, y0: l.at[i].y - l.h / 2, y1: l.at[i].y + l.h / 2 });
+  const meet = (a: ReturnType<typeof box>, b: ReturnType<typeof box>) => Math.min(a.x1, b.x1) > Math.max(a.x0, b.x0) && Math.min(a.y1, b.y1) > Math.max(a.y0, b.y0);
+
+  it('gives each name the first of its places that covers no other name or symbol', () => {
+    const label = (x: number, y: number): MapLabel => ({ w: 60, h: 12, at: [{ x, y: y - 12 }, { x, y: y + 12 }, { x: x + 40, y }] });
+    // two neighbours whose names would meet above them, and a symbol under the second
+    const labels = [label(100, 100), label(130, 100)];
+    const got = placeLabels(labels, [{ x: 126, y: 108, w: 8, h: 8 }], { w: 400, h: 400 });
+    expect(got).toEqual([0, 2]);
+    expect(meet(box(labels[0], got[0]), box(labels[1], got[1]))).toBe(false);
+  });
+
+  it('keeps a name on the sheet, and settles for the least cover when nothing is clear', () => {
+    expect(placeLabels([{ w: 60, h: 12, at: [{ x: 10, y: 50 }, { x: 60, y: 50 }] }], [], { w: 200, h: 100 })).toEqual([1]);
+    // a sheet taller than it is wide: low on it is still on it
+    expect(placeLabels([{ w: 40, h: 12, at: [{ x: 50, y: 280 }, { x: 50, y: 40 }] }], [], { w: 100, h: 300 })).toEqual([0]);
+    const full = placeLabels([{ w: 40, h: 10, at: [{ x: 50, y: 50 }, { x: 80, y: 50 }] }], [{ x: 0, y: 0, w: 75, h: 100 }], { w: 200, h: 100 });
+    expect(full).toEqual([1]);
+  });
+
+  it("the town's districts never write over each other from the zoom their names appear at", () => {
+    const boxes = DISTRICTS.map((d) => {
+      const edge = mapUV(d.x + (d.side === 'left' ? -d.r : d.r), d.z);
+      // 12 px Jost SemiBold runs under 7 px a letter; its line is 16 px
+      const w = d.name.length * 7;
+      const x = edge.u * CLOSE_PX;
+      const y = edge.v * CLOSE_PX;
+      return { name: d.name, x0: d.side === 'left' ? x - 12 - w : x + 4, x1: d.side === 'left' ? x - 12 : x + 4 + w, y0: y - 8, y1: y + 8 };
+    });
+    boxes.forEach((a, i) => boxes.slice(i + 1).forEach((b) => expect(meet(a, b), `${a.name} and ${b.name}`).toBe(false)));
+  });
+});
 
 describe('map zoom', () => {
   it('keeps the map point under the fingers where it is', () => {

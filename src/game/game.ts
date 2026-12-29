@@ -57,7 +57,7 @@ import { SledMesh } from '../render/sledMesh';
 import { StationView } from '../render/stationView';
 import { findPanes, Lamplight } from '../render/lamplight';
 import { buildTerrain, snowUniforms } from '../render/terrainView';
-import { drawTopo, topoJob } from '../render/topoMap';
+import { drawTopo, placeLabels, topoJob, type MapBox, type MapLabel } from '../render/topoMap';
 import { buildOps, opsObstacles } from '../render/opsView';
 import { cableAt, LIFTS, liftTowers, type Lift, type Tower } from '../world/lifts';
 import { newRunClock, runTime, stepRunClock, type ClockEvent } from '../actors/runClock';
@@ -1106,7 +1106,7 @@ export class Game {
     const today = dateSeed(new Date());
     const did = p.storm.last === today;
     const box = document.createElement('div');
-    box.className = 'dayblock';
+    box.className = 'page dayblock';
     const d = p.patrolDay;
     // a first morning: the call dispatch sent you to leads, and the patrol day waits below it
     const learning = !d && firstRun(p);
@@ -1490,49 +1490,113 @@ export class Game {
     if (o.aim) this.hud.setChips({ off: 'Leave', skis: `Charge ${o.aim.charge}`, koda: null, bark: false });
   }
 
+  /** The Tannberg side of the valley's map (north-west corner, width and height, m), drawn once for the control route */
+  private static readonly ROUTE_VIEW = { x: 340, z: -420, w: 460, h: 620 };
+  private routeTopo: HTMLCanvasElement | null = null;
+  private routeDrawing = false;
+  private onRouteTopo: (() => void) | null = null;
+
+  /**
+   * The control route's map: that side of the valley with today's start zones and the guns on it. The relief
+   * goes in under the marks as soon as it is drawn (it is prepared soon after the game starts).
+   */
+  private routeMap(): HTMLCanvasElement {
+    const { x: X0, z: Z0, w: W, h: H } = Game.ROUTE_VIEW;
+    /** canvas px to a metre: sharp on a phone's screen */
+    const K = 2;
+    const cv = document.createElement('canvas');
+    cv.width = W * K;
+    cv.height = H * K;
+    cv.className = 'routemap';
+    cv.setAttribute('role', 'img');
+    cv.setAttribute('aria-label', 'Map of the start zones above the Tannberg run and the town');
+    const g = cv.getContext('2d');
+    if (!g) return cv;
+    const names: (MapLabel & { text: string; ink: string })[] = [];
+    const marks: MapBox[] = [];
+    // the sheet shrinks to a phone's width: its lettering grows to match, so a name stays 12 px or more
+    const px = 13 * Math.min(1.45, Math.max(1, W / (window.innerWidth - 72)));
+    const font = `600 ${px}px Jost, sans-serif`;
+    g.font = font;
+    const name = (text: string, x: number, y: number, gap: number, ink = '#2a2520') => {
+      const w = g.measureText(text).width + 6;
+      const u = gap + w / 2;
+      names.push({ text, ink, w, h: px + 3, at: [{ x: x + u, y }, { x: x - u, y }, { x, y: y + gap + px * 0.7 }, { x, y: y - gap - px * 0.7 }] });
+      marks.push({ x: x - gap, y: y - gap, w: gap * 2, h: gap * 2 });
+    };
+    for (const z of ZONES) name(`${z.id} ${z.name}`, z.x - X0, z.z - Z0, z.r * 1.3);
+    // a gun off the sheet stands at its edge
+    const guns = Object.entries(GUNS).map(([id, at]) => ({ id, x: at.x - X0, y: Math.min(at.z - Z0, H - 12), off: at.z - Z0 > H }));
+    for (const s of guns) name(s.id === 'howitzer' ? 'Howitzer' : 'Avalauncher', s.x, s.y, 7, '#4a2330');
+    const spots = placeLabels(names, marks, { w: W, h: H });
+    const draw = () => {
+      g.setTransform(1, 0, 0, 1, 0, 0);
+      g.fillStyle = '#ece8dc';
+      g.fillRect(0, 0, cv.width, cv.height);
+      if (this.routeTopo) g.drawImage(this.routeTopo, 0, 0, H * K, H * K);
+      g.setTransform(K, 0, 0, K, 0, 0);
+      for (const z of ZONES) {
+        const st = this.ops.day.zones.find((q) => q.id === z.id)!;
+        g.fillStyle = st.done ? 'rgba(63,154,98,0.55)' : zoneLoaded(st) ? 'rgba(212,66,47,0.55)' : 'rgba(224,176,66,0.5)';
+        g.beginPath();
+        g.arc(z.x - X0, z.z - Z0, z.r * 1.3, 0, Math.PI * 2);
+        g.fill();
+      }
+      g.fillStyle = '#4a2330';
+      for (const s of guns) {
+        g.beginPath();
+        // a square where it stands; an arrow pointing on down the valley when that is off the sheet
+        if (s.off) for (const [dx, dy] of [[-6, -4], [6, -4], [0, 6]]) g.lineTo(s.x + dx, s.y + dy);
+        else g.rect(s.x - 5, s.y - 5, 10, 10);
+        g.fill();
+      }
+      g.font = font;
+      g.textAlign = 'center';
+      g.textBaseline = 'middle';
+      g.lineJoin = 'round';
+      g.lineWidth = 3.5;
+      g.strokeStyle = 'rgba(247,240,227,0.85)';
+      names.forEach((n, i) => {
+        const at = n.at[spots[i]];
+        g.strokeText(n.text, at.x, at.y);
+        g.fillStyle = n.ink;
+        g.fillText(n.text, at.x, at.y);
+      });
+    };
+    draw();
+    this.onRouteTopo = draw;
+    this.drawRouteTopo();
+    return cv;
+  }
+
+  /** The route map's relief, a few milliseconds at a time; whoever is waiting for it (onRouteTopo) is told. */
+  private drawRouteTopo() {
+    if (this.routeDrawing) return;
+    this.routeDrawing = true;
+    const { x, z, h } = Game.ROUTE_VIEW;
+    const job = topoJob(this.terrain, h * 1.5, { x, z, span: h });
+    const more = () => {
+      if (!job.step(8)) return void setTimeout(more, 16);
+      this.routeTopo = job.canvas;
+      this.onRouteTopo?.();
+    };
+    more();
+  }
+
   /** The control route board: the start zones on the map, today's loading, the tool for each, the runs. */
   private openRoute() {
     this.input.release();
     if (!this.panels.open) this.audio.paper();
     const o = this.ops;
-    const body = this.panels.sheet(`Control route · danger ${o.day.danger}`);
-    // the Tannberg side of the map with the zones on it
-    const cv = document.createElement('canvas');
-    cv.width = 460;
-    cv.height = 520;
-    cv.className = 'routemap';
-    cv.setAttribute('role', 'img');
-    cv.setAttribute('aria-label', 'Map of the start zones above the Tannberg run and the town');
-    const g = cv.getContext('2d');
-    const X0 = 340;
-    const Z0 = -440;
-    const S = 460 / 460;
-    if (g) {
-      const k = this.topo.width / 2000;
-      g.drawImage(this.topo, (X0 + 1000) * k, (Z0 + 1000) * k, 460 * k, 520 * k, 0, 0, 460, 520);
-      for (const z of ZONES) {
-        const st = o.day.zones.find((q) => q.id === z.id)!;
-        g.fillStyle = st.done ? 'rgba(63,154,98,0.55)' : zoneLoaded(st) ? 'rgba(212,66,47,0.55)' : 'rgba(224,176,66,0.5)';
-        g.beginPath();
-        g.arc((z.x - X0) * S, (z.z - Z0) * S, z.r * 1.3, 0, Math.PI * 2);
-        g.fill();
-        g.fillStyle = '#2a2520';
-        g.font = '600 13px Jost, sans-serif';
-        g.fillText(`${z.id} ${z.name}`, (z.x - X0) * S + z.r + 4, (z.z - Z0) * S + 4);
-      }
-      for (const [gid, gg] of Object.entries(GUNS)) {
-        g.fillStyle = '#3a2632';
-        g.fillRect((gg.x - X0) * S - 5, (gg.z - Z0) * S - 5, 10, 10);
-        g.fillText(gid === 'howitzer' ? 'Howitzer' : 'Avalauncher', (gg.x - X0) * S + 8, (gg.z - Z0) * S - 6);
-      }
-    }
+    const body = this.panels.sheet('Control route');
+    const cv = this.routeMap();
     const rows = ZONES.map((z) => {
       const st = o.day.zones.find((q) => q.id === z.id)!;
       const state = st.done ? (st.natural ? 'Ran naturally' : `Done: ${st.result === 'full' ? 'full release' : st.result === 'sluff' ? 'sluff' : 'no result, stable'}`) : LOAD_LABEL(st.load);
       return `<tr class="${st.done ? 'done' : zoneLoaded(st) ? 'hot' : ''}"><td><b>${z.id}</b> ${z.name}</td><td>${state}</td><td>${z.methods.map((m) => METHOD_LABEL[m]).join(' or ')}</td><td>${z.below}</td></tr>`;
     }).join('');
     const left = o.day.zones.filter(zoneLoaded).length;
-    body.innerHTML = `<p class="aside">Close the runs, clear the paths, then work the loaded zones. Open the runs when it is safe: anything loaded you leave can run on its own later.</p><div class="routewrap"></div><table class="route"><tr><th>Zone</th><th>Today</th><th>Tool</th><th>Below</th></tr>${rows}</table><p>${o.day.opened ? 'The runs are open.' : `The runs are closed. ${left} loaded zone${left === 1 ? '' : 's'} left.`} Score today: ${o.day.score}.</p><div class="row"><button class="btn red" data-a="go">${o.routeOn ? 'Back to the route' : 'Start the route'}</button><button class="btn ghost" data-a="open" ${o.day.opened ? 'disabled' : ''}>Open the runs</button></div>`;
+    body.innerHTML = `<div class="dangerline"><div class="lvl d${o.day.danger}">${o.day.danger}</div><div><div class="label">Avalanche danger</div>${DANGER_LABEL[o.day.danger]}</div></div><p class="aside">Close the runs, clear the paths, then work the loaded zones. Open the runs when it is safe: anything loaded you leave can run on its own later.</p><div class="routewrap"></div><table class="route"><tr><th>Zone</th><th>Today</th><th>Tool</th><th>Below</th></tr>${rows}</table><p>${o.day.opened ? 'The runs are open.' : `The runs are closed. ${left} loaded zone${left === 1 ? '' : 's'} left.`} Score today: ${o.day.score}.</p><div class="row"><button class="btn red" data-a="go">${o.routeOn ? 'Back to the route' : 'Start the route'}</button><button class="btn ghost" data-a="open" ${o.day.opened ? 'disabled' : ''}>Open the runs</button></div>`;
     body.querySelector('.routewrap')!.appendChild(cv);
     (body.querySelector('[data-a=go]') as HTMLElement).onclick = () => {
       if (!o.routeOn) o.startRoute();
@@ -2191,7 +2255,7 @@ export class Game {
       this.particles.powder(im.x, im.y, im.z, 4 + Math.round(im.hard * 6), 2.2, 1.6 * im.hard + 0.5, 0, 0, 1.1);
       if (d < 14) this.cam.kick(0.08 * im.hard * (1 - d / 14));
     }
-    this.markers.update(dt, this.rig.camera.position);
+    this.markers.update(dt, this.rig.camera.position, this.rig.night);
     this.placeActors(dt, false);
     this.smoke(dt);
     this.particles.update(dt, this.rig.fog, this.pixelScale());
@@ -3493,7 +3557,7 @@ export class Game {
       const bearing = ((Math.atan2(dx, -dz) * 180) / Math.PI + 360) % 360;
       const dist = Math.hypot(dx, dz);
       this.hud.setCompass(heading, bearing, dist, target.label);
-      this.markers.setBeacon(dist > 12 ? target.x : null, target.z, this.p.active ? 0x5ad1ff : 0xf2c230);
+      this.markers.setBeacon(dist > 12 ? target.x : null, target.z, this.p.active ? 'nav' : 'waiting');
     } else {
       this.hud.setCompass(heading, null, 0, '');
       this.markers.setBeacon(null);
@@ -3578,7 +3642,7 @@ export class Game {
       this.way = wayTo(this.roads, pos, target);
       this.wayFrom = { x: pos.x, z: pos.z, tx: target.x, tz: target.z };
     }
-    this.markers.setRoute(trimWay(this.way, pos, 166), this.p.active ? 0x5ad1ff : 0xf2c230);
+    this.markers.setRoute(trimWay(this.way, pos, 166), this.p.active ? 'nav' : 'waiting');
   }
 
   private indoorsNow() {
@@ -3712,6 +3776,8 @@ export class Game {
         this.sharpMap = !!b;
         // the PNG is all the map needs from here: give the canvas's memory back
         c.width = c.height = 0;
+        // then the control route's close-up, so it is ready before the first route board
+        this.drawRouteTopo();
       }, 'image/png');
     };
     drawSharp();

@@ -185,243 +185,9 @@ def build(rig, name):
     return arm, out
 
 
-# ====================================================================== the patroller
+# ====================================================================== the people
 THIGH, SHIN, ANKLE = 0.48, 0.46, 0.08  # src/render/gait.ts
 LEG = THIGH + SHIN + ANKLE
-H = 0.195  # hat radius
-
-
-def patroller(civilian=False):
-    """The patroller; civilian=True is the villagers' outfit on the same skeleton (rs_villager): a
-    knitted cardigan with a Fair Isle yoke, elbow patches and wooden buttons, fur-cuffed snow boots, no
-    gaiters, pockets, patrol shell or gear. Same bones, same paint roles (jacket and trim still take each
-    villager's colours), so the same code drives it."""
-    mats = K.Materials(pal, {
-        "jacket": "Patrol Red", "trim": "Cross White", "trousers": "#3B3550", "boot": "#6A2E2A", "sole": "#2A1D1A",
-        "gaiter": "#2C2840", "glove": "#33303C", "strap": "#2B2F38", "dark": "Aubergine", "skin": "#F2C9A8",
-        "hair": "#5A3A26", "scarf": "#5F9C86", "lens": "#F2A33A", "ski": "#C79A62", "hatMain": "Patrol Red",
-        "hatSecond": "Cross White", "patchWhite": "Paper", "patchRed": "Patrol Red", "pack": "#56606C",
-        "packDark": "#434B56", "nose": "#E3A283", "eye": "#1D1D1D", "cheek": "#EEA295", "smile": "Painted Timber Dark",
-        "metal": "Steel",
-    }, prefix="RS")
-    r = Rig(mats)
-    # ---- the skeleton: the code's joints, at its pivots (all rotations zero)
-    r.bone("body", None, (0, 0, 0))
-    r.bone("pelvis", "body", (0, LEG - 0.03, 0))
-    for s, x in (("L", -0.11), ("R", 0.11)):
-        r.bone(f"hip_{s}", "pelvis", (x, 0, 0))
-        r.bone(f"knee_{s}", f"hip_{s}", (0, -THIGH, 0))
-        r.bone(f"ankle_{s}", f"knee_{s}", (0, -SHIN, 0))
-    r.bone("spine", "pelvis", (0, 0.12, 0))
-    r.bone("chest", "spine", (0, 0.18, 0))
-    r.bone("pack", "chest", (0, 0, 0))
-    for s, x in (("L", -0.27), ("R", 0.27)):
-        r.bone(f"shoulder_{s}", "chest", (x, 0.31, 0))
-        r.bone(f"elbow_{s}", f"shoulder_{s}", (0, -0.29, 0))
-    r.bone("neck", "chest", (0, 0.4, 0))
-    r.bone("head", "neck", (0, 0.13, 0))
-    # the eyes sit lower than the code-built figure's (out from under the hat band); they blink about
-    # their own centres, so the bones move with them
-    r.bone("eye_L", "head", (-0.062, 0.127, -0.17))
-    r.bone("eye_R", "head", (0.062, 0.127, -0.17))
-    r.bone("pom_beanie", "head", (0, 0.21 + H * 0.88, 0.01))
-    r.bone("pom_bobble", "head", (0, 0.225 + H * 1.08, 0.01))
-    tails = ((0, -0.03, 0.2), (1, 0.035, 0.17))
-    for i, x, ln in tails:
-        r.bone(f"scarf_a_{i}", "chest", (x, 0.46, 0.13))
-        r.bone(f"scarf_b_{i}", f"scarf_a_{i}", (0, -ln, 0))
-    J = r.at
-    body = "pat_body"
-
-    # ---- legs: thigh, shin, a cargo pocket, a chunky boot under a gaiter, a toe cap
-    # (budget: the code-built figure draws ~2,560 triangles; this one stays about there)
-    for s, sx in (("L", -1), ("R", 1)):
-        hp, kn, an = f"hip_{s}", f"knee_{s}", f"ankle_{s}"
-        r.add(body, hp, limb(f"thigh{s}", 0.11, 0.088, THIGH + 0.04, J(hp, (0, 0, 0))), "trousers")
-        if not civilian:
-            r.add(body, hp, G(f"pocket{s}", 0.06, J(hp, (sx * 0.095, -0.24, 0)), 0, (0.45, 1.2, 0.9)), "gaiter")
-        r.add(body, kn, limb(f"shin{s}", 0.086, 0.072, SHIN, J(kn, (0, 0, 0))), "trousers")
-        if civilian:
-            # snow boots with a sheepskin cuff
-            r.add(body, kn, C(f"fur{s}", 0.105, 0.098, 0.075, 7, J(kn, (0, -SHIN + 0.2, 0))), "patchWhite")
-        else:
-            r.add(body, kn, C(f"gaiter{s}", 0.097, 0.094, 0.07, 7, J(kn, (0, -SHIN + 0.2, 0))), "gaiter")
-        r.add(body, kn, C(f"boot{s}", 0.09, 0.08, 0.2, 7, J(kn, (0, -SHIN + 0.09, 0))), "boot")
-        r.add(body, an, G(f"foot{s}", 0.088, J(an, (0, -ANKLE + 0.05, -0.075)), 0, (0.92, 0.62, 1.85)), "boot")
-        r.add(body, an, G(f"toecap{s}", 0.06, J(an, (0, -ANKLE + 0.045, -0.2)), 0, (1.15, 0.7, 0.9)), "boot")
-        r.add(body, an, G(f"tread{s}", 0.09, J(an, (0, -ANKLE + 0.022, -0.075)), 0, (0.96, 0.3, 1.9)), "sole")
-
-    if civilian:
-        # ---- a knitted cardigan: ribbed waistband, a Fair Isle yoke, a button band, a shawl collar
-        r.add(body, "pelvis", C("seat", 0.2, 0.215, 0.2, 8, J("pelvis", (0, 0.02, 0)), scale=(1, 1, 0.78)), "trousers")
-        r.add(body, "pelvis", C("hem", 0.218, 0.232, 0.13, 8, J("pelvis", (0, 0.02, 0)), scale=(1, 1, 0.8)), "jacket")
-        r.add(body, "pelvis", C("rib", 0.236, 0.236, 0.05, 8, J("pelvis", (0, -0.055, 0)), scale=(1, 1, 0.8)), "trim")
-        r.add(body, "spine", C("waist", 0.205, 0.225, 0.2, 8, J("spine", (0, 0.08, 0)), scale=(1, 1, 0.78)), "jacket")
-        r.add(body, "chest", C("torso", 0.26, 0.205, 0.38, 8, J("chest", (0, 0.17, 0)), scale=(1, 1, 0.76)), "jacket")
-        r.add(body, "chest", G("shoulders", 0.27, J("chest", (0, 0.33, 0)), 1, (1, 0.36, 0.78)), "trim")
-        # the yoke's pattern: a ring of diamonds in the body colour, knitted into the band
-        for i in range(12):
-            a = math.tau * (i + 0.5) / 12
-            x, z = math.sin(a) * 0.272, -math.cos(a) * 0.213
-            r.add(body, "chest", B(f"fair{i}", 0.045, 0.045, 0.02, J("chest", (x, 0.31, z)), (0, -a, math.pi / 4)), "jacket")
-        r.add(body, "chest", B("band", 0.05, 0.42, 0.014, J("chest", (0, 0.13, -0.195)), (0.1, 0, 0)), "trim")
-        for i in range(4):
-            r.add(body, "chest", C(f"btn{i}", 0.014, 0.014, 0.012, 6, J("chest", (0, 0.27 - i * 0.1, -0.205 + i * 0.01)), (math.pi / 2 + 0.1, 0, 0)), "dark")
-        r.add(body, "chest", C("collar", 0.14, 0.17, 0.08, 8, J("chest", (0, 0.4, 0.01)), scale=(1, 1, 0.92)), "trim")
-    else:
-        # ---- the patrol shell over insulated trousers
-        r.add(body, "pelvis", C("seat", 0.2, 0.215, 0.2, 8, J("pelvis", (0, 0.02, 0)), scale=(1, 1, 0.78)), "trousers")
-        r.add(body, "pelvis", C("hem", 0.225, 0.242, 0.17, 8, J("pelvis", (0, 0, 0)), scale=(1, 1, 0.8)), "jacket")
-        r.add(body, "pelvis", C("hemBand", 0.245, 0.245, 0.035, 8, J("pelvis", (0, -0.08, 0)), scale=(1, 1, 0.8)), "trim")
-        r.add(body, "spine", C("waist", 0.205, 0.225, 0.2, 8, J("spine", (0, 0.08, 0)), scale=(1, 1, 0.78)), "jacket")
-        r.add(body, "chest", C("torso", 0.26, 0.205, 0.38, 8, J("chest", (0, 0.17, 0)), scale=(1, 1, 0.76)), "jacket")
-        r.add(body, "chest", G("shoulders", 0.27, J("chest", (0, 0.33, 0)), 1, (1, 0.36, 0.78)), "trim")
-        r.add(body, "chest", B("zip", 0.022, 0.4, 0.012, J("chest", (0, 0.16, -0.19)), (0.1, 0, 0)), "trim")
-        r.add(body, "chest", C("collar", 0.13, 0.155, 0.1, 8, J("chest", (0, 0.41, 0))), "jacket")
-        r.add(body, "chest", G("hood", 0.12, J("chest", (0, 0.43, 0.13)), 0, (1.3, 0.6, 0.8)), "jacket")
-        # Art Direction A, layered winter clothing: the shell is insulated, so it carries two quilted
-        # baffles (a ring proud of the jacket at the chest and the waist), a storm flap over the zip and
-        # a fleece edge to the collar; all inside the figure's outline
-        r.add(body, "chest", C("baffle", 0.265, 0.25, 0.05, 8, J("chest", (0, 0.06, 0)), scale=(1, 1, 0.77)), "jacket")
-        r.add(body, "spine", C("baffle2", 0.228, 0.232, 0.045, 8, J("spine", (0, 0.1, 0)), scale=(1, 1, 0.79)), "jacket")
-        r.add(body, "chest", B("flap", 0.05, 0.36, 0.016, J("chest", (0.03, 0.17, -0.197)), (0.1, 0, 0)), "jacket")
-        r.add(body, "chest", C("fleece", 0.138, 0.14, 0.03, 8, J("chest", (0, 0.465, 0))), "patchWhite")
-    # the scarf, wound twice, and its two tails on their own joints
-    r.add(body, "chest", C("wrap", 0.135, 0.165, 0.075, 8, J("chest", (0, 0.425, 0.005))), "scarf")
-    r.add(body, "chest", C("wrap2", 0.125, 0.145, 0.06, 8, J("chest", (0, 0.475, 0.01)), (0, 0, 0.12)), "scarf")
-    for i, x, ln in tails:
-        a, b = f"scarf_a_{i}", f"scarf_b_{i}"
-        r.add(body, a, ribbon(f"tailA{i}", 0.04, 0.036, ln, J(a, (0, 0, 0))), "scarf")
-        r.add(body, b, ribbon(f"tailB{i}", 0.036, 0.032, ln * 0.85, J(b, (0, 0, 0))), "scarf")
-        r.add(body, b, ribbon(f"fringe{i}", 0.034, 0.042, 0.035, J(b, (0, 0, 0)), -ln * 0.85), "trim")
-
-    # ---- arms: upper arm, forearm with a cuff, a big mitten with a thumb
-    for s, sx in (("L", -1), ("R", 1)):
-        sh, el = f"shoulder_{s}", f"elbow_{s}"
-        r.add(body, sh, limb(f"upper{s}", 0.08, 0.066, 0.3, J(sh, (0, 0, 0))), "jacket")
-        r.add(body, el, limb(f"fore{s}", 0.068, 0.058, 0.26, J(el, (0, 0, 0))), "jacket")
-        r.add(body, el, C(f"cuff{s}", 0.07, 0.07, 0.05, 7, J(el, (0, -0.24, 0))), "trim")
-        if not civilian:
-            # the mittens' gauntlets come up over the cuffs (a second layer at the wrist)
-            r.add(body, el, C(f"gauntlet{s}", 0.078, 0.07, 0.07, 8, J(el, (0, -0.275, -0.005))), "glove")
-            if s == "L":
-                # the patrol cross on the left sleeve: a cream disc with the red cross, facing out
-                r.add(body, sh, C("sleeveDisc", 0.042, 0.042, 0.012, 9, J(sh, (-0.074, -0.09, 0)), (0, 0, math.pi / 2)), "patchWhite")
-                r.add(body, sh, B("sleeveV", 0.014, 0.05, 0.016, J(sh, (-0.081, -0.09, 0))), "jacket")
-                r.add(body, sh, B("sleeveH", 0.014, 0.016, 0.05, J(sh, (-0.081, -0.09, 0))), "jacket")
-        if civilian:
-            # leather elbow patches
-            r.add(body, el, G(f"patch{s}", 0.045, J(el, (0, -0.04, 0.058)), 0, (0.85, 1.2, 0.3)), "boot")
-        r.add(body, el, G(f"hand{s}", 0.074, J(el, (0, -0.31, -0.01)), 1, (0.88, 1.12, 1)), "glove")
-        r.add(body, el, G(f"thumb{s}", 0.032, J(el, (-sx * 0.055, -0.29, -0.045)), 0), "glove")
-
-    # ---- neck and head
-    r.add(body, "neck", C("neckC", 0.065, 0.07, 0.12, 7, J("neck", (0, 0.05, 0))), "skin")
-    hd = lambda p: J("head", p)  # noqa: E731
-    r.add(body, "head", G("face", 0.185, hd((0, 0.13, 0)), 1, (0.95, 1.06, 1)), "skin")
-    r.add(body, "head", G("hairCap", 0.19, hd((0, 0.165, 0.035)), 1), "hair")
-    # A face that reads at phone size: eyes, brows, nose, blush and smile all below the hat band.
-    # tufts of hair at the temples, under the band (the old fringe poked out through the hat)
-    for sx in (-1, 1):
-        r.add(body, "head", G(f"tuft{sx}", 0.045, hd((sx * 0.162, 0.135, -0.04)), 0, (0.55, 1.25, 0.9), (0, 0, sx * 0.25)), "hair")
-    # eyes: dark ovals with a catchlight; each blinks (squashes) about its own centre
-    for s_, sx in (("L", -1), ("R", 1)):
-        e = f"eye_{s_}"
-        r.add(body, e, G(f"eye{s_}", 0.024, J(e, (0, 0, 0.003)), 0, (0.82, 1.3, 0.45)), "eye")
-        r.add(body, e, B(f"glint{s_}", 0.011, 0.011, 0.006, J(e, (0.007, 0.01, -0.0075)), (0, 0, 0.6)), "patchWhite")
-        # Art Direction A, an expressive face: a lash line over each eye, flicked up at the outer corner
-        # (bound to the eye, so it closes with the blink)
-        r.add(body, e, B(f"lash{s_}", 0.044, 0.008, 0.008, J(e, (sx * 0.002, 0.03, -0.008)), (0, 0, sx * -0.18)), "eye")
-        r.add(body, e, B(f"flick{s_}", 0.014, 0.007, 0.008, J(e, (sx * 0.025, 0.035, -0.006)), (0, 0, sx * -0.75)), "eye")
-        # brows: a soft arch just under the band, lifted at the inner end (friendly, a little keen)
-        r.add(body, "head", B(f"brow{s_}", 0.046, 0.009, 0.01, hd((sx * 0.064, 0.16, -0.177)), (-0.25, sx * 0.15, sx * 0.14)), "hair")
-    # a button nose
-    r.add(body, "head", G("nose", 0.026, hd((0, 0.098, -0.19)), 0, (1, 0.85, 0.95)), "nose")
-    if not civilian:
-        # a dusting of freckles across the nose and cheeks: an outdoor face
-        for k, (fx, fy) in enumerate(((-0.07, 0.102), (-0.05, 0.112), (-0.085, 0.118), (0.07, 0.102), (0.05, 0.112), (0.085, 0.118))):
-            fz = -math.sqrt(max(0.0, 0.181 ** 2 - fx * fx / 0.9 - (fy - 0.13) ** 2)) - 0.001
-            r.add(body, "head", B(f"freckle{k}", 0.008, 0.008, 0.004, hd((fx, fy, fz)), (0, -fx * 5, 0)), "nose")
-    # blush: flat discs lying on the cheeks
-    for sx in (-1, 1):
-        # on the face's own surface there (x 0.098, 4.5 cm below its centre), facing the way it does
-        r.add(body, "head", C(f"blush{sx}", 0.026, 0.026, 0.005, 6, hd((sx * 0.096, 0.085, -0.146)), (math.pi / 2, 0, sx * 0.63), (1, 1, 0.75)), "cheek")
-    # the smile: one crescent, tipped to follow the face down toward the chin
-    arc = [(math.cos(a) * 0.036, math.sin(a) * 0.02) for a in (math.pi * (1.1 + 0.2 * i) for i in range(5))]
-    inner = [(x * 0.86, y * 0.62 + 0.002) for x, y in arc[::-1]]  # a thin, upturned line: a smile, not lips
-    r.add(body, "head", P("smile", arc + inner, 0.01, hd((0, 0.073, -0.177)), (-0.32, 0, 0)), "smile")
-    # rounded ears
-    for sx in (-1, 1):
-        r.add(body, "head", S(f"ear{sx}", 0.045, hd((sx * 0.178, 0.122, 0.005)), 6, (0.42, 1, 0.78)), "skin")
-    # goggles pushed up on the brow
-    # (the villagers' goggles are their own mesh: only the skiers among them wear them)
-    gog = "vil_goggles" if civilian else body
-    r.add(gog, "head", C("gStrap", 0.19, 0.19, 0.04, 9, hd((0, 0.225, 0.01))), "dark")
-    r.add(gog, "head", B("gFrame", 0.25, 0.085, 0.05, hd((0, 0.232, -0.165)), bevel=0.01), "dark")
-    r.add(gog, "head", B("gLens", 0.225, 0.065, 0.06, hd((0, 0.232, -0.17))), "lens")
-
-    # ---- hats (one shows at a time); pom-poms on their own joints. Each crown is a dome with no
-    # underside (floor) that stops inside its band, so it never covers the face or shows through
-    r.add("pat_hat_beanie", "head", S("dome", H, hd((0, 0.21, 0.01)), 9, (1, 0.92, 1), floor=-0.035 / 0.92), "hatMain")
-    r.add("pat_hat_beanie", "head", C("band", H + 0.016, H + 0.02, 0.08, 9, hd((0, 0.205, 0.01))), "hatSecond")
-    r.add("pat_hat_beanie", "pom_beanie", G("pom", 0.05, J("pom_beanie", (0, 0.05 * 0.75, 0)), 1), "hatSecond")
-    r.add("pat_hat_helmet", "head", S("shell", H + 0.02, hd((0, 0.195, 0.01)), 10, (1, 0.95, 1.06), floor=-0.028 / 0.95), "hatMain")
-    r.add("pat_hat_helmet", "head", B("ridge", 0.05, 0.04, 0.27, hd((0, 0.39, 0.01))), "hatSecond")
-    r.add("pat_hat_helmet", "head", B("badge", 0.08, 0.08, 0.015, hd((0, 0.245, 0.215))), "hatSecond")
-    r.add("pat_hat_trapper", "head", S("cap", H + 0.006, hd((0, 0.205, 0.01)), 9, (1, 0.9, 1), floor=-0.04 / 0.9), "hatMain")
-    r.add("pat_hat_trapper", "head", C("brim", H + 0.024, H + 0.024, 0.08, 9, hd((0, 0.204, 0.01))), "hatSecond")
-    for sx in (-1, 1):
-        r.add("pat_hat_trapper", "head", G(f"earflap{sx}", 0.09, hd((sx * 0.185, 0.1, 0.01)), 0, (0.42, 1, 0.8)), "hatSecond")
-    r.add("pat_hat_bobble", "head", S("bdome", H, hd((0, 0.225, 0.01)), 9, (1, 1.14, 1), floor=-0.065 / 1.14), "hatMain")
-    r.add("pat_hat_bobble", "head", C("bband", H + 0.016, H + 0.02, 0.07, 9, hd((0, 0.195, 0.01))), "hatSecond")
-    r.add("pat_hat_bobble", "pom_bobble", G("bpom", 0.085, J("pom_bobble", (0, 0.085 * 0.75, 0)), 1), "hatSecond")
-
-    if not civilian:
-        # ---- the patrol's gear (the villagers go without): straps, radio, the cross, the pack
-        gear = "pat_gear"
-        for sx in (-1, 1):
-            r.add(gear, "chest", B(f"strap{sx}", 0.055, 0.3, 0.02, J("chest", (sx * 0.13, 0.2, -0.19)), (0.1, 0, 0)), "strap")
-            r.add(gear, "chest", B(f"over{sx}", 0.055, 0.02, 0.36, J("chest", (sx * 0.13, 0.38, 0))), "strap")
-        r.add(gear, "chest", B("radio", 0.06, 0.1, 0.04, J("chest", (0.13, 0.26, -0.215)), bevel=0.008), "strap")
-        r.add(gear, "chest", C("aerial", 0.007, 0.007, 0.1, 4, J("chest", (0.145, 0.35, -0.215))), "strap")
-        r.add(gear, "chest", B("patch", 0.085, 0.085, 0.012, J("chest", (-0.11, 0.24, -0.185)), (0.1, 0, 0)), "patchWhite")
-        r.add(gear, "chest", B("pv", 0.022, 0.06, 0.014, J("chest", (-0.11, 0.24, -0.19)), (0.1, 0, 0)), "patchRed")
-        r.add(gear, "chest", B("ph", 0.06, 0.022, 0.014, J("chest", (-0.11, 0.24, -0.19)), (0.1, 0, 0)), "patchRed")
-        # Art Direction A, the patroller's kit: a sternum strap with a whistle, a hip belt with a buckle
-        # and the first-aid pouch on the right hip (red, with the cream cross). Only roles the gear
-        # already had: each role on a skinned mesh is another draw call
-        r.add(gear, "chest", B("sternum", 0.3, 0.025, 0.02, J("chest", (0, 0.23, -0.2)), (0.1, 0, 0)), "strap")
-        r.add(gear, "chest", C("whistle", 0.012, 0.012, 0.045, 6, J("chest", (-0.06, 0.2, -0.212)), (0, 0, 0.3)), "patchRed")
-        r.add(gear, "spine", C("belt", 0.236, 0.244, 0.045, 9, J("spine", (0, -0.02, 0)), scale=(1, 1, 0.8)), "strap")
-        r.add(gear, "spine", B("buckle", 0.06, 0.045, 0.02, J("spine", (0, -0.02, -0.198))), "trim")
-        r.add(gear, "spine", B("pouch", 0.075, 0.11, 0.12, J("spine", (0.215, -0.07, -0.04)), (0, 0.25, 0)), "patchRed")
-        r.add(gear, "spine", B("pouchV", 0.006, 0.05, 0.016, J("spine", (0.254, -0.065, -0.05)), (0, 0.25, 0)), "patchWhite")
-        r.add(gear, "spine", B("pouchH", 0.006, 0.016, 0.05, J("spine", (0.254, -0.065, -0.05)), (0, 0.25, 0)), "patchWhite")
-        r.add(gear, "pack", G("packMain", 0.215, J("pack", (0, 0.15, 0.25)), 1, (0.86, 1.02, 0.42)), "pack")
-        r.add(gear, "pack", G("packFlap", 0.2, J("pack", (0, 0.3, 0.255)), 1, (0.92, 0.38, 0.46)), "packDark")
-        r.add(gear, "pack", C("crossBg", 0.115, 0.115, 0.012, 8, J("pack", (0, 0.13, 0.348)), (math.pi / 2, 0, 0)), "trim")
-        r.add(gear, "pack", B("crossV", 0.055, 0.15, 0.014, J("pack", (0, 0.13, 0.356))), "jacket")
-        r.add(gear, "pack", B("crossH", 0.15, 0.055, 0.014, J("pack", (0, 0.13, 0.356))), "jacket")
-        for sx in (-1, 1):
-            r.add(gear, "pack", G(f"side{sx}", 0.07, J("pack", (sx * 0.19, 0.06, 0.25)), 0, (0.6, 1.1, 1)), "packDark")
-        # skis on the pack, carried diagonally (shown when they are not on the feet): tails low at his
-        # left hip, tips up past his right shoulder, below the hat, so from behind the hair and the
-        # cross read and the pair is one clean diagonal, not two antennae
-        for k, dz in enumerate((0.0, 0.035)):
-            r.add("pat_skis_back", "pack", B(f"bski{k}", 0.075, 1.32, 0.026, J("pack", (0.02 + k * 0.03, 0.12 - k * 0.012, 0.37 + dz)), (0, 0, -0.98)), "ski")
-            r.add("pat_skis_back", "pack", B(f"btip{k}", 0.075, 0.12, 0.026, J("pack", (0.02 + k * 0.03 + 0.55, 0.12 - k * 0.012 + 0.39, 0.37 + dz + 0.02)), (-0.35, 0, -0.98)), "ski")
-        r.add("pat_skis_back", "pack", B("bstrap", 0.05, 0.03, 0.12, J("pack", (0.02, 0.13, 0.4))), "strap")
-    # skis on the boots, poles in the mittens
-    for s in ("L", "R"):
-        an, el = f"ankle_{s}", f"elbow_{s}"
-        g = (0, -ANKLE - 0.01, -0.07)
-        r.add(f"pat_ski_{s}", an, B(f"ski{s}", 0.085, 0.03, 1.65, J(an, v3(g, (0, 0, -0.05)))), "ski")
-        r.add(f"pat_ski_{s}", an, B(f"tip{s}", 0.085, 0.03, 0.2, J(an, v3(g, (0, 0.035, -0.95))), (0.45, 0, 0)), "ski")
-        r.add(f"pat_ski_{s}", an, B(f"binding{s}", 0.1, 0.04, 0.16, J(an, v3(g, (0, 0.03, 0.03)))), "dark")
-        p = (0, -0.31, 0)
-        r.add(f"pat_pole_{s}", el, C(f"shaft{s}", 0.012, 0.012, 1.2, 5, J(el, v3(p, (0, -0.85, -0.04)))), "metal")
-        r.add(f"pat_pole_{s}", el, C(f"basket{s}", 0.05, 0.05, 0.015, 6, J(el, v3(p, (0, -1.38, -0.04)))), "dark")
-    return r
 
 
 # ====================================================================== Vince (Character Evolution)
@@ -429,10 +195,12 @@ def patroller(civilian=False):
 # structured parka with a yoke, a stand-up collar and a hood rolled behind it; insulated trousers with
 # articulated knees; real boots with a heel, a toe cap and laces; gloves with gauntlets), a larger head
 # with a readable face, Vince's own long curly hair as a model, a patrol helmet with goggles, and a
-# rescue pack with a shovel and probe. Same skeleton, pivots and node names as the patroller above, so
+# rescue pack with a shovel and probe. Skeleton, pivots and node names are the code-built figure's, so
 # the game's gait, springs and toggles drive it unchanged. Colours the game never repaints are baked
 # into the vertex colours and drawn with one material (Rig.keep): the figure is richer in colour and
 # cheaper to draw than the one it replaces.
+# The villagers (villager=True) are the same people carved the same way, dressed for the village: a knitted
+# cardigan with a Fair Isle yoke, wool trousers, sheepskin-cuffed boots, mittens knitted to match the scarf.
 HS = 1.12  # the head (and everything on it) is 12 % larger, about the head joint: a friendlier,
 #            more readable face at phone distance without changing the skeleton
 P_TORSO = 2.6  # the parka's cross-section: a rounded rectangle, not a drum
@@ -543,7 +311,32 @@ def head_parts(J):
     return hb, hd
 
 
-def vince():
+def knit_band(n, rings, ribs, depth=0.0035):
+    """Ribbed knitting: a band whose every other column stands proud. rings as loft()'s."""
+    o = loft(n, rings, ribs * 2, "Y")
+    cx = sum(r[3] for r in rings) / len(rings)
+    cz = sum(r[4] for r in rings) / len(rings)
+    for i, v in enumerate(o.data.vertices):
+        if i < ribs * 2 * len(rings) and i % 2:
+            d = Vector((v.co.x - cx, 0, v.co.z - cz))
+            v.co -= d.normalized() * depth * 2
+    return o
+
+
+def ski_shape(n, length, w, t, tip=0.13, curl=0.07):
+    """A ski along -z from its tail at z=0: waisted, the tip turned up (+y) over its last `tip` m."""
+    rr = []
+    for k in range(10):
+        f = k / 9
+        z = -length * f
+        waist = 1 - 0.14 * math.sin(math.pi * f)
+        lift = curl * max(0.0, (f * length - (length - tip)) / tip) ** 2
+        ww = w * waist * (0.55 if k == 9 else 1)
+        rr.append((z, ww / 2, t / 2, 0.0, lift, 4))
+    return loft(n, rr, 8, "Z")
+
+
+def person(villager=False):
     mats = K.Materials(pal, {
         # the roles the game repaints: the jacket and its trim, the hats, the goggles' lens, the skis, hair
         "jacket": "Patrol Red", "trim": "#2B2F38", "hatMain": "#2B2F38", "hatSecond": "#E0B042", "lens": "#F2A33A",
@@ -558,9 +351,13 @@ def vince():
         "strap": "#2B2D33", "web": "#3B3E46", "buckle": "#E0B042", "pack": "#3E4149", "packDark": "#30333A",
         "red": "Patrol Red", "orange": "#E8742A", "metal": "Steel", "black": "#232329", "frame": "#28282E",
         "zip": "#1F2026", "reflect": "#C9CED6", "jacketDeep": "Patrol Red Deep",
+        # the villagers' own: horn buttons, leather elbow patches, oxblood boots, brown eyes
+        "button": "#4A3022", "leather": "#7A4E34",
+        **({"pants": "#45404F", "pantsDark": "#3A3543", "boot": "#6E3A2C", "bootDark": "#4A2720", "lace": "#EFE4D2",
+            "irisRim": "#3A2318", "iris": "#7E5030", "brow": "#5E4230"} if villager else {}),
     }, prefix="RS")
-    r = Rig(mats, keep={"jacket", "trim", "hatMain", "hatSecond", "lens", "ski", "hair"})
-    # ---- the skeleton: identical to the patroller's (the code's joints, at its pivots)
+    r = Rig(mats, keep={"jacket", "trim", "hatMain", "hatSecond", "lens", "ski", "hair"} | ({"scarf"} if villager else set()))
+    # ---- the skeleton: the code's joints, at its pivots
     r.bone("body", None, (0, 0, 0))
     r.bone("pelvis", "body", (0, LEG - 0.03, 0))
     for s, x in (("L", -0.11), ("R", 0.11)):
@@ -596,14 +393,19 @@ def vince():
         # insulated trousers: a full thigh that tapers to the knee
         add(body, H_, tube(f"thigh{s}", hp, [(0.07, 0.10, 0.11), (0.0, 0.114, 0.12), (-0.12, 0.112, 0.118), (-0.3, 0.103, 0.108),
                                              (-0.44, 0.096, 0.1), (-0.5, 0.092, 0.096)]), "pants")
-        # a cargo pocket on the outside of the thigh, with its flap
-        add(body, H_, loft(f"cargo{s}", [(hp[1] - 0.17, 0.02, 0.06, hp[0] + sx * 0.1, 0.005, 3), (hp[1] - 0.2, 0.03, 0.065, hp[0] + sx * 0.104, 0.005, 3),
-                                         (hp[1] - 0.31, 0.028, 0.062, hp[0] + sx * 0.097, 0.005, 3), (hp[1] - 0.33, 0.018, 0.05, hp[0] + sx * 0.093, 0.005, 3)], 10), "pantsDark")
-        add(body, H_, B(f"cargoFlap{s}", 0.03, 0.035, 0.13, (hp[0] + sx * 0.115, hp[1] - 0.19, 0.005)), "pants")
+        if not villager:
+            # a cargo pocket on the outside of the thigh, with its flap
+            add(body, H_, loft(f"cargo{s}", [(hp[1] - 0.17, 0.02, 0.06, hp[0] + sx * 0.1, 0.005, 3), (hp[1] - 0.2, 0.03, 0.065, hp[0] + sx * 0.104, 0.005, 3),
+                                             (hp[1] - 0.31, 0.028, 0.062, hp[0] + sx * 0.097, 0.005, 3), (hp[1] - 0.33, 0.018, 0.05, hp[0] + sx * 0.093, 0.005, 3)], 10), "pantsDark")
+            add(body, H_, B(f"cargoFlap{s}", 0.03, 0.035, 0.13, (hp[0] + sx * 0.115, hp[1] - 0.19, 0.005)), "pants")
         # shin, an articulated knee panel, and the trouser cuff that bells over the boot
         add(body, K_, tube(f"shin{s}", kn, [(0.05, 0.096, 0.1), (-0.03, 0.098, 0.103), (-0.18, 0.093, 0.097), (-0.27, 0.092, 0.096)]), "pants")
-        add(body, K_, tube(f"knee{s}", kn, [(0.035, 0.1, 0.105), (-0.035, 0.1, 0.105)], caps=(False, False)), "pantsDark")
-        add(body, K_, tube(f"cuff{s}", kn, [(-0.25, 0.097, 0.1), (-0.29, 0.11, 0.113), (-0.315, 0.114, 0.117), (-0.325, 0.108, 0.111)], caps=(False, True)), "pantsDark")
+        if not villager:
+            add(body, K_, tube(f"knee{s}", kn, [(0.035, 0.1, 0.105), (-0.035, 0.1, 0.105)], caps=(False, False)), "pantsDark")
+            add(body, K_, tube(f"cuff{s}", kn, [(-0.25, 0.097, 0.1), (-0.29, 0.11, 0.113), (-0.315, 0.114, 0.117), (-0.325, 0.108, 0.111)], caps=(False, True)), "pantsDark")
+        else:
+            # sheepskin turned over the top of the boot
+            add(body, K_, tube(f"fur{s}", kn, [(-0.225, 0.1, 0.104), (-0.235, 0.115, 0.119), (-0.265, 0.122, 0.126), (-0.3, 0.12, 0.124), (-0.32, 0.106, 0.112)]), "fleece")
         # the boot: a padded collar, a shaft, the foot with a heel and a toe cap, laces, a lugged sole
         add(body, K_, tube(f"shaft{s}", kn, [(-0.3, 0.098, 0.104), (-0.39, 0.098, 0.106), (-0.46, 0.102, 0.112)]), "boot")
         foot = [(0.09, 0.055, 0.04, 0.0, -0.03), (0.075, 0.068, 0.058, 0.0, -0.028), (0.02, 0.076, 0.068, 0.0, -0.03),
@@ -626,34 +428,71 @@ def vince():
     band("parkaHem", "pelvis", 0.835, 1.13, 4, "jacket")
     band("parkaWaist", "spine", 1.04, 1.32, 4, "jacket")
     band("parkaChest", "chest", 1.24, 1.715, 7, "jacket")
-    # a charcoal hem band and the shoulder yoke in the jacket's second colour (both repaint with it)
-    band("hemBand", "pelvis", 0.835, 0.868, 1, "trim", 0.006)
-    band("yoke", "chest", 1.475, 1.715, 4, "trim", 0.005)
+    if not villager:
+        # a charcoal hem band and the shoulder yoke in the jacket's second colour (both repaint with it)
+        band("hemBand", "pelvis", 0.835, 0.868, 1, "trim", 0.006)
+        band("yoke", "chest", 1.475, 1.715, 4, "trim", 0.005)
+    else:
+        # a cardigan: a deep ribbed waistband, a yoke in the wool's second colour
+        rx, rz, cz = torso_at(0.86)
+        add(body, "pelvis", knit_band("hemRib", [(y, rx + g, rz + g, 0, cz, P_TORSO) for y, g in ((0.832, 0.004), (0.842, 0.011), (0.885, 0.012), (0.897, 0.004))], 26), "trim")
+        band("yoke", "chest", 1.475, 1.715, 4, "trim", 0.005)
+        # the Fair Isle: two knitted lines and a ring of diamonds in the body colour, following the chest round
+        band("isleLow", "chest", 1.487, 1.497, 1, "jacket", 0.0075)
+        band("isleHigh", "chest", 1.565, 1.573, 1, "jacket", 0.0075)
+        rx, rz, cz = torso_at(1.531)
+        ring = [(rx * math.copysign(abs(math.cos(a)) ** (2 / P_TORSO), math.cos(a)), rz * math.copysign(abs(math.sin(a)) ** (2 / P_TORSO), math.sin(a)))
+                for a in (math.tau * i / 720 for i in range(720))]
+        step = sum(math.dist(ring[i], ring[i - 1]) for i in range(720)) / 28
+        run, k = step / 2, 0
+        for i in range(720):
+            (x0, z0), (x1, z1) = ring[i - 1], ring[i]
+            run += math.dist((x0, z0), (x1, z1))
+            if run >= step and k < 28:
+                run -= step
+                nx, nz = z1 - z0, x0 - x1  # out of the ring
+                nl = math.hypot(nx, nz)
+                add(body, "chest", B(f"isle{k}", 0.026, 0.026, 0.008, (x1 + nx / nl * 0.005, 1.531, cz + z1 + nz / nl * 0.005), (0, math.atan2(nx, nz), math.pi / 4)), "jacket")
+                k += 1
     # the seat of the trousers under the hem (seen when a leg lifts)
     add(body, "pelvis", tube("seat", J("pelvis", (0, 0, 0)), [(0.0, 0.2, 0.16), (-0.12, 0.21, 0.165), (-0.18, 0.17, 0.13)]), "pants")
-    # the front: a zip under a storm flap, a chest pocket with the patrol cross, two hand-warmer pockets
-    for part, bone, y0, y1 in (("Hem", "pelvis", 0.845, 1.1), ("Waist", "spine", 1.1, 1.28), ("Chest", "chest", 1.28, 1.7)):
-        add(body, bone, front_strip(f"zip{part}", y0, y1, 0.016, 0.012), "zip")
-        add(body, bone, front_strip(f"flap{part}", y0, y1, 0.04, 0.016, x=0.026), "jacket")
-    pk = on_front(1.385, -0.115, out=0.006)
-    add(body, "chest", loft("pocket", [(pk[1] - 0.06, 0.055, 0.012, pk[0], pk[2] + 0.004, 4), (pk[1] + 0.045, 0.058, 0.014, pk[0], pk[2] + 0.002, 4)], 8), "jacket")
-    add(body, "chest", front_strip("pocketZip", 1.43, 1.436, 0.1, 0.01, x=-0.115, steps=1, lift=0.008), "zip")
-    cx = on_front(1.385, -0.115, out=0.02)
-    add(body, "chest", B("crossPatch", 0.07, 0.07, 0.01, cx, (0.08, 0.35, 0), bevel=0.006), "white")
-    add(body, "chest", B("crossV", 0.018, 0.05, 0.012, v3(cx, (0.001, 0, -0.003)), (0.08, 0.35, 0)), "red")
-    add(body, "chest", B("crossH", 0.05, 0.018, 0.012, v3(cx, (0.001, 0, -0.003)), (0.08, 0.35, 0)), "red")
-    for sx in (-1, 1):
-        hw = on_front(0.97, sx * 0.15, out=0.0)
-        # a welt pocket: a zipped slit, angled for the hand
-        add(body, "pelvis", B(f"handZip{sx}", 0.012, 0.12, 0.012, hw, (0.05, sx * 0.62, sx * 0.3)), "zip")
-    # reflective piping across the chest, under the yoke, and the patrol's name tape on the back
-    band("piping", "chest", 1.465, 1.477, 1, "reflect", 0.007)
+    if not villager:
+        # the front: a zip under a storm flap, a chest pocket with the patrol cross, two hand-warmer pockets
+        for part, bone, y0, y1 in (("Hem", "pelvis", 0.845, 1.1), ("Waist", "spine", 1.1, 1.28), ("Chest", "chest", 1.28, 1.7)):
+            add(body, bone, front_strip(f"zip{part}", y0, y1, 0.016, 0.012), "zip")
+            add(body, bone, front_strip(f"flap{part}", y0, y1, 0.04, 0.016, x=0.026), "jacket")
+        pk = on_front(1.385, -0.115, out=0.006)
+        add(body, "chest", loft("pocket", [(pk[1] - 0.06, 0.055, 0.012, pk[0], pk[2] + 0.004, 4), (pk[1] + 0.045, 0.058, 0.014, pk[0], pk[2] + 0.002, 4)], 8), "jacket")
+        add(body, "chest", front_strip("pocketZip", 1.43, 1.436, 0.1, 0.01, x=-0.115, steps=1, lift=0.008), "zip")
+        cx = on_front(1.385, -0.115, out=0.02)
+        add(body, "chest", B("crossPatch", 0.07, 0.07, 0.01, cx, (0.08, 0.35, 0), bevel=0.006), "white")
+        add(body, "chest", B("crossV", 0.018, 0.05, 0.012, v3(cx, (0.001, 0, -0.003)), (0.08, 0.35, 0)), "red")
+        add(body, "chest", B("crossH", 0.05, 0.018, 0.012, v3(cx, (0.001, 0, -0.003)), (0.08, 0.35, 0)), "red")
+        for sx in (-1, 1):
+            hw = on_front(0.97, sx * 0.15, out=0.0)
+            # a welt pocket: a zipped slit, angled for the hand
+            add(body, "pelvis", B(f"handZip{sx}", 0.012, 0.12, 0.012, hw, (0.05, sx * 0.62, sx * 0.3)), "zip")
+        # reflective piping across the chest, under the yoke, and the patrol's name tape on the back
+        band("piping", "chest", 1.465, 1.477, 1, "reflect", 0.007)
+    else:
+        # the front: a ribbed button band with horn buttons, two knitted patch pockets
+        for part, bone, y0, y1 in (("Hem", "pelvis", 0.84, 1.1), ("Waist", "spine", 1.1, 1.28), ("Chest", "chest", 1.28, 1.7)):
+            add(body, bone, front_strip(f"placket{part}", y0, y1, 0.056, 0.016), "trim")
+        for k, (bone, y) in enumerate((("pelvis", 0.93), ("pelvis", 1.05), ("spine", 1.17), ("chest", 1.3), ("chest", 1.43), ("chest", 1.56))):
+            add(body, bone, C(f"button{k}", 0.0155, 0.0155, 0.01, 10, on_front(y, 0.0, out=0.015), (math.pi / 2, 0, 0)), "button")
+        for sx in (-1, 1):
+            x = sx * 0.13
+            add(body, "pelvis", loft(f"patch{sx}", [(y, 0.054, 0.011, x, surf_z(y, x) - 0.002, 4) for y in (0.92, 0.98, 1.03)], 8), "jacket")
+            add(body, "pelvis", loft(f"patchRib{sx}", [(y, 0.057, 0.013, x, surf_z(y, x) - 0.002, 4) for y in (1.02, 1.045)], 8), "trim")
     # collar: a high stand-up collar, a fleece lining showing at its rim, the hood rolled behind it
     nk = J("neck", (0, 0, 0))
-    add(body, "chest", loft("collar", [(1.69, 0.148, 0.136, 0, 0.012, 2.3), (1.75, 0.142, 0.132, 0, 0.01, 2.3), (1.81, 0.136, 0.128, 0, 0.008, 2.3)], 18, caps=(False, False)), "jacket")
-    add(body, "chest", loft("fleece", [(1.795, 0.128, 0.12, 0, 0.008, 2.3), (1.82, 0.13, 0.122, 0, 0.008, 2.3)], 18), "fleece")
-    add(body, "chest", G("hood", 0.13, (0, 1.735, 0.135), 1, (1.2, 0.5, 0.65)), "jacket")
-    add(body, "chest", G("hoodRoll", 0.1, (0, 1.705, 0.165), 1, (1.25, 0.4, 0.45)), "jacketDeep")
+    if not villager:
+        add(body, "chest", loft("collar", [(1.69, 0.148, 0.136, 0, 0.012, 2.3), (1.75, 0.142, 0.132, 0, 0.01, 2.3), (1.81, 0.136, 0.128, 0, 0.008, 2.3)], 18, caps=(False, False)), "jacket")
+        add(body, "chest", loft("fleece", [(1.795, 0.128, 0.12, 0, 0.008, 2.3), (1.82, 0.13, 0.122, 0, 0.008, 2.3)], 18), "fleece")
+        add(body, "chest", G("hood", 0.13, (0, 1.735, 0.135), 1, (1.2, 0.5, 0.65)), "jacket")
+        add(body, "chest", G("hoodRoll", 0.1, (0, 1.705, 0.165), 1, (1.25, 0.4, 0.45)), "jacketDeep")
+    else:
+        add(body, "chest", knit_band("collar", [(1.69, 0.15, 0.138, 0, 0.012, 2.0), (1.75, 0.146, 0.136, 0, 0.01, 2.0), (1.795, 0.146, 0.136, 0, 0.008, 2.0), (1.803, 0.134, 0.126, 0, 0.008, 2.0)], 18), "trim")
     add(body, "neck", C("neckC", 0.07, 0.075, 0.14, 8, (nk[0], nk[1] + 0.05, nk[2])), "skin")
     # the scarf: one knitted turn over the collar, its two tails hanging behind on their own joints
     add(body, "chest", loft("scarf", [(1.705, 0.168, 0.158, 0, 0.012, 2.2), (1.735, 0.175, 0.164, 0, 0.012, 2.2), (1.765, 0.166, 0.156, 0, 0.012, 2.2)], 18, caps=(False, False)), "scarf")
@@ -673,15 +512,25 @@ def vince():
         add(body, S_, tube(f"cap{s}", sh, [(0.075, 0.02, 0.02), (0.07, 0.052, 0.056), (0.05, 0.08, 0.085), (0.02, 0.093, 0.097), (-0.02, 0.094, 0.098),
                                          (-0.035, 0.091, 0.095)], caps=(False, True)), "trim")
         add(body, E_, tube(f"fore{s}", el, [(0.04, 0.074, 0.076), (-0.04, 0.076, 0.078), (-0.15, 0.071, 0.073), (-0.235, 0.066, 0.068)]), "jacket")
-        add(body, E_, tube(f"cuff{s}", el, [(-0.215, 0.07, 0.072), (-0.255, 0.072, 0.074)]), "trim")
-        add(body, E_, tube(f"reflect{s}", el, [(-0.17, 0.073, 0.075), (-0.185, 0.073, 0.075)], caps=(False, False)), "reflect")
-        # gloves: a gauntlet flaring over the cuff, the hand, a mitt for the fingers, a thumb
-        add(body, E_, tube(f"gauntlet{s}", el, [(-0.235, 0.074, 0.076), (-0.27, 0.082, 0.084), (-0.3, 0.078, 0.08)]), "gloveCuff")
-        add(body, E_, tube(f"hand{s}", el, [(-0.29, 0.058, 0.048, -0.004), (-0.33, 0.063, 0.052, -0.008), (-0.38, 0.06, 0.05, -0.014),
-                                          (-0.41, 0.05, 0.043, -0.018), (-0.428, 0.026, 0.026, -0.02)], p=2.4), "glove")
-        add(body, E_, G(f"thumb{s}", 0.028, (el[0] - sx * 0.05, el[1] - 0.335, el[2] - 0.03), 0, (0.8, 1.45, 0.85), (0.35, 0, -sx * 0.35)), "glove")
-        add(body, E_, B(f"knuckle{s}", 0.1, 0.012, 0.025, (el[0], el[1] - 0.355, el[2] - 0.055), (0, 0, 0)), "gloveCuff")
-        if s == "L":
+        if not villager:
+            add(body, E_, tube(f"cuff{s}", el, [(-0.215, 0.07, 0.072), (-0.255, 0.072, 0.074)]), "trim")
+            add(body, E_, tube(f"reflect{s}", el, [(-0.17, 0.073, 0.075), (-0.185, 0.073, 0.075)], caps=(False, False)), "reflect")
+            # gloves: a gauntlet flaring over the cuff, the hand, a mitt for the fingers, a thumb
+            add(body, E_, tube(f"gauntlet{s}", el, [(-0.235, 0.074, 0.076), (-0.27, 0.082, 0.084), (-0.3, 0.078, 0.08)]), "gloveCuff")
+            add(body, E_, tube(f"hand{s}", el, [(-0.29, 0.058, 0.048, -0.004), (-0.33, 0.063, 0.052, -0.008), (-0.38, 0.06, 0.05, -0.014),
+                                              (-0.41, 0.05, 0.043, -0.018), (-0.428, 0.026, 0.026, -0.02)], p=2.4), "glove")
+            add(body, E_, G(f"thumb{s}", 0.028, (el[0] - sx * 0.05, el[1] - 0.335, el[2] - 0.03), 0, (0.8, 1.45, 0.85), (0.35, 0, -sx * 0.35)), "glove")
+            add(body, E_, B(f"knuckle{s}", 0.1, 0.012, 0.025, (el[0], el[1] - 0.355, el[2] - 0.055), (0, 0, 0)), "gloveCuff")
+        else:
+            add(body, E_, knit_band(f"cuff{s}", [(el[1] + dy, w, w + 0.002, el[0], el[2], 2.0) for dy, w in ((-0.195, 0.066), (-0.202, 0.075), (-0.25, 0.074), (-0.257, 0.062))], 10), "trim")
+            # a leather patch on the point of the elbow
+            add(body, E_, G(f"elbowPatch{s}", 0.05, (el[0], el[1] - 0.03, el[2] + 0.062), 1, (0.95, 1.25, 0.4)), "leather")
+            # mittens in the scarf's wool, their ribbed wrists tucked into the sleeve
+            add(body, E_, knit_band(f"wrist{s}", [(el[1] + dy, w, w, el[0], el[2], 2.0) for dy, w in ((-0.245, 0.056), (-0.3, 0.06))], 9), "scarf")
+            add(body, E_, tube(f"hand{s}", el, [(-0.285, 0.056, 0.05, -0.004), (-0.33, 0.066, 0.056, -0.008), (-0.38, 0.064, 0.055, -0.014),
+                                              (-0.415, 0.052, 0.046, -0.018), (-0.433, 0.024, 0.024, -0.02)], p=2.2), "scarf")
+            add(body, E_, G(f"thumb{s}", 0.03, (el[0] - sx * 0.052, el[1] - 0.33, el[2] - 0.03), 0, (0.85, 1.45, 0.9), (0.35, 0, -sx * 0.35)), "scarf")
+        if s == "L" and not villager:
             # the patrol cross on the left sleeve, facing out
             add(body, S_, C("sleeveDisc", 0.044, 0.044, 0.012, 10, (sh[0] - 0.083, sh[1] - 0.11, sh[2]), (0, 0, math.pi / 2)), "white")
             add(body, S_, B("sleeveV", 0.014, 0.052, 0.016, (sh[0] - 0.09, sh[1] - 0.11, sh[2])), "red")
@@ -696,10 +545,15 @@ def vince():
     for sx in (-1, 1):
         add(body, "head", S(f"ear{sx}", Hz(0.045), hd((sx * 0.18, 0.12, 0.01)), 8, (0.42, 1, 0.75)), "skin")
     add(body, "head", G("hairCap", Hz(0.19), hd((0, 0.168, 0.03)), 2, (1.0, 1.0, 1.0)), "hair")
+    if villager:
+        # short hair at the temples and the nape, out from under any hat
+        for sx in (-1, 1):
+            add(body, "head", G(f"temple{sx}", Hz(0.05), hd((sx * 0.163, 0.135, -0.045)), 1, (0.5, 1.2, 0.85), (0, 0, sx * 0.2)), "hair")
+        add(body, "head", G("nape", Hz(0.15), hd((0, 0.075, 0.075)), 1, (1.02, 0.7, 0.72)), "hair")
     # eyes: big dark ovals with two catchlights and a lash line; each blinks about its own centre
     for s_, sx in (("L", -1), ("R", 1)):
         e = J(f"eye_{s_}", (0, 0, 0))
-        # Vince's eyes are blue: a blue iris with a darker rim, a dark pupil set into it
+        # Vince's eyes are blue, the villagers' brown: an iris with a darker rim, a dark pupil set into it
         add(body, f"eye_{s_}", G(f"eye{s_}", Hz(0.031), e, 1, (0.78, 1.22, 0.42)), "irisRim")
         add(body, f"eye_{s_}", G(f"iris{s_}", Hz(0.025), v3(e, (0, -Hz(0.002), -Hz(0.004))), 1, (0.8, 1.2, 0.42)), "iris")
         add(body, f"eye_{s_}", G(f"pupil{s_}", Hz(0.0135), v3(e, (0, -Hz(0.002), -Hz(0.0085))), 1, (0.8, 1.15, 0.35)), "eye")
@@ -712,26 +566,29 @@ def vince():
     add(body, "head", G("nose", Hz(0.027), hd((0, 0.094, -0.19)), 1, (1.12, 0.9, 1.0)), "nose")
     for sx in (-1, 1):
         add(body, "head", C(f"blush{sx}", Hz(0.028), Hz(0.028), Hz(0.006), 10, hd((sx * 0.104, 0.074, -0.15)), (math.pi / 2, 0, sx * 0.68), (1, 1, 0.75)), "cheek")
-    for k, (fx, fy) in enumerate(((-0.07, 0.098), (-0.05, 0.108), (-0.088, 0.112), (0.07, 0.098), (0.05, 0.108), (0.088, 0.112))):
-        fz = -math.sqrt(max(0.0, 0.181 ** 2 - fx * fx / 0.9 - (fy - 0.13) ** 2)) - 0.012
-        add(body, "head", G(f"freckle{k}", Hz(0.0045), hd((fx, fy, fz + 0.006)), 0, (1, 1, 0.5)), "freckle")
+    if not villager:
+        for k, (fx, fy) in enumerate(((-0.07, 0.098), (-0.05, 0.108), (-0.088, 0.112), (0.07, 0.098), (0.05, 0.108), (0.088, 0.112))):
+            fz = -math.sqrt(max(0.0, 0.181 ** 2 - fx * fx / 0.9 - (fy - 0.13) ** 2)) - 0.012
+            add(body, "head", G(f"freckle{k}", Hz(0.0045), hd((fx, fy, fz + 0.006)), 0, (1, 1, 0.5)), "freckle")
     # the smile: an upturned crescent, open a touch at the middle
     arc = [(math.cos(a) * 0.04, math.sin(a) * 0.024) for a in (math.pi * (1.1 + 0.2 * i / 2) for i in range(9))]
     inner = [(x * 0.82, y * 0.5 + 0.003) for x, y in arc[::-1]]
     sm = P("smile", [(x * HS, y * HS) for x, y in arc + inner], Hz(0.012), hd((0, 0.062, -0.175)), (-0.42, 0, 0))
     add(body, "head", sm, "mouth")
     # goggles riding on the front of whatever is on the head: a strap round it, a curved frame, the lens
-    add(body, "head", loft("gStrap", [(hd((0, 0.232, 0))[1], Hz(0.227), Hz(0.229), hb[0], hd((0, 0, 0.012))[2], 2.0),
+    # (the villagers' are a mesh of their own: only the skiers among them wear any)
+    gog = "vil_goggles" if villager else body
+    add(gog, "head", loft("gStrap", [(hd((0, 0.232, 0))[1], Hz(0.227), Hz(0.229), hb[0], hd((0, 0, 0.012))[2], 2.0),
                                       (hd((0, 0.252, 0))[1], Hz(0.228), Hz(0.23), hb[0], hd((0, 0, 0.012))[2], 2.0),
                                       (hd((0, 0.272, 0))[1], Hz(0.221), Hz(0.223), hb[0], hd((0, 0, 0.012))[2], 2.0)], 28, caps=(False, False)), "frame")
     gf = K.box("gFrameB", (Hz(0.27), Hz(0.09), Hz(0.04)), (0, 0, 0), None, bevel=0.0)
     K.deform(gf, lambda v: Vector((v.x, v.y, v.z + (v.x / Hz(0.27)) ** 2 * Hz(0.13))))
-    add(body, "head", place(gf, hd((0, 0.255, -0.213)), (-0.12, 0, 0)), "frame")
+    add(gog, "head", place(gf, hd((0, 0.255, -0.213)), (-0.12, 0, 0)), "frame")
     gl = K.box("gLensB", (Hz(0.236), Hz(0.062), Hz(0.03)), (0, 0, 0), None)
     K.deform(gl, lambda v: Vector((v.x, v.y, v.z + (v.x / Hz(0.27)) ** 2 * Hz(0.13))))
-    add(body, "head", place(gl, hd((0, 0.255, -0.229)), (-0.12, 0, 0)), "lens")
+    add(gog, "head", place(gl, hd((0, 0.255, -0.229)), (-0.12, 0, 0)), "lens")
 
-    # Vince's long hair, a mesh of its own the game shows for him: a soft mass behind, curls round the nape
+    # long hair (Vince's, and the villagers' who wear it so), a mesh of its own the game shows: a soft mass behind, curls round the nape
     # that rest on the collar, locks falling past the ears to frame the face
     hair = "pat_hair_long"
     add(hair, "head", G("hMass", Hz(0.17), hd((0, 0.1, 0.058)), 2, (1.06, 1.05, 0.88)), "hair")
@@ -801,7 +658,7 @@ def vince():
     add("pat_hat_helmet", "head", on_shell("hRidge", 0.0, 0.05, 0.022, -0.16, 0.19), "hatSecond")
     for k in (-1, 1):
         add("pat_hat_helmet", "head", on_shell(f"hVent{k}", k * 0.075, 0.018, 0.014, -0.06, 0.06, 4), "black")
-    for sx in (-1, 1):
+    for sx in (() if villager else (-1, 1)):
         add("pat_hat_helmet", "head", C(f"hCrossBg{sx}", Hz(0.042), Hz(0.042), Hz(0.012), 12, hd((sx * 0.216, 0.24, 0.07)), (0, 0, math.pi / 2)), "hatSecond")
         add("pat_hat_helmet", "head", B(f"hCrossV{sx}", Hz(0.012), Hz(0.052), Hz(0.015), hd((sx * 0.222, 0.24, 0.07))), "white")
         add("pat_hat_helmet", "head", B(f"hCrossH{sx}", Hz(0.012), Hz(0.015), Hz(0.052), hd((sx * 0.222, 0.24, 0.07))), "white")
@@ -819,63 +676,53 @@ def vince():
     add("pat_hat_bobble", "pom_bobble", G("bpom", Hz(0.088), v3(po, (0, Hz(0.068), 0)), 1), "hatSecond")
 
     # ================================================================ the patrol's gear
-    gear = "pat_gear"
-    pkb = J("pack", (0, 0, 0))
-    # shoulder straps: padded, over the shoulders and down the front to a sternum strap and buckle
-    for sx in (-1, 1):
-        add(gear, "chest", front_strip(f"strap{sx}", 1.3, 1.64, 0.056, 0.018, x=sx * 0.125, lift=0.002), "strap")
-        add(gear, "chest", B(f"over{sx}", 0.058, 0.024, 0.36, (sx * 0.128, 1.67, 0.015), (0, 0, -sx * 0.32), bevel=0.006), "strap")
-        add(gear, "chest", B(f"strapEnd{sx}", 0.04, 0.05, 0.012, on_front(1.28, sx * 0.125, out=0.012), (0.06, 0, 0)), "buckle")
-    add(gear, "chest", front_strip("sternum", 1.455, 1.475, 0.27, 0.014, lift=0.012, steps=1), "web")
-    add(gear, "chest", B("sternumBuckle", 0.04, 0.03, 0.016, on_front(1.465, 0.0, out=0.03)), "buckle")
-    # the radio on the right strap: a rubber body, the aerial, an orange channel knob
-    rd = on_front(1.53, 0.125, out=0.04)
-    add(gear, "chest", place(K.box("radio", (0.058, 0.1, 0.034), (0, 0, 0), None, bevel=0.008), rd, (0.08, 0, 0)), "black")
-    add(gear, "chest", C("aerial", 0.007, 0.006, 0.11, 6, v3(rd, (0.016, 0.1, 0.004))), "black")
-    add(gear, "chest", C("knob", 0.01, 0.01, 0.014, 8, v3(rd, (-0.014, 0.056, 0.004))), "orange")
-    # the hip belt over the parka: webbing, a mustard buckle, the first-aid pouch and a tool pouch
-    add(gear, "spine", body_band("belt", 1.045, 1.085, 0.012, 1), "web")
-    add(gear, "spine", place(K.box("buckle", (0.06, 0.05, 0.018), (0, 0, 0), None, bevel=0.004), on_front(1.065, 0.0, out=0.02)), "buckle")
-    fa = (0.226, 1.04, -0.05)
-    add(gear, "spine", place(K.box("aidPouch", (0.07, 0.11, 0.12), (0, 0, 0), None, bevel=0.012), fa, (0, 0.25, 0)), "red")
-    add(gear, "spine", B("aidV", 0.006, 0.05, 0.016, v3(fa, (0.037, 0.005, -0.008)), (0, 0.25, 0)), "white")
-    add(gear, "spine", B("aidH", 0.006, 0.016, 0.05, v3(fa, (0.037, 0.005, -0.008)), (0, 0.25, 0)), "white")
-    add(gear, "spine", place(K.box("toolPouch", (0.06, 0.09, 0.09), (0, 0, 0), None, bevel=0.01), (-0.228, 1.03, -0.03), (0, -0.25, 0)), "web")
-    # the rescue pack: a structured body with a lid, side compression straps, a shovel grip and a probe
-    # out of the top, the patrol cross on the back
-    pz = 0.252
-    add(gear, "pack", loft("packBody", [(1.14, 0.14, 0.045, 0, pz, 3.2), (1.17, 0.162, 0.06, 0, pz, 3.2), (1.4, 0.168, 0.066, 0, pz + 0.004, 3.2),
-                                       (1.55, 0.16, 0.062, 0, pz, 3.2), (1.59, 0.135, 0.05, 0, pz - 0.004, 3.2)], 18), "pack")
-    add(gear, "pack", loft("packLid", [(1.49, 0.168, 0.07, 0, pz + 0.006, 3.0), (1.59, 0.164, 0.068, 0, pz + 0.004, 3.0), (1.625, 0.135, 0.054, 0, pz, 3.0)], 18), "packDark")
-    for sx in (-1, 1):
-        add(gear, "pack", B(f"lidStrap{sx}", 0.03, 0.12, 0.01, (sx * 0.08, 1.46, pz + 0.072)), "web")
-    add(gear, "pack", B("packPocket", 0.2, 0.12, 0.02, (0, 1.2, pz + 0.066), bevel=0.008), "packDark")
-    add(gear, "pack", C("crossBg", 0.075, 0.075, 0.012, 14, (0, 1.34, pz + 0.07), (math.pi / 2, 0, 0)), "white")
-    add(gear, "pack", B("pCrossV", 0.032, 0.1, 0.014, (0, 1.34, pz + 0.077)), "red")
-    add(gear, "pack", B("pCrossH", 0.1, 0.032, 0.014, (0, 1.34, pz + 0.077)), "red")
-    add(gear, "pack", C("shovel", 0.014, 0.014, 0.16, 8, (0.07, 1.68, pz + 0.01), (0, 0, -0.08)), "black")
-    add(gear, "pack", place(K.box("shovelGrip", (0.075, 0.022, 0.026), (0, 0, 0), None, bevel=0.006), (0.077, 1.765, pz + 0.01), (0, 0, -0.08)), "orange")
-    add(gear, "pack", C("probe", 0.009, 0.009, 0.12, 6, (-0.075, 1.67, pz + 0.02), (0, 0, 0.06)), "metal")
-    add(gear, "pack", C("probeCap", 0.012, 0.012, 0.02, 6, (-0.079, 1.73, pz + 0.02), (0, 0, 0.06)), "orange")
+    if not villager:
+        gear = "pat_gear"
+        pkb = J("pack", (0, 0, 0))
+        # shoulder straps: padded, over the shoulders and down the front to a sternum strap and buckle
+        for sx in (-1, 1):
+            add(gear, "chest", front_strip(f"strap{sx}", 1.3, 1.64, 0.056, 0.018, x=sx * 0.125, lift=0.002), "strap")
+            add(gear, "chest", B(f"over{sx}", 0.058, 0.024, 0.36, (sx * 0.128, 1.67, 0.015), (0, 0, -sx * 0.32), bevel=0.006), "strap")
+            add(gear, "chest", B(f"strapEnd{sx}", 0.04, 0.05, 0.012, on_front(1.28, sx * 0.125, out=0.012), (0.06, 0, 0)), "buckle")
+        add(gear, "chest", front_strip("sternum", 1.455, 1.475, 0.27, 0.014, lift=0.012, steps=1), "web")
+        add(gear, "chest", B("sternumBuckle", 0.04, 0.03, 0.016, on_front(1.465, 0.0, out=0.03)), "buckle")
+        # the radio on the right strap: a rubber body, the aerial, an orange channel knob
+        rd = on_front(1.53, 0.125, out=0.04)
+        add(gear, "chest", place(K.box("radio", (0.058, 0.1, 0.034), (0, 0, 0), None, bevel=0.008), rd, (0.08, 0, 0)), "black")
+        add(gear, "chest", C("aerial", 0.007, 0.006, 0.11, 6, v3(rd, (0.016, 0.1, 0.004))), "black")
+        add(gear, "chest", C("knob", 0.01, 0.01, 0.014, 8, v3(rd, (-0.014, 0.056, 0.004))), "orange")
+        # the hip belt over the parka: webbing, a mustard buckle, the first-aid pouch and a tool pouch
+        add(gear, "spine", body_band("belt", 1.045, 1.085, 0.012, 1), "web")
+        add(gear, "spine", place(K.box("buckle", (0.06, 0.05, 0.018), (0, 0, 0), None, bevel=0.004), on_front(1.065, 0.0, out=0.02)), "buckle")
+        fa = (0.226, 1.04, -0.05)
+        add(gear, "spine", place(K.box("aidPouch", (0.07, 0.11, 0.12), (0, 0, 0), None, bevel=0.012), fa, (0, 0.25, 0)), "red")
+        add(gear, "spine", B("aidV", 0.006, 0.05, 0.016, v3(fa, (0.037, 0.005, -0.008)), (0, 0.25, 0)), "white")
+        add(gear, "spine", B("aidH", 0.006, 0.016, 0.05, v3(fa, (0.037, 0.005, -0.008)), (0, 0.25, 0)), "white")
+        add(gear, "spine", place(K.box("toolPouch", (0.06, 0.09, 0.09), (0, 0, 0), None, bevel=0.01), (-0.228, 1.03, -0.03), (0, -0.25, 0)), "web")
+        # the rescue pack: a structured body with a lid, side compression straps, a shovel grip and a probe
+        # out of the top, the patrol cross on the back
+        pz = 0.252
+        add(gear, "pack", loft("packBody", [(1.14, 0.14, 0.045, 0, pz, 3.2), (1.17, 0.162, 0.06, 0, pz, 3.2), (1.4, 0.168, 0.066, 0, pz + 0.004, 3.2),
+                                           (1.55, 0.16, 0.062, 0, pz, 3.2), (1.59, 0.135, 0.05, 0, pz - 0.004, 3.2)], 18), "pack")
+        add(gear, "pack", loft("packLid", [(1.49, 0.168, 0.07, 0, pz + 0.006, 3.0), (1.59, 0.164, 0.068, 0, pz + 0.004, 3.0), (1.625, 0.135, 0.054, 0, pz, 3.0)], 18), "packDark")
+        for sx in (-1, 1):
+            add(gear, "pack", B(f"lidStrap{sx}", 0.03, 0.12, 0.01, (sx * 0.08, 1.46, pz + 0.072)), "web")
+        add(gear, "pack", B("packPocket", 0.2, 0.12, 0.02, (0, 1.2, pz + 0.066), bevel=0.008), "packDark")
+        add(gear, "pack", C("crossBg", 0.075, 0.075, 0.012, 14, (0, 1.34, pz + 0.07), (math.pi / 2, 0, 0)), "white")
+        add(gear, "pack", B("pCrossV", 0.032, 0.1, 0.014, (0, 1.34, pz + 0.077)), "red")
+        add(gear, "pack", B("pCrossH", 0.1, 0.032, 0.014, (0, 1.34, pz + 0.077)), "red")
+        add(gear, "pack", C("shovel", 0.014, 0.014, 0.16, 8, (0.07, 1.68, pz + 0.01), (0, 0, -0.08)), "black")
+        add(gear, "pack", place(K.box("shovelGrip", (0.075, 0.022, 0.026), (0, 0, 0), None, bevel=0.006), (0.077, 1.765, pz + 0.01), (0, 0, -0.08)), "orange")
+        add(gear, "pack", C("probe", 0.009, 0.009, 0.12, 6, (-0.075, 1.67, pz + 0.02), (0, 0, 0.06)), "metal")
+        add(gear, "pack", C("probeCap", 0.012, 0.012, 0.02, 6, (-0.079, 1.73, pz + 0.02), (0, 0, 0.06)), "orange")
 
-    def ski_shape(n, length, w, t, tip=0.13, curl=0.07):
-        """A ski along -z from its tail at z=0: waisted, the tip turned up (+y) over its last `tip` m."""
-        rr = []
-        for k in range(10):
-            f = k / 9
-            z = -length * f
-            waist = 1 - 0.14 * math.sin(math.pi * f)
-            lift = curl * max(0.0, (f * length - (length - tip)) / tip) ** 2
-            ww = w * waist * (0.55 if k == 9 else 1)
-            rr.append((z, ww / 2, t / 2, 0.0, lift, 4))
-        return loft(n, rr, 8, "Z")
-    # skis on the pack, carried diagonally: tails low at the left hip, tips up past the right shoulder
-    for k, dz in enumerate((0.0, 0.03)):
-        sk = ski_shape(f"bski{k}", 1.4, 0.075, 0.02, tip=0.16, curl=0.035)
-        K.deform(sk, lambda v: Vector((v.x, -v.z, v.y)))  # along +y, the tip leaning back
-        add("pat_skis_back", "pack", place(sk, (-0.55 + k * 0.03, 1.035 - k * 0.012, pz + 0.075 + dz), (0, 0, -0.98)), "ski")
-    add("pat_skis_back", "pack", B("bstrap", 0.06, 0.03, 0.06, (0.02, 1.43, pz + 0.098)), "web")
-    add("pat_skis_back", "pack", B("bstrap2", 0.06, 0.03, 0.06, (-0.18, 1.29, pz + 0.098)), "web")
+        # skis on the pack, carried diagonally: tails low at the left hip, tips up past the right shoulder
+        for k, dz in enumerate((0.0, 0.03)):
+            sk = ski_shape(f"bski{k}", 1.4, 0.075, 0.02, tip=0.16, curl=0.035)
+            K.deform(sk, lambda v: Vector((v.x, -v.z, v.y)))  # along +y, the tip leaning back
+            add("pat_skis_back", "pack", place(sk, (-0.55 + k * 0.03, 1.035 - k * 0.012, pz + 0.075 + dz), (0, 0, -0.98)), "ski")
+        add("pat_skis_back", "pack", B("bstrap", 0.06, 0.03, 0.06, (0.02, 1.43, pz + 0.098)), "web")
+        add("pat_skis_back", "pack", B("bstrap2", 0.06, 0.03, 0.06, (-0.18, 1.29, pz + 0.098)), "web")
 
     # skis on the boots, poles in the gloves
     for s in ("L", "R"):
@@ -1149,7 +996,7 @@ def koda2():
     return r
 
 
-BUILD = {"rs_patroller": vince, "rs_villager": lambda: patroller(civilian=True), "rs_koda": koda2}
+BUILD = {"rs_patroller": person, "rs_villager": lambda: person(villager=True), "rs_koda": koda2}
 rig = BUILD[asset]()
 arm, objs = build(rig, asset)
 bpy.ops.wm.save_as_mainfile(filepath=A["out"])
