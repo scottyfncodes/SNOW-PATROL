@@ -55,9 +55,6 @@ screen.
 
 ## Open items (not changed here)
 
-- `.mrow.sel` in `src/ui/style.css` (the selected call on the mission table) uses #2F3D4B, the one
-  interface colour that is not a token. It is not edition 1's #141C24, so the guard allows it; it
-  should become a token or `--slate-2`.
 - The emblem's patch keeps its dark ground (#141C24/#1D2731 inside `public/icons/`). Page 18 treats
   it as the patch's own colours; recolouring the emblem would be a separate brand decision.
 - Captures come from SwiftShader (software WebGL): no MSAA, softer than a phone's GPU. Rebuild with

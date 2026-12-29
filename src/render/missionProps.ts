@@ -129,14 +129,15 @@ export class MissionProps {
     models: PatrolModels = {},
   ) {
     const t = terrain;
-    this.greta = new PatrollerMesh(true);
+    // each their own head of hair, and the same weathered dyes as the rest of the valley
+    this.greta = new PatrollerMesh(true, { hair: 0x8a4b2c, long: true });
     this.greta.setLook(0x3c6b4a, 0xe8dcc8, 'hat-bobble', 0xe9c46a, 0xf3efe6, 0x222222, 0);
     this.greta.group.position.set(GRETA.x, t.height(GRETA.x, GRETA.z), GRETA.z);
     this.greta.group.rotation.y = Math.PI / 2 + 0.2;
-    this.nils = new PatrollerMesh(true);
-    this.nils.setLook(0x2f7fb8, 0xf2c230, 'hat-helmet', 0x262a30, 0xf2c230, 0x7fd3e8, 0xd8382a);
-    this.driver = new PatrollerMesh(true);
-    this.driver.setLook(0xf07a1a, 0x262a30, 'hat-beanie', 0x262a30, 0x262a30, 0x222222, 0);
+    this.nils = new PatrollerMesh(true, { hair: 0xc09a5e });
+    this.nils.setLook(0x3a6288, 0xe0b042, 'hat-helmet', 0x262a30, 0xe0b042, 0x7fb0c4, 0xc23b2c);
+    this.driver = new PatrollerMesh(true, { hair: 0x3a2a24 });
+    this.driver.setLook(0xc07a2e, 0x4a3a34, 'hat-beanie', 0x4a3a34, 0xe8dcc8, 0x222222, 0);
     this.driver.group.position.set(VAN.x + 5, t.height(VAN.x + 5, VAN.z + 5), VAN.z + 5);
     this.driver.group.rotation.y = 2.4;
     this.pepper = catMesh(models.rs_cat);

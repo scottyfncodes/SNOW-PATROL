@@ -299,15 +299,18 @@ describe('the villagers model (MeshCraft, skinned: their own outfit on the patro
       }
       const a = drawnBounds(code.group);
       const b = drawnBounds(model.group);
-      for (const k of ['x', 'y', 'z'] as const) {
-        expect(Math.abs(a.min[k] - b.min[k]), `${pose} min ${k}`).toBeLessThan(0.06);
-        expect(Math.abs(a.max[k] - b.max[k]), `${pose} max ${k}`).toBeLessThan(0.06);
+      // (carved as Vince is, with his 12 % larger head and hats: the same allowance up and front to back)
+      for (const [k, tol] of [['x', 0.06], ['y', 0.09], ['z', 0.09]] as const) {
+        expect(Math.abs(a.min[k] - b.min[k]), `${pose} min ${k}`).toBeLessThan(tol);
+        expect(Math.abs(a.max[k] - b.max[k]), `${pose} max ${k}`).toBeLessThan(tol);
       }
     }
-    // the cardigan's yoke, buttons, elbow patches and fur cuffs: about 200 triangles more than the
-    // code-built villager, for three villagers
-    // (Phase B: the soft figure; a fixed phone budget, as the patroller's)
-    expect(visibleTris(model.group)).toBeLessThan(4400);
+    // three villagers at Vince's level of finish: under three quarters of his budget, and about a third of
+    // the draw calls the old figure's sixteen colours took
+    expect(visibleTris(model.group)).toBeLessThan(10000);
+    let calls = 0;
+    model.group.getObjectByName('pat_body')!.traverse((o) => (o as THREE.Mesh).isMesh && calls++);
+    expect(calls).toBeLessThanOrEqual(6);
     expect(model.group.getObjectByName('pat_gear')).toBeUndefined();
     expect(model.group.getObjectByName('pat_skis_back')).toBeUndefined();
   });

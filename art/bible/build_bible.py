@@ -1,4 +1,4 @@
-"""SNOW PATROL (formerly ROCKSLIDE): the Kessel art bible, edition 2.9. Laid out in GITCRAFT DesignCraft from captures of the
+"""SNOW PATROL (formerly ROCKSLIDE): the Kessel art bible, edition 3.0. Laid out in GITCRAFT DesignCraft from captures of the
 running game and colour tokens read from the game's own code. Reproducible end to end:
 
   npm ci && npx vite build && (npx vite preview --port 4173 &)
@@ -96,7 +96,7 @@ d = None
 
 def chrome(sp, n, section, source, dark=False):
     ink = MUTED if dark else BTN
-    d.text(sp, [M, 26, 600, 38], "SNOW PATROL  ·  KESSEL ART BIBLE  ·  EDITION 2.9", J, "SemiBold", 7.5, ink, tracking=300)
+    d.text(sp, [M, 26, 600, 38], "SNOW PATROL  ·  KESSEL ART BIBLE  ·  EDITION 3.0", J, "SemiBold", 7.5, ink, tracking=300)
     d.text(sp, [W - M - 300, 26, W - M, 38], f"{section}   {n:02d} / {PAGES}", J, "SemiBold", 7.5, ink, tracking=300, align="right")
     d.rect(sp, [M, 42, W - M, 42.75], fill=MUTED if not dark else "#6A4552")
     if source:
@@ -167,7 +167,7 @@ def p_cover(sp):
     d.gradient(sp, [428, 0, 800, H], [{"location": 0, "color": INK, "opacity": 100}, {"location": 40, "color": INK, "opacity": 78}, {"location": 100, "color": INK, "opacity": 0}])
     d.rect(sp, [20, 20, W - 20, H - 20], stroke=CREAM, weight=1.5)
     d.tool("place_image", {"path": os.path.join(WORK, "emblem-round.png"), "x": 72, "y": 76, "width": 96, "spread": sp})
-    d.text(sp, [72, 214, 1000, 226], "THE KESSEL PATROL  ·  ART BIBLE  ·  EDITION 2.9", J, "Medium", 10, PINK, tracking=420)
+    d.text(sp, [72, 214, 1000, 226], "THE KESSEL PATROL  ·  ART BIBLE  ·  EDITION 3.0", J, "Medium", 10, PINK, tracking=420)
     d.text(sp, [66, 242, 900, 330], "SNOW PATROL", J, "SemiBold", 72, CREAM, tracking=110, leading=80)
     d.text(sp, [72, 334, 800, 360], "KESSEL VALLEY", J, "Medium", 20, PINK, tracking=520)
     d.rect(sp, [72, 386, 118, 387.5], fill=CREAM)
@@ -219,10 +219,10 @@ def p_direction(sp):
     head(sp, "DIRECTION", "Two layers, one valley", "The patrol's paperwork is storybook; the mountain is real. That contrast is the look: a warm, hand-made interface laid over cold, honest weather.")
     cw = (W - 2 * M - 40) / 2
     for i, (k, t, shot, kind, cap_, pts) in enumerate([
-        ("THE INTERFACE", "Storybook card stock", "ui-board", "capture", "ui-board · the mission table: burgundy card, cream rules, tracked Jost, a paper topo map",
-         ["Aubergine and burgundy cards with a thin cream rule; cream paper for maps and primary buttons.",
+        ("THE INTERFACE", "Storybook card stock", "ui-board", "capture", "ui-board · the mission table: burgundy cover, graph-paper pages, tracked Jost, a paper topo map",
+         ["Aubergine and burgundy cards are the notebook's cover; what is written down is a page of cream graph paper.",
           "Tracked Jost capitals for titles and labels; Courier Prime for the radio and anything said aloud.",
-          "Colour only where it means something: red is the patrol and emergencies, mustard is caution, cyan is navigation and on, mint is done.",
+          "Colour only where it means something: red is the patrol and emergencies, mustard is caution, blue is navigation and on, mint is done.",
           "Chapter cards in a soft family tone with a double ink frame."]),
         ("THE WORLD", "A working Colorado mountain", "env-air-hollin", "staged", "env-air-hollin · Hollin from the air at 11:00: the row, the chapel, spruce stands, granite (helicopter hidden)",
          ["Soft carved forms: a few big rounded masses, smooth Lambert shading, hard edges only on gear and buildings; clear silhouettes at phone size.",
@@ -258,8 +258,8 @@ def p_colour_ui(sp):
             y = 200 + ri * 150
             swatch(sp, x, y, sw, sh, hx, nm, hx.upper() + "  ·  " + meta, light=hx.upper() in ("#F6ECDC", "#FBF3E6", "#ECDCC6"))
     d.text(sp, [M, 478, W - M, 490], f"THE FIELD NOTEBOOK HUD (in play, on cream paper):  --kraft {UI['kraft'].upper()} board edge  ·  --graphite {UI['graphite'].upper()} text  ·  --nav-ink {UI['nav-ink'].upper()} waypoint  ·  --red stays the red pencil", J, "SemiBold", 7.5, INK, tracking=120)
-    h3(sp, M, 512, 600, "CHAPTER TONES  ·  ONE PER MISSION FAMILY (.chapter.tone-*)")
-    tones = [("Default", "#E7AAA6", "blush, 90%"), ("Recon", "#A9C8E0", "powder, 92%"), ("Avalanche", "#E0B042", "mustard, 90%"), ("Rescue", "#9CC9B3", "mint, 92%"), ("Community", "#B7A9D1", "lavender, 92%")]
+    h3(sp, M, 512, 600, "CHAPTER TONES  ·  CARD STOCK, ONE PER MISSION FAMILY (.chapter.tone-*)")
+    tones = [("Default", "#E7AAA6", "blush"), ("Recon", "#A9C8E0", "powder"), ("Avalanche", "#E0B042", "mustard"), ("Rescue", "#9CC9B3", "mint"), ("Community", "#B7A9D1", "lavender")]
     for i, (n, hx, o) in enumerate(tones):
         x = M + i * 150
         d.rect(sp, [x, 532, x + 136, 590], fill=hx, radius=3)
@@ -268,10 +268,10 @@ def p_colour_ui(sp):
         d.text(sp, [x, 596, x + 140, 606], f"{hx}  ·  {o}", P, "Medium", 6.8, BTN)
     h3(sp, 830, 512, 320, "RULES")
     bullets(sp, [830, 530, W - M, 740], [
-        "Cards are --slate on a dimmed scene (rgba 42, 22, 32 at 55%); never an opaque full-screen colour except a chapter card.",
-        "Text on card is --text; secondary is --muted. Text on paper is --ink or the burgundy button colour.",
+        "Cards are --slate on a dimmed scene (rgba 42, 22, 32 at 55%); never a full-screen colour.",
+        "Text on card is --text; secondary is --muted. On a page (.page) the same tokens turn to graphite, so signals stay above 4.5:1.",
         "Signal colours carry meaning and nothing else. A decorative red or cyan is a bug.",
-        "Chapter tones are the only pastels at full screen, and only for a moment.",
+        "Chapter tones are the only pastels: the stock of one card, the valley still in sight behind it.",
     ], size=9.5)
 
 
@@ -394,14 +394,15 @@ def p_shapes(sp):
     d.x("object.dropShadow", {"on": True, "distance": 3, "angle": 90, "size": 0, "opacity": 1, "color": d.swatch("#CBB79C"), "ids": [a]})
     d.text(sp, [M + 8, 458, 552, 484], "Panel 8 radius, 1 px cream rule at 45%, shadow 0 20 50 black 40%. Tabs 34 tall, 8 radius. Buttons 44 tall, 6 radius: paper, red, ghost. In play the HUD is a field notebook (graph paper, kraft edge, graphite, red and blue pencil). Chips 44 (56 round on a phone). Act 86 round (78 on a phone), paper with a burgundy inner ring and a 4 px lip.", P, "Medium", 6.4, MUTED, leading=8.5)
     # chapter frame specimen
-    d.rect(sp, [M, 494, 560, 700], fill="#E7AAA6", radius=0)
-    d.rect(sp, [M + 120, 520, 440, 668], stroke=BURG, weight=1.5)
-    d.rect(sp, [M + 113, 513, 447, 675], stroke="#A7737A", weight=1)
+    d.rect(sp, [M, 494, 560, 700], fill="#A79BA6", radius=0)
+    d.rect(sp, [M + 88, 506, 472, 688], fill="#E7AAA6", radius=6)
+    d.rect(sp, [M + 104, 522, 456, 672], stroke=BURG, weight=1.5)
+    d.rect(sp, [M + 99, 517, 461, 677], stroke="#A7737A", weight=1)
     d.text(sp, [M + 120, 546, 440, 558], "CHAPTER TWO", J, "Medium", 9, BURG, tracking=420, align="center")
     d.text(sp, [M + 120, 568, 440, 596], "EYES ON KESSEL BOWL", J, "SemiBold", 17, BURG, tracking=160, align="center")
     d.rect(sp, [277, 606, 323, 607.5], fill=BURG)
     d.text(sp, [M + 120, 618, 440, 640], "Recon · called in by the avalanche service", C, "Regular", 10, BURG, align="center")
-    d.text(sp, [M, 706, 560, 730], "Chapter frame: 1.5 px ink rule at 70% with a 1 px outline at 35%, 5 px outside it; kicker 0.42em, title 0.16em, a 46 x 1.5 rule, Courier Prime sub-line.", P, "Medium", 6.4, INK, leading=8.5)
+    d.text(sp, [M, 706, 560, 730], "Chapter card: tone stock, 8 radius, over the valley dimmed to 24 to 50%; a 1.5 px ink rule at 70% 16 px in, a 1 px rule at 35% 5 px outside it; kicker 0.42em, title 0.16em, a 46 x 1.5 rule, Courier Prime sub-line.", P, "Medium", 6.4, INK, leading=8.5)
     # real frames
     x0 = 600
     figure(sp, [x0, 206, W - M, 206 + (W - M - x0) * 0.42], "ui-chapter", "capture", "ui-chapter · a call accepted: the chapter card in its family tone")
@@ -429,7 +430,7 @@ def p_ui_title(sp):
     h3(sp, x2, 500, W - M - x2, "WHAT MAKES IT")
     bullets(sp, [x2, 518, W - M, 750], [
         "Title: the camera square on to the lodge door, Vince and Koda either side of it, a slow push in and out. A poster: the emblem, the cut wordmark and KESSEL VALLEY in paper stand in the sky; two lines of Jost and one red button (Start your patrol, or Continue) sit on the snow. The type is held off the world by a wash of the snow's own cobalt shadow, top and bottom, never across the lodge.",
-        "The table: one burgundy card on the dimmed lodge. Centred title in tracked caps; sentence-case tabs, paper when selected; a paper topo map; the forecast as four periods (sky, temperature, wind); avalanche danger as a mustard number and its name; the next rank above the forecast as one line and a thin mustard bar; the calls as cards, locked ones as dashed open cards with quiet text (never faded below 4.5:1 contrast); the selected call's brief on paper with a red Take this call and a ghost Free patrol.",
+        "The table: one burgundy card on the dimmed lodge. Centred title in tracked caps; sentence-case tabs, paper when selected; a paper topo map; the day's report on one graph-paper page (four ruled periods, then the avalanche danger); the next rank and the season as two thin mustard bars; the calls as cards, locked ones dashed and quiet (never below 4.5:1); the call you pick turns to paper, and its brief lies under the map it is on. Burgundy is the cover and what you could choose; graph paper is what is written and what you chose.",
         "On a phone the card is one column that fits the width inside the safe area; nothing shrinks below 12 px; every target, the tabs included, is 44 px. Every card button lifts under a mouse, sinks when pressed and shows a 2 px cyan focus ring.",
     ], size=9.5, gap=5)
 
@@ -468,7 +469,7 @@ def p_ui_missions(sp):
         "The station grows in the yard: kennel, workshop, equipment room, hangar, radio mast, the bunkhouse wing, yard lights. Each is a real building, not a menu icon.",
         "Gear for Vince, the sled, the helicopter, the skis and Koda: colours and kit in the same card layout, the price in the button.",
         "After the story Kessel Bowl reloads with new snow: a recon call and a control call share one pin, and a reward that depends on the result reads 'up to'. The next rank is always on the mission table.",
-        "The map is a paper topo sheet on an 8 px card, pinch to zoom, paper zoom buttons on the 4 px grid; calls are pinned on it in their family tones.",
+        "The map is a paper topo sheet on an 8 px card, pinch or scroll to zoom, with paper zoom buttons; no name covers another (placeLabels), and the town's districts are named once the map is close enough.",
         "Every one of these is a card on the dimmed scene. No full-screen menus, no store front.",
     ], size=9.4, gap=5)
 
@@ -515,7 +516,7 @@ def p_vince(sp):
 
 def p_koda(sp):
     chrome(sp, 12, "PEOPLE", "src/render/huskyMesh.ts · art/3d/scripts/patrol_people.py (rs_koda, rs_villager) · src/render/missionProps.ts (Greta, Nils, the van driver) · src/render/wildlife.ts")
-    head(sp, "PEOPLE  ·  KODA AND HOLLIN", "Koda, and the people you help", "Koda is a grey-and-white husky with one ear that has never once stood up. The villagers share Vince's skeleton but wear their own knitted cardigans.")
+    head(sp, "PEOPLE  ·  KODA AND HOLLIN", "Koda, and the people you help", "Koda is a grey-and-white husky with one ear that has never once stood up. The villagers are carved as Vince is, in their own knitting and with their own hair.")
     figure(sp, [M, 196, M + 420, 196 + 420 * 0.5], "env-koda", "staged", "env-koda · close camera, Koda at Vince's side")
     figure(sp, [M + 436, 196, W - M, 196 + 420 * 0.5], "env-cast", "staged", "env-cast · lineup staged in engine: the game's own villager models moved into one frame")
     y = 196 + 420 * 0.5 + 40
@@ -531,16 +532,16 @@ def p_koda(sp):
         yy += 26
     x2 = M + 436
     h3(sp, x2, y, W - M - x2, "THE PEOPLE OF HOLLIN")
-    ppl = [("Greta Holm", "The Kettle's landlady. Green cardigan #497952 with cream trim, a mustard bobble hat. Calls about firewood and Pepper the cat."),
-           ("Nils", "The Tannberg skier who gets lost. Blue #3C88BE with yellow trim, a helmet and goggles, red skis."),
-           ("The van driver", "Orange #D18547 with dark trim and a dark beanie; stuck in the drift by his van on the valley road.")]
+    ppl = [("Greta Holm", "The Kettle's landlady, long auburn hair. Green cardigan with cream trim, a mustard bobble hat. Calls about firewood and Pepper the cat."),
+           ("Nils", f"The Tannberg skier who gets lost, sandy-haired. Slate blue {WORLD['nilsJacket']} with mustard trim, a helmet and goggles."),
+           ("The van driver", f"Dark hair; ochre {WORLD['driverJacket']} with brown trim and a brown beanie; stuck in the drift on the valley road.")]
     yy = y + 18
     for n, v in ppl:
         d.text(sp, [x2, yy, x2 + 120, yy + 11], n.upper(), J, "SemiBold", 7.5, BTN, tracking=160)
         d.text(sp, [x2 + 124, yy, W - M, yy + 30], v, J, "Regular", 8.8, INK, leading=11.5)
         yy += 26
     bullets(sp, [x2, yy + 4, W - M, yy + 62], [
-        "Villagers: a knitted cardigan with a Fair Isle yoke, a button band, ribbed cuffs, elbow patches, fur-cuffed boots. No shell, no patrol gear.",
+        "Villagers: a Fair Isle yoke, horn buttons, ribbed hem and cuffs, leather elbows, sheepskin-cuffed boots, mittens knitted to match the scarf. No patrol gear.",
         "Every person is carved like Vince, smooth shaded, and carries the same snow dusting. Each has one strong jacket colour so they read across a slope.",
     ], size=8.8, gap=3)
     # the valley's animals: the rides between jobs (src/render/wildlife.ts)
@@ -549,7 +550,7 @@ def p_koda(sp):
     figure(sp, [x2, ay, x2 + aw, ay + aw * 0.5], "env-wildlife", "staged", "env-wildlife · the valley's animals, Vince for scale")
     x3 = x2 + aw + 16
     h3(sp, x3, ay, W - M - x3, "THE VALLEY'S ANIMALS")
-    beasts = [("Elk", "Bull and cow in weathered timber (#7D6150, a pale rump, a dark shaggy neck), the rack in wood. They cross the road ahead at a canter; a raven may ride the bull."),
+    beasts = [("Elk", "Bull and cow, each one carved form: a tawny barrel, pale rump, dark mane and legs, eyes with a glint; the bull's rack has five tines a side. They cross the road ahead at a canter; a raven may ride the bull."),
               ("Snowshoe hare", "Winter white, black ear tips, a dark eye; a little larger than life. It bolts with a puff of snow on every bound."),
               ("Raven", "One dark wedge-tailed bird: flaps in bursts, glides over the sled. All three in kit colours through grade(), baked to a few draw calls.")]
     yy2 = ay + 17
@@ -621,7 +622,7 @@ def p_light(sp):
     bullets(sp, [720, y, W - M, 760], [
         "Field Guide Alpine: cold world, warm people. Warmth comes only from what people made: windows, lamps, the headlamp, patrol red.",
         "Snow is never white: sunlight on it leans cream (peach at golden hour), skylight in its shade cobalt (fieldGuide.ts SNOW_LIGHT), and one film curve under everything keeps sunlit snow bright without burning out (film.ts).",
-        "The surround is three ridge bands, timbered foothills, a serrated range, separate summits, each a step further into the haze.",
+        "The surround is three ridge bands: foothills wooded with the valley's own spruces (instanced, not a texture), a serrated range, separate summits, each a step further into the haze.",
         "Night is dark but the people read: a cold moon on the snow, a cold fill and sky rim on figures, window light thrown on the snow.",
         "Snow throws light back up: walls, eaves and soffits out of the sun take a bounce from the snow (kit.ts snowBounce), so no building in shade goes to a black block.",
         "Aerial perspective, not fog. The amber column is the beacon of a call waiting at the lodge.",
@@ -657,16 +658,16 @@ def p_markers(sp):
     chrome(sp, 17, "WAYFINDING", "capture.mjs: env-lodge-dusk, env-ops-sign, ui-hud-mission, env-sled, env-heli · src/render/markers.ts · src/render/worldView.ts snow poles")
     head(sp, "MARKERS, WAYFINDING AND MACHINES", "How the world shows the way", "Information lives in the world: poles you can follow in a whiteout, a beam of light over where you are needed, the patrol's machines in patrol red.")
     fw = (W - 2 * M - 32) / 3
-    figure(sp, [M, 196, M + fw, 196 + fw * 0.625], "env-lodge-dusk", "capture", "env-lodge-dusk · a call waiting: the amber beam over the lodge (cyan once accepted)")
+    figure(sp, [M, 196, M + fw, 196 + fw * 0.625], "env-lodge-dusk", "capture", "env-lodge-dusk · a call waiting: the amber beam over the lodge (navigation blue once accepted)")
     figure(sp, [M + fw + 16, 196, M + 2 * fw + 16, 196 + fw * 0.625], "env-ops-sign", "capture", "env-ops-sign · AVALANCHE AREA where the road crosses the runout")
-    figure(sp, [M + 2 * fw + 32, 196, W - M, 196 + fw * 0.625], "ui-hud-mission", "capture", "ui-hud-mission · the route line on the snow and the cyan beacon of an accepted call")
+    figure(sp, [M + 2 * fw + 32, 196, W - M, 196 + fw * 0.625], "ui-hud-mission", "capture", "ui-hud-mission · the route line and the beacon of an accepted call, in the nav pencil's blue")
     y = 196 + fw * 0.625 + 40
     figure(sp, [M, y, M + fw, y + fw * 0.625], "env-sled", "staged", "env-sled · the snowmobile, Koda on the rack (close camera)")
     figure(sp, [M + fw + 16, y, M + 2 * fw + 16, y + fw * 0.625], "env-heli", "capture", "env-heli · the rescue helicopter in flight")
     x3 = M + 2 * fw + 32
     bullets(sp, [x3, y, W - M, 760], [
         f"Snow poles: dark {WORLD['poleShaft']} shafts with an orange tip ({WORLD['poleTip']}, picked as #FF7A1A), along every road and track, about 1.6 m tall.",
-        "Beacon: a shaft of light, bright down its middle, soft at its edges and spent before it reaches the sky, over a ground ring. Amber #F2C230 for a call waiting, cyan #5AD1FF for the active objective. Additive, never graded.",
+        f"Beacon: a shaft of light, soft at its edges and spent before the sky, over a ground ring. Amber {UNLIT['beaconWaiting']} for a call waiting. The way itself (beacon, route line, paw prints, scan ring) is one navigation blue: {UNLIT['navDay']} by day, {UNLIT['navNight']} at night, as in the HUD. Never graded.",
         "Route line (assist): dotted along the roads to the objective, on the snow, not on the screen.",
         "Machines: the snowmobile and helicopter carry the patrol red and cream cross; the helicopter is SKYTRACE's. The sled shows how it works: bogie wheels, coil-overs, strapped bags.",
     ], size=9, gap=4)
@@ -789,7 +790,7 @@ def main():
     shots, _ = captures()
     shutil.copy(os.path.join(REPO, "public/og-image.jpg"), os.path.join(CAPS, "share-card.jpg"))
     d = DC(REPO, os.path.join(WORK, "designcraft.log"))
-    d.tool("new_document", {"width": W, "height": H, "pages": PAGES, "facingPages": False, "intent": "print", "margins": 0, "title": "SNOW PATROL: the Kessel art bible, edition 2.9"})
+    d.tool("new_document", {"width": W, "height": H, "pages": PAGES, "facingPages": False, "intent": "print", "margins": 0, "title": "SNOW PATROL: the Kessel art bible, edition 3.0"})
     d.tool("save_document", {"path": DOC})
     r = d.tool("open_document", {"path": DOC})
     print("document fonts:", r.get("documentFonts"))
@@ -817,7 +818,7 @@ def main():
     elif over:
         raise SystemExit(f"overset text: {json.dumps([(s['id'], s.get('preview')) for s in over])[:1500]}")
     d.tool("save_document", {"path": DOC})
-    r = d.x("file.exportPdf", {"path": PDF, "title": "SNOW PATROL: the Kessel art bible, edition 2.9", "author": "The Kessel Patrol (SNOW PATROL)", "compressImages": True})
+    r = d.x("file.exportPdf", {"path": PDF, "title": "SNOW PATROL: the Kessel art bible, edition 3.0", "author": "The Kessel Patrol (SNOW PATROL)", "compressImages": True})
     print("pdf:", r)
     os.makedirs(os.path.join(WORK, "pages"), exist_ok=True)
     for i in range(PAGES):

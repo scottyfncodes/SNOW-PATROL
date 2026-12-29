@@ -131,7 +131,7 @@ export class HeliMesh {
     // scanner turret under the nose (SKYTRACE's camera ball)
     const turret = new THREE.Mesh(new THREE.SphereGeometry(0.34, 10, 8), dark);
     turret.position.set(0, -0.75, -2.0);
-    this.scanner = new THREE.Mesh(new THREE.SphereGeometry(0.16, 8, 6), glow(0x7fe3ff));
+    this.scanner = new THREE.Mesh(new THREE.SphereGeometry(0.16, 8, 6), glow(0xa9d6ea));
     this.scanner.position.set(0, -0.8, -2.3);
     add(turret, this.scanner);
     this.shell.push(turret);

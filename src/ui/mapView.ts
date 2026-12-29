@@ -57,6 +57,9 @@ export function softZoom(z: number, min = MIN_ZOOM, max = MAX_ZOOM): number {
   return z;
 }
 
+/** the map's side on screen (px) from which the districts' names fit: about a third of a pixel a metre */
+export const CLOSE_PX = 700;
+
 interface Pt {
   x: number;
   y: number;
@@ -333,5 +336,7 @@ export class MapView {
     // whether the map is still easing or coasting (for tests and anything that waits on it)
     this.viewport.dataset.moving = this.raf ? '1' : '0';
     this.viewport.classList.toggle('zoomed', z > 1.02);
+    // close enough for the town's districts to carry their names without meeting
+    this.viewport.classList.toggle('close', this.size * z >= CLOSE_PX);
   }
 }

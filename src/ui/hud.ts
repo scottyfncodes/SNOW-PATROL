@@ -16,10 +16,10 @@ export const ICON = {
 
 /** Weather glyphs for the forecast, drawn as instruments would. */
 export function skyGlyph(sky: string): string {
-  const sun = '<circle cx="12" cy="12" r="4.5" fill="#f2b33d"/><g stroke="#f2b33d" stroke-width="2" stroke-linecap="round"><path d="M12 2.5v2.5M12 19v2.5M2.5 12H5M19 12h2.5M5.3 5.3l1.8 1.8M16.9 16.9l1.8 1.8M5.3 18.7l1.8-1.8M16.9 7.1l1.8-1.8"/></g>';
+  const sun = '<circle cx="12" cy="12" r="4.5" fill="var(--sun, #f2b33d)"/><g stroke="var(--sun, #f2b33d)" stroke-width="2" stroke-linecap="round"><path d="M12 2.5v2.5M12 19v2.5M2.5 12H5M19 12h2.5M5.3 5.3l1.8 1.8M16.9 16.9l1.8 1.8M5.3 18.7l1.8-1.8M16.9 7.1l1.8-1.8"/></g>';
   const cloud = (c: string, dy = 0) => `<path transform="translate(0 ${dy})" d="M7 18h10a4 4 0 0 0 0-8 5.5 5.5 0 0 0-10.6 1.6A3.3 3.3 0 0 0 7 18z" fill="${c}"/>`;
-  const flakes = '<g fill="#eef2f5"><circle cx="8" cy="21" r="1.2"/><circle cx="12.5" cy="22.5" r="1.2"/><circle cx="17" cy="21" r="1.2"/></g>';
-  const inner = sky === 'clear' ? sun : sky === 'cloud' ? cloud('#c9d3dc') : sky === 'snow' ? cloud('#c9d3dc', -3) + flakes : cloud('#8c98a4', -3) + flakes + '<path d="M3 10h5M2 14h4" stroke="#eef2f5" stroke-width="1.8" stroke-linecap="round"/>';
+  const flakes = '<g fill="var(--flake, #eef2f5)"><circle cx="8" cy="21" r="1.2"/><circle cx="12.5" cy="22.5" r="1.2"/><circle cx="17" cy="21" r="1.2"/></g>';
+  const inner = sky === 'clear' ? sun : sky === 'cloud' ? cloud('var(--cloud, #c9d3dc)') : sky === 'snow' ? cloud('var(--cloud, #c9d3dc)', -3) + flakes : cloud('var(--cloud-storm, #8c98a4)', -3) + flakes + '<path d="M3 10h5M2 14h4" stroke="var(--flake, #eef2f5)" stroke-width="1.8" stroke-linecap="round"/>';
   return `<svg viewBox="0 0 24 24">${inner}</svg>`;
 }
 

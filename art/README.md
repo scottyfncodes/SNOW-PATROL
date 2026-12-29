@@ -13,12 +13,12 @@ Everything here can be regenerated; nothing in this folder is loaded by the game
 | `MANIFEST.json` | Every shipped asset: path, SHA-256, bytes, the tools that made it |
 | `audio/` | The voice lines, the Kessel theme and the stingers: AudioCraft requests and `build_audio.sh` (see `audio/README.md`) |
 | `fx/` | The particle atlas from FXCraft flipbooks: `build_fx.py` (see `fx/README.md`) |
-| `kessel-art-bible.pdf` | **The art bible, edition 2.6: the canonical visual reference** (20 pages: direction, colour, type, shapes, interface, people, places, light, weather, markers, the checklist for new assets). DesignCraft layout from in-game captures |
+| `kessel-art-bible.pdf` | **The art bible, edition 3.0: the canonical visual reference** (20 pages: direction, colour, type, shapes, interface, people, places, light, weather, markers, the checklist for new assets). DesignCraft layout from in-game captures |
 | `bible/` | How the bible is made: `capture.mjs` (in-game captures), `tokens.ts` (colour values from the code), `build_bible.py` (DesignCraft), the captures, the editable `.designcraft` layout, `QA.md` (the page-by-page review) |
 
 ## Art direction: storybook interface, high-country world
 
-**The canonical reference is the art bible, `kessel-art-bible.pdf` (edition 2.6), built from `bible/`.**
+**The canonical reference is the art bible, `kessel-art-bible.pdf` (edition 3.0), built from `bible/`.**
 It is made from captures of the running game and colour values read from the code; when the game and
 any text here disagree, the game is right and the bible is rebuilt (`bible/build_bible.py`).
 `tests/art-direction.test.ts` fails when the stylesheet's tokens or the kit's rendered colours no
@@ -95,12 +95,14 @@ replaces, so it lands in the same place at the same size; moving parts are nodes
 | `rs_spruce_a/b` | the procedural conifer (`src/render/conifer.ts`) in the instanced forest; drooping boughs in tiers, each loaded with snow and dark at its tips (`3d/scripts/spruce.ts`) | `spruce_crown`, `spruce_trunk` | 218 / 198 (was 65 / 63) |
 | `rs_patroller` | `PatrollerMesh` (`src/render/characterMesh.ts`): the patroller and the villagers | skinned, 25 bones (below) | 2,606 drawn (was 2,558) |
 | `rs_koda` | `HuskyMesh` (`src/render/huskyMesh.ts`) | skinned, 21 bones (below) | 1,284 drawn (was 1,324) |
-| `rs_villager` | the villagers' `PatrollerMesh(true)` (Greta, Nils, the van driver) | skinned, the patroller's 25 bones | about 2,370 drawn (was 2,166) |
+| `rs_villager` | the villagers' `PatrollerMesh(true)` (Greta, Nils, the van driver), carved as Vince is | skinned, the patroller's 25 bones | about 9,300 drawn in short hair, in a third of the draw calls (was 2,370) |
 
 **The far forest.** Trees are drawn in cells about 170 m across. Past about 105 m from the camera a cell draws
 `rs_spruce_a/b_far` (36 to 38 triangles, no trunk) with a cheaper foliage material (no per-pixel
 noise, plain diffuse light) and no shadows; nearer cells draw the full spruce as before
-(`src/render/forestView.ts`, `tests/forest.test.ts`).
+(`src/render/forestView.ts`, `tests/forest.test.ts`). Beyond the valley the foothills carry a forest of their own
+(`farForest` in `src/render/terrainView.ts`): code-built spruces of 15 triangles (10 on phones), instanced by
+compass sector so only the hills in view are drawn (`tests/field-guide.test.ts`).
 
 **The valley's buildings** (`3d/scripts/valley_buildings.py`): Hollin's houses, the Kettle, the baker,
 the clinic and the chapel; the Tannberg base lodge and top-station hut; the weather-station hut,
@@ -198,7 +200,7 @@ python3 1_build_kit.py          # MeshCraft: build, preview, export three-web-to
 python3 2_forge_library.py      # ForgeCraft: route + library versions + hand-off; MeshCraft lantern template
 python3 3_emblem.py             # VectorCraft emblem (SVG/PNG/PDF)
 python3 4_share_card.py         # DesignCraft share card
-python3 ../bible/build_bible.py  # DesignCraft art bible, edition 2.6 (see bible/build_bible.py for the capture step)
+python3 ../bible/build_bible.py  # DesignCraft art bible, edition 3.0 (see bible/build_bible.py for the capture step)
 python3 6_verify_shipped.py     # MeshCraft: inspect + engine-check the GLBs that ship, compare with the rebuild
 python3 7_polish_sheets.py      # PhotoCraft: before/after sheets (docs/polish/) from captures of two builds
 ```

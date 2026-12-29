@@ -4,6 +4,7 @@
 // and the sky colours from src/render/rig.ts.   npx tsx art/bible/tokens.ts > art/bible/tokens.json
 import { readFileSync } from 'node:fs';
 import { PAL, grade } from '../../src/render/kit';
+import { NAV, WAITING } from '../../src/render/markers';
 import { LAMPLIGHT, NIGHT, RANGE_BANDS, SNOW_LIGHT } from '../../src/render/fieldGuide';
 const hex = (n: number) => '#' + n.toString(16).padStart(6, '0').toUpperCase();
 const css = readFileSync(new URL('../../src/ui/style.css', import.meta.url), 'utf8');
@@ -39,16 +40,16 @@ const picked: Record<string, [number, string]> = {
   bandana: [0xd8382a, 'src/render/huskyMesh.ts bandana'],
   gretaJacket: [0x3c6b4a, 'src/render/missionProps.ts greta'],
   gretaHat: [0xe9c46a, 'src/render/missionProps.ts greta'],
-  nilsJacket: [0x2f7fb8, 'src/render/missionProps.ts nils'],
-  nilsTrim: [0xf2c230, 'src/render/missionProps.ts nils'],
-  driverJacket: [0xf07a1a, 'src/render/missionProps.ts driver'],
+  nilsJacket: [0x3a6288, 'src/render/missionProps.ts nils'],
+  nilsTrim: [0xe0b042, 'src/render/missionProps.ts nils'],
+  driverJacket: [0xc07a2e, 'src/render/missionProps.ts driver'],
   poleShaft: [0x262a30, 'src/render/worldView.ts snow poles'],
   poleTip: [0xff7a1a, 'src/render/worldView.ts snow poles'],
 };
 const extra: Record<string, { source: string; rendered: string; from: string }> = {};
 for (const [k, [v, from]] of Object.entries(picked)) extra[k] = { source: hex(v), rendered: hex(grade(v)), from };
 // unlit, so never graded: the mission beacon (src/render/markers.ts)
-const unlit = { beaconActive: '#5AD1FF', beaconWaiting: '#F2C230' };
+const unlit = { navDay: hex(NAV.day), navNight: hex(NAV.night), beaconWaiting: hex(WAITING) };
 // Field Guide Alpine (Art Direction 2.0, Phase A): the world light, from src/render/fieldGuide.ts
 const light = {
   bands: RANGE_BANDS.map((b) => ({ name: b.name, crestM: b.d, haze: b.haze, heightM: b.crest, northM: b.north })),

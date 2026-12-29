@@ -338,11 +338,11 @@
   },
   {
    "path": "../public/models/rs_villager.glb",
-   "bytes": 276804,
+   "bytes": 671356,
    "tools": "MeshCraft",
    "status": "shipped",
-   "notes": "rs_villager: the villagers' outfit on the patroller's 25-bone skeleton: knitted cardigan with Fair Isle yoke, button band, elbow patches, fur-cuffed boots; goggles as their own mesh; no patrol gear; art/3d/scripts/patrol_people.py (civilian=True); Khronos 0 errors, engine-checked (three@0.170); Art Direction A milestone 1 (Stylized Alpine 3D, alpine_kit.py)",
-   "sha256": "faa2b7e8ec75c3ad322c093ac4df6ab4f508fa13f92bcf0c993d6030cfb13787"
+   "notes": "rs_villager: the villagers, carved the way Vince is, on the same 25-bone skeleton: lofted knitted cardigan with a Fair Isle yoke, ribbed hem and cuffs, horn buttons and patch pockets, leather elbows, sheepskin-cuffed boots, mittens in the scarf's wool, brown eyes; long hair and goggles as their own meshes; no patrol gear; art/3d/scripts/patrol_people.py (person(villager=True)); engine-checked (three@0.170: loads, vertex colours; the poles reach below the ground at rest, as Vince's do)",
+   "sha256": "b2a07591fcb9d4bd788246adf61fa4b1cf2e0ed6ef65592be2adf632691cbbe6"
   },
   {
    "path": "../public/og-image.jpg",

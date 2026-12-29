@@ -2,6 +2,7 @@ import { FAMILY_LABEL, mission, MISSIONS, slopeList } from '../missions/catalog'
 import { BADGES, GROUP_LABEL, GROUP_SLOTS, item, ITEMS, RANKS, SLOT_LABEL, type Group } from '../progress/catalog';
 import { available, blockReason, done, firstRun, nextGoal, rank, seasonDone, seasonProgress, seasonSummary, upgradeBlock, type Profile, type Settings } from '../progress/profile';
 import { mapUV } from '../render/topoMap';
+import { DISTRICTS } from '../world/places';
 import { MapView } from './mapView';
 import { UPGRADES } from '../world/station';
 import { DANGER_LABEL, forecast, SKY_LABEL, type Conditions } from '../world/weather';
@@ -147,6 +148,8 @@ export class Panels {
     };
     // the map itself pinches and pans (MapView); pins and markers live on it and keep their size
     let h = `<div class="mapcard"><div class="mapview" role="img" aria-label="Map of the Kessel valley. Pinch or use the buttons to zoom."><div class="mapcontent"><img src="${this.topoUrl}" alt="" draggable="false"/>`;
+    // the town's districts, named at one size on screen: shown once the map is close enough (MapView)
+    for (const d of DISTRICTS) h += `<div class="dl ${d.side}" style="${P(d.x + (d.side === 'left' ? -d.r : d.r), d.z)}"><span>${d.name}</span></div>`;
     for (const p of pins) h += `<div class="pin${p.sel ? ' sel' : ''}" style="${P(p.x, p.z)}"><span>${p.label}</span><b></b></div>`;
     if (marks) {
       for (const b of marks.badges ?? []) h += `<div class="dot" style="${P(b.x, b.z)};background:${b.found ? '#4cc27a' : 'transparent'};border-color:#3a2a1e"></div>`;
@@ -159,7 +162,7 @@ export class Panels {
     }
     h += '</div></div>';
     h += `<div class="mapctl"><button data-z="in" aria-label="Zoom in">+</button><button data-z="out" aria-label="Zoom out">−</button>${marks ? '<button data-z="me" aria-label="Centre on you"><i class="loc"></i></button>' : ''}</div>`;
-    h += '<div class="maphint label">Pinch to zoom</div>';
+    h += '<div class="maphint label"><span class="touch">Pinch to zoom</span><span class="wheel">Scroll to zoom</span></div>';
     if (marks) h += `<div class="legend"><span><i style="background:#e0412c"></i>Sled</span><span><i style="background:#f2b33d"></i>Helicopter</span><span><i style="background:#5f6873"></i>Koda</span>${marks.badges?.length ? '<span><i style="border:2px solid #3a2a1e"></i>Old badge</span>' : ''}</div>`;
     return h + '</div>';
   }
@@ -189,10 +192,10 @@ export class Panels {
     if (tab === 'log') {
       const doneN = MISSIONS.filter((m) => !m.dynamic && done(p, m.id)).length;
       const story = MISSIONS.filter((m) => !m.dynamic).length;
-      let h = `<div class="label">Patrol</div><div style="font-size:15px;margin:4px 0 12px">${RANKS[rank(p)].name}. ${p.rep} reputation. Day ${p.weather.day}.</div>${goalLine(p)}`;
+      let h = `<div class="page"><div class="label">Patrol</div><div style="font-size:15px;margin:4px 0 12px">${RANKS[rank(p)].name}. ${p.rep} reputation. Day ${p.weather.day}.</div>${goalLine(p)}`;
       const callouts = Object.entries(p.completed).filter(([id]) => mission(id)?.dynamic && !mission(id)?.bowl).reduce((a, [, n]) => a + n, 0);
-      h += `<div class="label">Missions</div><div style="font-size:15px;margin:4px 0 12px">${doneN} of ${story} story missions done. ${callouts} callouts answered.${p.bowlDays ? ` Kessel Bowl brought down ${p.bowlDays} ${p.bowlDays === 1 ? 'time' : 'times'} since, ${p.cleanReads} clean ${p.cleanReads === 1 ? 'read' : 'reads'}.` : ''}</div>`;
-      h += `<div class="label">Old patrol badges: ${p.badges.length} of ${BADGES.length}</div><div class="mlist" style="margin-top:6px">`;
+      h += `<div class="label" style="margin-top:14px">Missions</div><div style="font-size:15px;margin:4px 0 0">${doneN} of ${story} story missions done. ${callouts} callouts answered.${p.bowlDays ? ` Kessel Bowl brought down ${p.bowlDays} ${p.bowlDays === 1 ? 'time' : 'times'} since, ${p.cleanReads} clean ${p.cleanReads === 1 ? 'read' : 'reads'}.` : ''}</div></div>`;
+      h += `<div class="label slot-h">Old patrol badges: ${p.badges.length} of ${BADGES.length}</div><div class="mlist" style="margin-top:6px">`;
       for (const b of BADGES) h += `<div class="mrow ${p.badges.includes(b.id) ? 'done' : 'locked'}"><div class="nm">${p.badges.includes(b.id) ? b.name : 'Not found yet'}</div><div class="tag">${p.badges.includes(b.id) ? 'Found' : ''}</div></div>`;
       h += '</div>';
       if (seasonDone(p)) h += `<div class="row" style="margin-top:12px"><button class="btn ghost" data-season>The end of the season</button></div>`;
@@ -208,10 +211,10 @@ export class Panels {
     let fcH = '<div class="forecast">';
     fc.forEach((f, i) => {
       const now = p.weather.minute >= f.from && (!fc[i + 1] || p.weather.minute < fc[i + 1].from);
-      fcH += `<div class="fc ${now ? 'now' : ''}"><div class="label">${f.name}</div>${skyGlyph(f.sky)}<div class="t">${SKY_LABEL[f.sky]}</div><div class="t">${f.temp}° · ${f.wind} km/h</div></div>`;
+      fcH += `<div class="fc ${now ? 'now' : ''}"><div class="label">${f.name}</div>${skyGlyph(f.sky)}<div class="t">${SKY_LABEL[f.sky]}</div><div class="t">${f.temp}°</div><div class="t">${f.wind} km/h</div></div>`;
     });
     fcH += '</div>';
-    const goal = goalLine(p) + seasonLine(p);
+    const goal = `<div class="goals">${goalLine(p)}${seasonLine(p)}</div>`;
     const dl = `<div class="dangerline"><div class="lvl d${danger}">${danger}</div><div><div class="label">Avalanche danger</div>${DANGER_LABEL[danger]}${p.weather.controlled ? ', Kessel Bowl controlled' : `, ${Math.round(p.weather.freshSnow)} cm new snow`}</div></div>`;
     let list = '<div class="mlist">';
     for (const id of ids) {
@@ -237,6 +240,7 @@ export class Panels {
       const bowlNote = done(p, 'release') ? ` Kessel Bowl loads up again after enough new snow: watch the forecast, and the avalanche service will call it in.` : '';
       detail = `<div class="mdetail"><h3>All quiet</h3><p>No calls right now. Ride, fly, ski or walk the valley; calls come in over the radio. Old patrol badges are hidden all over the mountain, and Koda can smell them.${bowlNote}</p><div class="row"><button class="btn ghost" data-free>Free patrol</button></div></div>`;
     }
+    const report = `<div class="page report">${fcH}${dl}</div>`;
     // calls at the same place share one pin (Kessel Bowl's recon and control)
     const pins: { x: number; z: number; label: string; sel: boolean }[] = [];
     for (const id of ids) {
@@ -249,8 +253,8 @@ export class Panels {
     }
     // a first morning: the call dispatch sent you to comes first (above the map on a phone), the rest after it
     body.innerHTML = firstRun(p) && !p.active
-      ? `<div class="board first"><div>${this.mapCard(null, pins)}</div><div>${detail}${list}${goal}${fcH}${dl}</div></div>`
-      : `<div class="board"><div>${this.mapCard(null, pins)}</div><div>${goal}${fcH}${dl}${list}${detail}</div></div>`;
+      ? `<div class="board first"><div>${this.mapCard(null, pins)}</div><div>${detail}${list}${goal}${report}</div></div>`
+      : `<div class="board"><div>${this.mapCard(null, pins)}</div><div>${goal}${report}${list}</div>${detail}</div>`;
     this.wireMaps(body);
     body.querySelectorAll('[data-m]').forEach((b) => ((b as HTMLElement).onclick = () => this.board(p, c, danger, onAccept, onBuild, 'calls', (b as HTMLElement).dataset.m)));
     const go = body.querySelector('[data-go]') as HTMLButtonElement | null;
@@ -280,7 +284,7 @@ export class Panels {
         const eq = p.equip[slot] === it.id;
         const why = owned ? null : blockReason(p, it);
         const sw = it.color !== undefined ? `<div class="sw" style="background:${hex(it.color)}">${it.color2 !== undefined ? `<i style="background:${hex(it.color2)}"></i>` : ''}</div>` : '';
-        h += `<button class="item ${eq ? 'eq' : ''} ${why && why !== 'Not enough funds' ? 'locked' : ''}" data-i="${it.id}">${sw}<div><div class="nm">${it.name}</div><div class="st">${eq ? 'Equipped' : owned ? 'Owned: tap to equip' : why ?? (it.note ?? 'Tap to buy')}</div></div><div class="pr">${owned ? '' : it.cost}</div></button>`;
+        h += `<button class="item ${eq ? 'eq' : ''} ${why && why !== 'Not enough funds' ? 'locked' : ''}" data-i="${it.id}">${sw}<div><div class="nm">${it.name}</div><div class="st${eq ? ' on' : ''}">${eq ? 'Equipped' : owned ? 'Owned: tap to equip' : why ?? (it.note ?? 'Tap to buy')}</div></div><div class="pr">${owned ? '' : it.cost}</div></button>`;
       }
       h += '</div>';
     }
@@ -429,7 +433,7 @@ export class Panels {
   debrief(title: string, line: string, funds: number, rep: number, rankUp: string | null, unlocked: string[], extra: string, onDone: () => void) {
     const { body, panel } = this.shell('Mission complete');
     panel.style.width = 'min(520px, 100%)';
-    body.innerHTML = `<div class="debrief"><div class="label" style="color:var(--green)">Done</div><h3>${title}</h3><p>${line}</p>${extra ? `<p class="extra">${extra}</p>` : ''}<div class="rw"><div><b>+${funds}</b>funds</div><div><b>+${rep}</b>reputation</div></div>${rankUp ? `<p><strong>Promoted: ${rankUp}.</strong> New gear and buildings are open.</p>` : ''}${unlocked.length ? `<p>New on the mission table: ${unlocked.join(', ')}</p>` : ''}<button class="btn red" data-a="ok">Back to patrol</button></div>`;
+    body.innerHTML = `<div class="page debrief"><div class="label done">Done</div><h3>${title}</h3><p>${line}</p>${extra ? `<p class="extra">${extra}</p>` : ''}<div class="rw"><div><b>+${funds}</b>funds</div><div><b>+${rep}</b>reputation</div></div>${rankUp ? `<p><strong>Promoted: ${rankUp}.</strong> New gear and buildings are open.</p>` : ''}${unlocked.length ? `<p>New on the mission table: ${unlocked.join(', ')}</p>` : ''}<button class="btn red" data-a="ok">Back to patrol</button></div>`;
     (body.querySelector('[data-a=ok]') as HTMLElement).onclick = () => {
       this.close();
       onDone();
@@ -443,26 +447,29 @@ export class Panels {
   seasonEnd(stats: { label: string; value: string }[], rankName: string, onDone: () => void) {
     const { body, panel } = this.shell('End of the season');
     panel.style.width = 'min(560px, 100%)';
-    body.innerHTML = `<div class="debrief season"><div class="label" style="color:var(--green)">Kessel Valley · winter</div><h3>Everyone came home</h3><p>The storm went out over the Grauhorn before first light. Greta's stove is lit, Pepper is on the windowsill, and there is a mug on the Kettle's counter with your name on it, and a bowl on the floor with Koda's.</p><dl class="tally">${stats.map((s) => `<div><dt>${s.label}</dt><dd>${s.value}</dd></div>`).join('')}</dl><p class="aside">You finished the season as ${rankName}. The valley stays open: the radio still calls, Kessel Bowl still loads, and the old patrol badges are still out there.</p><p class="credits">SNOW PATROL · built on three.js and Rapier · sound, voices and models made with GITCRAFT · every voice is synthetic · thank you for patrolling</p><button class="btn red" data-a="ok">Keep patrolling</button></div>`;
+    body.innerHTML = `<div class="page debrief season"><div class="label done">Kessel Valley · winter</div><h3>Everyone came home</h3><p>The storm went out over the Grauhorn before first light. Greta's stove is lit, Pepper is on the windowsill, and there is a mug on the Kettle's counter with your name on it, and a bowl on the floor with Koda's.</p><dl class="tally">${stats.map((s) => `<div><dt>${s.label}</dt><dd>${s.value}</dd></div>`).join('')}</dl><p class="aside">You finished the season as ${rankName}. The valley stays open: the radio still calls, Kessel Bowl still loads, and the old patrol badges are still out there.</p><p class="credits">SNOW PATROL · built on three.js and Rapier · sound, voices and models made with GITCRAFT · every voice is synthetic · thank you for patrolling</p><button class="btn red" data-a="ok">Keep patrolling</button></div>`;
     (body.querySelector('[data-a=ok]') as HTMLElement).onclick = () => {
       this.close();
       onDone();
     };
   }
 
-  /** The morning: a new day's forecast after sleeping. */
-  /** A plain panel for a screen the game lays out itself (the control route board, a rescue debrief). */
+  /** A page on the card for a screen the game lays out itself (the control route board, a rescue debrief). */
   sheet(title: string, width = 'min(620px, 100%)'): HTMLElement {
     const { body, panel } = this.shell(title);
     panel.style.width = width;
-    return body;
+    const page = document.createElement('div');
+    page.className = 'page';
+    body.append(page);
+    return page;
   }
 
+  /** The morning: a new day's forecast after sleeping. */
   morning(day: number, c: Conditions, danger: number, bonus: number, note = '') {
     const { body, panel } = this.shell(`Day ${day}`);
     panel.style.width = 'min(560px, 100%)';
     const fc = forecast(day);
-    body.innerHTML = `<div class="forecast">${fc.map((f) => `<div class="fc"><div class="label">${f.name}</div>${skyGlyph(f.sky)}<div class="t">${SKY_LABEL[f.sky]}</div><div class="t">${f.temp}°</div></div>`).join('')}</div><div class="dangerline"><div class="lvl d${danger}">${danger}</div><div><div class="label">Avalanche danger</div>${DANGER_LABEL[danger]}</div></div>${bonus ? `<p>Night shift bonus from the lodge wing: +${bonus} funds.</p>` : ''}${note ? `<p class="note">${note}</p>` : ''}<p class="aside">Koda is waiting by the door.</p><button class="btn red" data-a="ok">Head out</button>`;
+    body.innerHTML = `<div class="page report"><div class="forecast">${fc.map((f) => `<div class="fc"><div class="label">${f.name}</div>${skyGlyph(f.sky)}<div class="t">${SKY_LABEL[f.sky]}</div><div class="t">${f.temp}°</div></div>`).join('')}</div><div class="dangerline"><div class="lvl d${danger}">${danger}</div><div><div class="label">Avalanche danger</div>${DANGER_LABEL[danger]}</div></div></div>${bonus ? `<p>Night shift bonus from the lodge wing: +${bonus} funds.</p>` : ''}${note ? `<p class="note">${note}</p>` : ''}<p class="aside">Koda is waiting by the door.</p><button class="btn red" data-a="ok">Head out</button>`;
     (body.querySelector('[data-a=ok]') as HTMLElement).onclick = () => this.close();
     void c;
   }

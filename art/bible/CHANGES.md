@@ -1,3 +1,19 @@
+# Art bible edition 3.0: one hand drew it all (2026-12-29)
+
+A cohesion pass. The same world, interface, palette and type; what changed is that things which belonged to the
+same family but looked made by different hands now match. No `:root` token changed.
+
+| Page | What changed in the game | In the bible |
+| --- | --- | --- |
+| 3, 4, 8, 10 | The panels carry the HUD's graph paper: burgundy is the notebook's cover and what you could choose, paper is what is written down (the day's report, briefs, reports, the picked call) and what you chose (`.page`, `style.css`) | Rules and captures |
+| 7, 10 | The chapter card is a card of tone stock over the valley, not a full-screen wash | Specimen, rule, capture |
+| 10 | The map: names placed so none covers another, the town's districts named on zooming in, "scroll to zoom" for a mouse; the control route has a sharp close-up map of its own (`topoMap.ts`) | Rule and capture |
+| 12 | Villagers rebuilt at Vince's level (`patrol_people.py`, `person(villager=True)`): lofted cardigans with a Fair Isle yoke, their own hair; Nils and the driver in weathered dyes | Spec, colours, captures |
+| 12 | The elk carved as one form with a real coat, eyes and a five-tined rack (`wildlife.ts`) | Spec and capture |
+| 14, 15 | The far hills wooded with small spruces of the valley's own shape (`terrainView.ts` `farForest`), where they were speckled | Rule; all world captures re-taken |
+| 14, 17 | The Avalauncher stands on a tripod that meets under its barrel, and both guns are in graded paint (`opsView.ts` `gunModel`) | No page shows them close |
+| 17 | One navigation blue in the world, the interface's own: `--nav-ink` by day, `--cyan` at night (was `#5AD1FF`) | Rule and captures; `tokens.json` |
+
 # One capture added: climbing on skins (2026-12-28)
 
 Pushing uphill on skis puts climbing skins on by themselves: a signal-blue plush strip under each ski, looped over

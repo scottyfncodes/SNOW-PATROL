@@ -5,7 +5,7 @@ const PLAZA = pad('resort');
 import { describe, expect, it } from 'vitest';
 import { LAMPLIGHT, NIGHT, RANGE_BANDS, SNOW_LIGHT } from '../src/render/fieldGuide';
 import { findPanes } from '../src/render/lamplight';
-import { buildTerrain, crestHeights } from '../src/render/terrainView';
+import { buildTerrain, crestHeights, FAR_SECTORS } from '../src/render/terrainView';
 import { Terrain } from '../src/world/terrain';
 
 /**
@@ -88,6 +88,36 @@ describe('the surround: three planes, each its own silhouette', () => {
     expect(top[2]).toBeGreaterThan(top[1] + 1.5);
     // and the sky still has room: the summits stay under a fifth of a portrait phone's view
     expect(top[2]).toBeLessThan(22);
+  });
+});
+
+describe('the far forest', () => {
+  it('stands real spruces on the foothills, on the ground, beyond the valley, within a phone budget', () => {
+    const t = new Terrain();
+    const count = (lite: boolean) => {
+      const forest = buildTerrain(t, lite).children.find((c) => c.name === 'far-forest')!;
+      const stands = forest.children as THREE.InstancedMesh[];
+      // one draw call a sector, so only the sectors in view are drawn
+      expect(stands.length).toBeLessThanOrEqual(FAR_SECTORS);
+      const m = new THREE.Matrix4();
+      const p = new THREE.Vector3();
+      let n = 0;
+      for (const s of stands) {
+        n += s.count;
+        for (let i = 0; i < s.count; i += 40) {
+          s.getMatrixAt(i, m);
+          p.setFromMatrixPosition(m);
+          expect(Math.max(Math.abs(p.x), Math.abs(p.z)), 'outside the valley').toBeGreaterThan(990);
+        }
+      }
+      return { n, tris: (stands[0].geometry.getAttribute('position').count / 3) * n };
+    };
+    const full = count(false);
+    const lite = count(true);
+    expect(full.n).toBeGreaterThan(4000);
+    expect(lite.n).toBeLessThan(full.n * 0.6);
+    // round the whole horizon; a view takes in about a third of it
+    expect(lite.tris).toBeLessThan(130_000);
   });
 });
 
