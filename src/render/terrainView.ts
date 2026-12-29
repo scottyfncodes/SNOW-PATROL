@@ -802,7 +802,7 @@ export const FAR_SECTORS = 16;
  * The forest on the foothills, as trees: small spruces of the valley's own shape standing on the timbered
  * slopes that face it, so a far hillside breaks into the same silhouettes as the forest at your feet
  * instead of into grain. The ground under them (createRangeMaterial) carries the stand's shade. One draw
- * call a sector; `lite` (phones) plants half as many.
+ * call a sector; `lite` (phones) plants well under half as many.
  */
 function farForest(range: THREE.BufferGeometry, timber: Float32Array, lite: boolean): THREE.Group {
   const group = new THREE.Group();
@@ -816,7 +816,7 @@ function farForest(range: THREE.BufferGeometry, timber: Float32Array, lite: bool
   const turn = new THREE.Quaternion();
   const UP = new THREE.Vector3(0, 1, 0);
   /** ground to a tree where the forest is thickest (m2) */
-  const each = lite ? 900 : 450;
+  const each = lite ? 1200 : 450;
   for (let f = 0; f < idx.count; f += 3) {
     const [i, j, k] = [idx.getX(f), idx.getX(f + 1), idx.getX(f + 2)];
     const most = Math.max(timber[i], timber[j], timber[k]);
