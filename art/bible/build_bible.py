@@ -69,7 +69,7 @@ def captures():
     # derived crops, all from captures: the in-game wordmark and the emblem without its square field
     title = Image.open(os.path.join(CAPS, "ui-title.jpg"))
     # crops of captures (recorded in shots.json under "derived"): the wordmark and the forecast strip
-    derived = {"ui-title-wordmark": ("ui-title", (230, 0, 1210, 350)), "ui-forecast": ("ui-board", (726, 500, 1167, 614))}
+    derived = {"ui-title-wordmark": ("ui-title", (230, 0, 1210, 350)), "ui-forecast": ("ui-board", (727, 379, 1166, 554))}
     for name, (src, box) in derived.items():
         Image.open(os.path.join(CAPS, src + ".jpg")).crop(box).save(os.path.join(CAPS, name + ".jpg"), quality=90)
     meta["derived"] = {k: {"from": v[0], "crop": v[1]} for k, v in derived.items()}
@@ -308,19 +308,19 @@ def p_colour_world(sp):
     h3(sp, M, y2, 520, "NOT GRADED: LIGHT, SKY AND MARKERS")
     sky = TOKENS["sky"]
     specials = [("Zenith, day", sky["zenith"][1]), ("Zenith, golden", sky["zenith"][2]), ("Horizon, day", sky["horizon"][1]), ("Horizon, golden", sky["horizon"][2]),
-                ("Zenith, night", sky["zenith"][0]), ("Sun, day", sky["sun"][1]), ("Sun, golden", sky["sun"][2]), ("Skylight, day", "#AEC8EE"), ("Beacon: active call", UNLIT["beaconActive"]), ("Beacon: waiting call", UNLIT["beaconWaiting"])]
+                ("Zenith, night", sky["zenith"][0]), ("Sun, day", sky["sun"][1]), ("Sun, golden", sky["sun"][2]), ("Skylight, day", "#AEC8EE"), ("The way, day", UNLIT["navDay"]), ("The way, night", UNLIT["navNight"]), ("Call waiting", UNLIT["beaconWaiting"])]
     for i, (label, hx) in enumerate(specials):
-        xx = M + i * 66
-        d.rect(sp, [xx, y2 + 16, xx + 58, y2 + 44], fill=hx, radius=2)
-        d.text(sp, [xx, y2 + 49, xx + 62, y2 + 70], label, J, "SemiBold", 6.6, INK, leading=8)
-        d.text(sp, [xx, y2 + 70, xx + 62, y2 + 80], hx, P, "Medium", 6.3, BTN)
+        xx = M + i * 60
+        d.rect(sp, [xx, y2 + 16, xx + 53, y2 + 44], fill=hx, radius=2)
+        d.text(sp, [xx, y2 + 49, xx + 57, y2 + 70], label, J, "SemiBold", 6.6, INK, leading=8)
+        d.text(sp, [xx, y2 + 70, xx + 58, y2 + 80], hx, P, "Medium", 6.3, BTN)
     h3(sp, 740, y2, 400, "THE GRADE, IN ONE BREATH")
     bullets(sp, [740, y2 + 16, W - M, 750], [
         "Lightness is compressed into 0.10 to 0.96: no black, no blown white.",
         "Saturation caps at 0.68; pale, chalky colours lose the most (x0.7).",
         "Near-blacks lean to a cold slate blue. Greens lean olive.",
         "Old storybook paints are repainted first: mint boards become barn red (the garage), raspberry becomes oxblood, teal becomes spruce.",
-        "Sky, sun, skylight and the mission beacon are light, not paint: they are not graded.",
+        "Sky, sun and skylight are light, not paint, and are not graded. The markers are drawn, not lit: they skip the grade and the film.",
     ], size=9)
 
 
@@ -651,14 +651,14 @@ def p_weather(sp):
         "Weather never changes the interface's colours; only the lens grade (#grade.dim) responds.",
     ], size=9.2, gap=4)
     h3(sp, M, 612, 500, "THE FORECAST, AS THE PLAYER READS IT")
-    figure(sp, [M, 630, M + 360, 630 + 360 / 3.86], "ui-forecast", "capture", "ui-board, cropped: the four periods with sky, temperature and wind")
+    figure(sp, [M, 630, M + 235, 630 + 235 / 2.51], "ui-forecast", "capture", "ui-board, cropped: the four periods, and the danger they add up to")
 
 
 def p_markers(sp):
     chrome(sp, 17, "WAYFINDING", "capture.mjs: env-lodge-dusk, env-ops-sign, ui-hud-mission, env-sled, env-heli · src/render/markers.ts · src/render/worldView.ts snow poles")
     head(sp, "MARKERS, WAYFINDING AND MACHINES", "How the world shows the way", "Information lives in the world: poles you can follow in a whiteout, a beam of light over where you are needed, the patrol's machines in patrol red.")
     fw = (W - 2 * M - 32) / 3
-    figure(sp, [M, 196, M + fw, 196 + fw * 0.625], "env-lodge-dusk", "capture", "env-lodge-dusk · a call waiting: the amber beam over the lodge (navigation blue once accepted)")
+    figure(sp, [M, 196, M + fw, 196 + fw * 0.625], "env-lodge-dusk", "capture", "env-lodge-dusk · a call waiting: the amber beam, which fades as you come close")
     figure(sp, [M + fw + 16, 196, M + 2 * fw + 16, 196 + fw * 0.625], "env-ops-sign", "capture", "env-ops-sign · AVALANCHE AREA where the road crosses the runout")
     figure(sp, [M + 2 * fw + 32, 196, W - M, 196 + fw * 0.625], "ui-hud-mission", "capture", "ui-hud-mission · the route line and the beacon of an accepted call, in the nav pencil's blue")
     y = 196 + fw * 0.625 + 40

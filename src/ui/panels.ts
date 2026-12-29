@@ -138,7 +138,13 @@ export class Panels {
     };
     wrap.addEventListener('pointerup', lift);
     wrap.addEventListener('pointercancel', lift);
-    return { body: wrap.querySelector('.body') as HTMLElement, panel: wrap.querySelector('.panel') as HTMLElement, header: wrap.querySelector('header') as HTMLElement };
+    // a page that is only to read (the log) but too tall for the screen has nothing in it to focus: the body
+    // takes the focus itself, so the keyboard can scroll it (once the caller has filled it)
+    const body = wrap.querySelector('.body') as HTMLElement;
+    requestAnimationFrame(() => {
+      if (body.scrollHeight > body.clientHeight && !body.querySelector('button:not(:disabled), [href], input, select')) body.tabIndex = 0;
+    });
+    return { body, panel: wrap.querySelector('.panel') as HTMLElement, header: wrap.querySelector('header') as HTMLElement };
   }
 
   private mapCard(marks: MapMarks | null, pins: { x: number; z: number; label: string; sel?: boolean }[]): string {

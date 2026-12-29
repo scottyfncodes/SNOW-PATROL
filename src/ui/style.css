@@ -2656,6 +2656,10 @@ body:has(.panel-wrap) .stats {
   outline: 2px solid var(--cyan);
   outline-offset: 2px;
 }
+.panel .body:focus-visible {
+  outline: 2px solid var(--cyan);
+  outline-offset: -2px; /* inside: the panel clips its edge */
+}
 @media (prefers-reduced-motion: reduce) {
   .btn,
   .chip,

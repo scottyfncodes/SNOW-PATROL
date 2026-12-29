@@ -15,7 +15,8 @@ const ROUTE_DOTS = 64;
 /**
  * The navigation blue in the world: the notebook's nav pencil (--nav-ink) by day, so the way reads as
  * drawn on the snow, easing to the interface's pale cyan (--cyan) at night, when ink would be lost on
- * dark snow. The same two colours the HUD and the panels navigate with.
+ * dark snow. The same two colours the HUD and the panels navigate with: like the HUD they are drawn,
+ * not lit, so the markers skip the film curve (toneMapped: false), which would lift the ink to teal.
  */
 export const NAV = { day: 0x2f6f8f, night: 0xa9d6ea };
 /** a call waiting to be taken */
@@ -77,13 +78,13 @@ export class Markers {
     this.beacon = new THREE.Group();
     const col = new THREE.Mesh(new THREE.CylinderGeometry(2.6, 1.7, 120, 20, 1, true), this.beaconMat);
     col.position.y = 60;
-    this.beaconRing = new THREE.Mesh(new THREE.RingGeometry(4, 4.8, 40), new THREE.MeshBasicMaterial({ color: NAV.day, transparent: true, opacity: 0.8, depthWrite: false, side: THREE.DoubleSide }));
+    this.beaconRing = new THREE.Mesh(new THREE.RingGeometry(4, 4.8, 40), new THREE.MeshBasicMaterial({ color: NAV.day, toneMapped: false, transparent: true, opacity: 0.8, depthWrite: false, side: THREE.DoubleSide }));
     this.beaconRing.rotation.x = -Math.PI / 2;
     this.beaconRing.position.y = 0.3;
     this.beacon.add(col, this.beaconRing);
     this.beacon.visible = false;
     this.group.add(this.beacon);
-    this.ringMat = new THREE.MeshBasicMaterial({ color: WAITING, transparent: true, opacity: 0.85, depthWrite: false, side: THREE.DoubleSide });
+    this.ringMat = new THREE.MeshBasicMaterial({ color: WAITING, toneMapped: false, transparent: true, opacity: 0.85, depthWrite: false, side: THREE.DoubleSide });
     for (let i = 0; i < 4; i++) {
       const r = new THREE.Mesh(new THREE.RingGeometry(1, 1.25, 32), this.ringMat);
       r.rotation.x = -Math.PI / 2;
@@ -93,13 +94,13 @@ export class Markers {
     }
     const pawGeo = new THREE.CircleGeometry(0.16, 8);
     pawGeo.rotateX(-Math.PI / 2);
-    this.paws = new THREE.InstancedMesh(pawGeo, new THREE.MeshBasicMaterial({ color: NAV.day, transparent: true, opacity: 0.85, depthWrite: false }), 200);
+    this.paws = new THREE.InstancedMesh(pawGeo, new THREE.MeshBasicMaterial({ color: NAV.day, toneMapped: false, transparent: true, opacity: 0.85, depthWrite: false }), 200);
     this.paws.count = 0;
     this.paws.frustumCulled = false;
     this.group.add(this.paws);
     const dot = new THREE.CircleGeometry(0.46, 12);
     dot.rotateX(-Math.PI / 2);
-    this.routeMat = new THREE.MeshBasicMaterial({ color: NAV.day, transparent: true, opacity: 0.8, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, fog: true });
+    this.routeMat = new THREE.MeshBasicMaterial({ color: NAV.day, toneMapped: false, transparent: true, opacity: 0.8, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, fog: true });
     this.route = new THREE.InstancedMesh(dot, this.routeMat, ROUTE_DOTS);
     this.route.count = 0;
     this.route.frustumCulled = false;
@@ -189,7 +190,7 @@ export class Markers {
         const tipM = new THREE.Mesh(new THREE.ConeGeometry(1.2, 2, 12), head);
         tipM.rotation.x = Math.PI;
         tipM.position.y = 9.1;
-        const prog = new THREE.Mesh(new THREE.RingGeometry(2.0, 2.5, 32, 1, 0, Math.PI * 2), new THREE.MeshBasicMaterial({ color: NAV.day, side: THREE.DoubleSide, fog: false }));
+        const prog = new THREE.Mesh(new THREE.RingGeometry(2.0, 2.5, 32, 1, 0, Math.PI * 2), new THREE.MeshBasicMaterial({ color: NAV.day, toneMapped: false, side: THREE.DoubleSide, fog: false }));
         prog.position.y = 10.5;
         g.add(h, tipM, prog);
         this.group.add(g);
@@ -273,7 +274,7 @@ export class Markers {
     const near = eye ? Math.min(1, Math.max(0, (Math.hypot(eye.x - p.x, eye.z - p.z) - 12) / 28)) : 1;
     this.beaconMat.uniforms.uOpacity.value = (0.62 + Math.sin(this.t * 2) * 0.1) * near;
     this.ringMat.opacity = 0.6 + Math.sin(this.t * 5) * 0.25;
-    this.routeMat.opacity = 0.78 + Math.sin(this.t * 2.4) * 0.1;
+    this.routeMat.opacity = 0.86 + Math.sin(this.t * 2.4) * 0.08;
     for (const [, p] of this.pins) {
       p.g.rotation.y += dt * 0.6;
       (p.prog.material as THREE.MeshBasicMaterial).color.copy(this.nav);

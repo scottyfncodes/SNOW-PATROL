@@ -46,6 +46,13 @@ Found in the first full render, fixed, and checked again in the final render:
 | 19 Checklist | Rules, retired list | Retired-font note said the game never loaded Inter (it did, before #9); Archivo added; empty half now holds the review procedure |
 | 20 Sources | Commands and figures | Nothing to fix |
 
+## Edition 3.0
+
+All 44 captures were re-taken from a production build of this change, and the pages it touches (4, 5, 7, 8,
+10, 12, 16, 17) read again in Poppler's render. Found and fixed: the route dots rendered lighter than the
+nav pencil they are named after (the markers now skip the film curve); the forecast crop had moved with the
+panel; page 17's dusk caption promised a beam the frame barely shows (it fades by design inside 40 m).
+
 ## Compared against the live game
 
 The captures were taken from a production build of `main` at 78eecc9 (the deployed commit) served
