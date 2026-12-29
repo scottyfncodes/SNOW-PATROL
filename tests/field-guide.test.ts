@@ -5,7 +5,7 @@ const PLAZA = pad('resort');
 import { describe, expect, it } from 'vitest';
 import { LAMPLIGHT, NIGHT, RANGE_BANDS, SNOW_LIGHT } from '../src/render/fieldGuide';
 import { findPanes } from '../src/render/lamplight';
-import { buildTerrain, crestHeights, FAR_SECTORS } from '../src/render/terrainView';
+import { buildTerrain, crestHeights, DRAW_LAST, FAR_SECTORS } from '../src/render/terrainView';
 import { Terrain } from '../src/world/terrain';
 
 /**
@@ -117,7 +117,26 @@ describe('the far forest', () => {
     expect(full.n).toBeGreaterThan(4000);
     expect(lite.n).toBeLessThan(full.n * 0.6);
     // round the whole horizon; a view takes in about a third of it
-    expect(lite.tris).toBeLessThan(130_000);
+    expect(lite.tris).toBeLessThan(55_000);
+    // and every one of them turns its face to the valley, since that is the only side it has
+    const stand = buildTerrain(t, true).children.find((c) => c.name === 'far-forest')!.children[0] as THREE.InstancedMesh;
+    const m = new THREE.Matrix4();
+    for (let i = 0; i < stand.count; i += 25) {
+      stand.getMatrixAt(i, m);
+      const p = new THREE.Vector3().setFromMatrixPosition(m).setY(0).normalize();
+      expect(new THREE.Vector3(0, 0, 1).transformDirection(m).dot(p)).toBeLessThan(-0.85);
+    }
+  });
+});
+
+describe('what the valley hides is not painted first', () => {
+  it('draws the far trees, the range and the sky after everything nearer', () => {
+    const backdrop = buildTerrain(new Terrain(), true).children;
+    const range = backdrop.find((c) => c.name === 'range')!;
+    const forest = backdrop.find((c) => c.name === 'far-forest')!;
+    expect(Math.min(...forest.children.map((c) => c.renderOrder))).toBeGreaterThan(0);
+    expect(range.renderOrder).toBeGreaterThan(forest.children[0].renderOrder);
+    expect(DRAW_LAST.sky).toBeGreaterThan(range.renderOrder);
   });
 });
 

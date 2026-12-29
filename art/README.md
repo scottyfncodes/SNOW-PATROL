@@ -101,7 +101,7 @@ replaces, so it lands in the same place at the same size; moving parts are nodes
 `rs_spruce_a/b_far` (36 to 38 triangles, no trunk) with a cheaper foliage material (no per-pixel
 noise, plain diffuse light) and no shadows; nearer cells draw the full spruce as before
 (`src/render/forestView.ts`, `tests/forest.test.ts`). Beyond the valley the foothills carry a forest of their own
-(`farForest` in `src/render/terrainView.ts`): code-built spruces of 15 triangles (10 on phones), instanced by
+(`farForest` in `src/render/terrainView.ts`): code-built spruces of 6 triangles (4 on phones), only the side that faces the valley, instanced by
 compass sector so only the hills in view are drawn (`tests/field-guide.test.ts`).
 
 **The valley's buildings** (`3d/scripts/valley_buildings.py`): Hollin's houses, the Kettle, the baker,
