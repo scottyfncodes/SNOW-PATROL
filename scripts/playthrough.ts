@@ -161,6 +161,15 @@ async function act(label: string | RegExp, group: string, holdSeconds = 0): Prom
   await sleep(300);
   return done.ok;
 }
+/**
+ * X, and on foot before anything else: teleport() moves whatever you are on, so on a slow frame a jump to
+ * the clinic door would take the sled along and leave it wedged against the wall.
+ */
+async function getOff(group: string) {
+  await tap('KeyX');
+  const off = await until(G, (s) => s.mode === 'foot', 10000);
+  if (!off.ok) check('controls', group, 'X gets off', false, { mode: off.v.mode });
+}
 async function click(sel: string, group: string, what: string) {
   const el = page.locator(sel).first();
   try {
@@ -303,16 +312,18 @@ check('controls', 'Pause', 'Settings returns to the pause menu and Resume closes
   check('player_experience', T, 'a coaching tag points at the control to use', coachUp.ok, coachUp.v);
   check('player_experience', T, 'the tutorial can be skipped', await page.locator('.skiptut:not(.hidden)').isVisible());
   const before = await G();
+  check('player_experience', T, 'it opens on Koda: no task card, no call yet', await page.locator('.hud.quiet').isVisible());
   await act('Pet Koda', T);
   check('core_gameplay', T, 'step 1: pet Koda', (await stepIs(id, 1)).ok);
+  check('player_experience', T, 'then the call comes in and the instruments with it', (await until(() => page.locator('.hud.quiet').count(), (n) => n === 0, 15000)).ok);
   await travel(SPOTS.sled.x - 2, SPOTS.sled.z, Math.PI / 2);
   await act('Ride the sled', T);
   check('core_gameplay', T, 'step 2: get on the sled in the garage', (await stepIs(id, 2)).ok);
   const def = mission(id);
   const trk = def.steps[3] as { start: { x: number; z: number }; trail: { x: number; z: number }[]; at: { x: number; z: number } };
   await travel(trk.start.x, trk.start.z + 8, Math.PI);
-  check('core_gameplay', T, 'step 3: ride to the terrain park', (await stepIs(id, 3)).ok);
-  await tap('KeyX');
+  check('core_gameplay', T, 'step 3: ride up Main Street to the ski school', (await stepIs(id, 3)).ok);
+  await getOff(T);
   await travel(trk.start.x + 1, trk.start.z + 1, 0);
   await act('Give Koda the scent', T, 0.8);
   await shot('intro-track');
@@ -329,7 +340,7 @@ check('controls', 'Pause', 'Settings returns to the pause menu and Resume closes
   const clinic = def.steps[6] as { at: { x: number; z: number } };
   await travel(clinic.at.x - 4, clinic.at.z, 0);
   check('core_gameplay', T, 'step 7: take Mia to the clinic', (await stepIs(id, 7)).ok);
-  await tap('KeyX');
+  await getOff(T);
   await travel(clinic.at.x + 0.5, clinic.at.z, 0, false);
   await act('Hand over', T, 0.6);
   // Mia walks from the sled into the clinic before the card opens
@@ -531,6 +542,36 @@ check('controls', 'Pause', 'Settings returns to the pause menu and Resume closes
   check('player_experience', T, 'standing still on skis: the lesson says how to get moving', skate.ok, skate.v);
   await shot('lesson-skate');
   const speed = () => P((p) => Math.hypot(p.game.skis.vx, p.game.skis.vz)) as Promise<number>;
+  // run as a player would: point the skis down the fall line (A and D) and push off (W) until the lesson
+  // comes up. A skier left across the slope does not roll by themselves (the edges hold), and skating alone
+  // tops out below the stop and jump lessons' speeds, so only a run down the hill brings them up
+  const fallError = () =>
+    P((p) => {
+      const g = p.game.skis;
+      const n = p.game.terrain.normal(g.x, g.z);
+      const want = Math.atan2(-n.x, -n.z);
+      return Math.atan2(Math.sin(want - g.yaw), Math.cos(want - g.yaw));
+    }) as Promise<number>;
+  const runDown = async (lesson: string) => {
+    counts.realInputs++;
+    counts.holds++;
+    await page.keyboard.down('KeyW');
+    const from = Date.now();
+    let v = await lessons();
+    let stood = 0;
+    while (v.up !== lesson && Date.now() - from < 60000) {
+      const e = await fallError();
+      // D turns right (the heading's angle falls), A left
+      // (nose to a tree: round it, not into it)
+      stood = (await speed()) < 1 ? stood + 1 : 0;
+      if (stood > 4) await tap('KeyD', 900);
+      else if (Math.abs(e) > 0.35) await tap(e < 0 ? 'KeyD' : 'KeyA', 250);
+      else await sleep(250);
+      v = await lessons();
+    }
+    await page.keyboard.up('KeyW');
+    return { ok: v.up === lesson, v };
+  };
   // push off (W) until the carve lesson comes up, then carve it (A and D by turn)
   counts.realInputs++;
   await page.keyboard.down('KeyW');
@@ -540,8 +581,8 @@ check('controls', 'Pause', 'Settings returns to the pause menu and Resume closes
   for (let i = 0; i < 16 && !(await lessons()).seen.includes('ski-carve'); i++) await tap(i % 2 ? 'KeyA' : 'KeyD', 900);
   check('controls', T, 'carving turns (A and D) learns the carve', (await lessons()).seen.includes('ski-carve'));
   // faster still: the hockey stop, held (S) until the skier stops
-  const stopUp = await until(lessons, (l) => l.up === 'ski-stop' || l.seen.includes('ski-stop'), 60000);
-  check('player_experience', T, 'faster still: the hockey stop lesson', stopUp.ok && stopUp.v.up === 'ski-stop', { up: stopUp.v.up, speed: +(await speed()).toFixed(1) });
+  const stopUp = await runDown('ski-stop');
+  check('player_experience', T, 'faster still: the hockey stop lesson', stopUp.ok, { up: stopUp.v.up, speed: +(await speed()).toFixed(1) });
   await shot('lesson-stop');
   counts.realInputs++;
   counts.holds++;
@@ -549,36 +590,16 @@ check('controls', 'Pause', 'Settings returns to the pause menu and Resume closes
   const stopped = await until(lessons, (l) => l.seen.includes('ski-stop'), 120000);
   await page.keyboard.up('KeyS');
   check('controls', T, 'holding S stops the skier on the steep (a full hockey stop on the keys)', stopped.ok, { speed: +(await speed()).toFixed(1) });
-  // run again as a player would: point the skis down the fall line (A and D) and push off (W). A skier
-  // stopped across the slope does not roll by themselves (the edges hold), and skating alone tops out
-  // below the jump lesson's 5 m/s, so only a run down the hill brings it up
-  const fallError = () =>
-    P((p) => {
-      const g = p.game.skis;
-      const n = p.game.terrain.normal(g.x, g.z);
-      const want = Math.atan2(-n.x, -n.z);
-      return Math.atan2(Math.sin(want - g.yaw), Math.cos(want - g.yaw));
-    }) as Promise<number>;
-  counts.realInputs++;
-  counts.holds++;
-  await page.keyboard.down('KeyW');
-  const t0Run = Date.now();
-  let jumpUp = { ok: false, v: await lessons() };
-  while (Date.now() - t0Run < 60000) {
-    jumpUp.v = await lessons();
-    if (jumpUp.v.up === 'ski-jump') break;
-    const e = await fallError();
-    // D turns right (the heading's angle falls), A left
-    if (Math.abs(e) > 0.35) await tap(e < 0 ? 'KeyD' : 'KeyA', 250);
-    else await sleep(250);
-  }
-  await page.keyboard.up('KeyW');
-  jumpUp.ok = jumpUp.v.up === 'ski-jump';
+  const jumpUp = await runDown('ski-jump');
   check('player_experience', T, 'running again down the fall line: the jump lesson, pointing at JUMP', jumpUp.ok, { ...jumpUp.v, speed: +(await speed()).toFixed(1) });
   await shot('lesson-jump');
   await tap('Space', 700);
   const jumped = await until(lessons, (l) => l.seen.includes('ski-jump'), 10000);
   check('controls', T, 'a crouch and a pop learns the jump', jumped.ok);
+  // (skating is learned by 30 m on skis: ski on if this run was shorter)
+  await page.keyboard.down('KeyW');
+  await until(lessons, (l) => l.seen.includes('ski-skate'), 30000);
+  await page.keyboard.up('KeyW');
   await lessonsReached('player_experience', T, 'every ski lesson reached on a first run', ['ski-skate', 'ski-carve', 'ski-stop', 'ski-jump']);
   // the same switch as the tutorial: skipped, no lessons, ever
   await P((p) => {
@@ -694,7 +715,7 @@ check('controls', 'Pause', 'Settings returns to the pause menu and Resume closes
   const clinic = (def.steps[4] as { at: { x: number; z: number } }).at;
   await travel(clinic.x - 4, clinic.z, 0);
   check('core_gameplay', T, 'step 5: take Nils down to the clinic on the sled', (await stepIs(id, 5)).ok);
-  await tap('KeyX');
+  await getOff(T);
   await travel(clinic.x + 0.5, clinic.z, 0, false);
   await act('Hand over', T, 0.6);
   // Nils walks from the sled into the clinic before the card opens
@@ -725,7 +746,7 @@ check('controls', 'Pause', 'Settings returns to the pause menu and Resume closes
   const greta = (sup.steps[3] as { at: { x: number; z: number } }).at;
   await travel(kettle.x - 4, kettle.z - 4, 0);
   check('core_gameplay', T, 'step 3: ride down to the Kettle', (await stepIs(id, 3)).ok);
-  await tap('KeyX');
+  await getOff(T);
   await travel(greta.x + 1, greta.z + 1, 0, false);
   await act('Unload', T, 1);
   await finish(id, before, t0);
@@ -952,7 +973,7 @@ check('controls', 'Pause', 'Settings returns to the pause menu and Resume closes
   const kettle = (def.steps[1] as { at: { x: number; z: number } }).at;
   await travel(kettle.x - 4, kettle.z - 4, 0);
   check('core_gameplay', T, 'step 2: ride down to the Kettle', (await stepIs(id, 2)).ok);
-  await tap('KeyX');
+  await getOff(T);
   await travel(GRETA_SCARF.x + 1, GRETA_SCARF.z + 1, 0);
   await act('Give Koda the scent', T, 0.8);
   const trk = def.steps[2] as { trail: { x: number; z: number }[]; at: { x: number; z: number } };
@@ -971,7 +992,7 @@ check('controls', 'Pause', 'Settings returns to the pause menu and Resume closes
   const clinic = (def.steps[5] as { at: { x: number; z: number } }).at;
   await travel(clinic.x - 4, clinic.z, 0);
   check('core_gameplay', T, 'step 6: take Greta down to the clinic on the sled', (await stepIs(id, 6)).ok);
-  await tap('KeyX');
+  await getOff(T);
   await travel(clinic.x + 0.5, clinic.z, 0, false);
   await act('Hand over', T, 0.6);
   await sleep(600);

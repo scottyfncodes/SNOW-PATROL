@@ -1,6 +1,6 @@
 {
- "url": "http://localhost:4173/",
- "taken": "2026-12-29T06:38:41.704Z",
+ "url": "http://localhost:4177/",
+ "taken": "2026-12-30T14:27:27.625Z",
  "shots": [
   {
    "name": "ui-title",
@@ -265,6 +265,18 @@
    "kind": "ui",
    "note": "The mission table on a phone",
    "viewport": "390x844"
+  },
+  {
+   "name": "env-keepsakes",
+   "kind": "env",
+   "note": "The wall by the lodge door after a full season: what people sent up",
+   "viewport": "1440x900"
+  },
+  {
+   "name": "env-ski-school",
+   "kind": "env",
+   "note": "The ski school at the top of Main Street, the class waving",
+   "viewport": "1440x900"
   }
  ],
  "problems": [],

@@ -89,6 +89,21 @@ async function at(page, name, kind, s, note, wait = 2600) {
   await at(page, 'env-lodge-night', 'env', { ...lodge, minute: 21 * 60 + 30 }, 'Lodge front, 21:30');
   await at(page, 'env-yard', 'env', { x: 415, z: 304, yaw: 0.35, minute: 9 * 60 }, 'The station yard, 09:00');
   await at(page, 'env-lodge-inside', 'env', { x: 357, z: 295, yaw: 1.2, pitch: 0.5, minute: 12 * 60 }, 'Inside the lodge: the roof lifts away');
+  if (want('env-keepsakes')) {
+    // the wall by the door as a full season leaves it, in the game's own held view
+    await stage(page, { x: 356, z: 296.6, yaw: 1.2, pitch: 0.5, minute: 12 * 60, dog: [357.5, 300] });
+    await page.evaluate(() => {
+      const g = window.patrol.game;
+      const w = g.station.keepsakes;
+      w.set({ things: ['drawing', 'glove', 'mug', 'paw', 'van', 'scarf'], cards: 8 });
+      const at = { x: 362.6, y: 1.62, z: 295 + w.group.position.z + 0.1 };
+      g.look = { t: 0, secs: Infinity, at, eye: { x: 358.6, y: 1.8, z: at.z - 0.5 } };
+    });
+    await page.waitForTimeout(2600);
+    await shot(page, 'env-keepsakes', 'env', 'The wall by the lodge door after a full season: what people sent up');
+    await page.evaluate(() => { const g = window.patrol.game; g.endLook(); g.station.keepsakes.set({ things: [], cards: 0 }); });
+  }
+  await at(page, 'env-ski-school', 'env', { x: 470.5, z: 240, yaw: -0.35, pitch: 0.14, minute: 10 * 60, dog: [469, 238.6] }, 'The ski school at the top of Main Street, the class waving');
   await at(page, 'env-pad', 'env', { x: 379, z: 350, yaw: 1.2, pitch: 0.2, minute: 10 * 60 + 30 }, 'Helipad and hangar');
 
   // --- the valley

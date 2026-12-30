@@ -129,6 +129,8 @@ const SKY_FRAG = /* glsl */ `
 
 /** what the exposure puts open, sunlit snow at (scene brightness before the film's curve) */
 const EXPOSURE_KEY = 1.04;
+/** how far the camera sees (m): the furthest range and the sky */
+const REACH = 7000;
 
 const _sd = new THREE.Vector3();
 const _md = new THREE.Vector3();
@@ -168,7 +170,7 @@ export class Rig {
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFShadowMap; // three r18x folds PCFSoft into PCF (and warns when asked for it)
     // far enough to see the range that rings the valley (it stands 2-5 km out)
-    this.camera = new THREE.PerspectiveCamera(55, 1, 0.25, 7000);
+    this.camera = new THREE.PerspectiveCamera(55, 1, 0.25, REACH);
     this.fog = new THREE.Fog(0xcfe0ee, 300, 1700);
     this.scene.fog = this.fog;
 
@@ -253,6 +255,13 @@ export class Rig {
     this.sun.target.position.set(x, target.y, z);
     this.sun.position.set(x + this.sunDir.x * 250, target.y + this.sunDir.y * 250, z + this.sunDir.z * 250);
     this.sky.position.copy(this.camera.position);
+  }
+
+  /** How far the camera sees (m): everything, unless it is shut in a room. */
+  reach(far = REACH) {
+    if (this.camera.far === far) return;
+    this.camera.far = far;
+    this.camera.updateProjectionMatrix();
   }
 
   /** Lower the resolution when frames run long, raise it again when there is headroom. */

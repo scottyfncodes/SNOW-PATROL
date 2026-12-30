@@ -702,6 +702,11 @@ export class Hud {
     };
   }
 
+  /** Nothing but the action button and its prompt (the opening): the instruments come up with the first call. */
+  quiet(on: boolean) {
+    this.root.classList.toggle('quiet', on);
+  }
+
   private chapterEl: HTMLElement | null = null;
   /**
    * A title card, square on and centred: the chapter, the mission, who called it in. It fades
@@ -717,6 +722,11 @@ export class Hud {
       c.remove();
       if (this.chapterEl === c) this.chapterEl = null;
     }, 3300);
+  }
+
+  /** a chapter card is up */
+  get titled() {
+    return !!this.chapterEl;
   }
 
   /** someone is on the radio right now */

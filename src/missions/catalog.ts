@@ -1,4 +1,4 @@
-import { CHARGE_SPOTS, pad, VILLAGE } from '../world/places';
+import { CHARGE_SPOTS, pad, SKI_SCHOOL, VILLAGE } from '../world/places';
 import { HQ, SPOTS } from '../world/station';
 import type { Contact } from './recon';
 
@@ -151,28 +151,30 @@ const PEPPER_TRAIL = [
 ];
 
 /**
- * The first patrol: Mia, nine, slipped away from the ski school at the terrain park into the trees.
- * A short ride from the station, Koda on her scent, first aid, the sled to the clinic: every control
- * the game uses, taught in the order a rescue needs them (src/game/coach.ts adds the prompts).
+ * The first patrol: Mia, nine, slipped away from the ski school at the lift base into the little wood
+ * in the hollow below it. The ride goes up Main Street, through the village the patrol looks after, to the
+ * class still waiting for her (src/render/skiSchool.ts); then Koda on her scent, first aid, the sled to
+ * the clinic: every control the game uses, taught in the order a rescue needs them (src/game/coach.ts
+ * adds the prompts). All of it on ground the sled can always ride (tests/first-ride.test.ts).
  */
-export const MIA = { x: 322, z: 206 };
-export const MIA_BEANIE: Target = { x: 381, z: 178, label: "Mia's beanie" };
+export const MIA = { x: 544, z: 272 };
+export const MIA_BEANIE: Target = { x: SKI_SCHOOL.x, z: SKI_SCHOOL.z, label: "Mia's beanie" };
 const MIA_TRAIL = [
-  { x: 376, z: 182 },
-  { x: 368, z: 187 },
-  { x: 359, z: 192 },
-  { x: 349, z: 197 },
-  { x: 340, z: 201 },
-  { x: 331, z: 204 },
-  { x: 325, z: 206 },
+  { x: 481, z: 236.5 },
+  { x: 492, z: 239 },
+  { x: 504, z: 243.5 },
+  { x: 514, z: 249.5 },
+  { x: 523, z: 256.5 },
+  { x: 531, z: 263 },
+  { x: 540.5, z: 270 },
 ];
 export const INTRO: MissionDef = {
   id: 'intro',
   family: 'rescue',
   title: 'First Patrol',
   from: 'Tannberg ski school',
-  alert: 'One of our kids slipped away from the terrain park. Mia, nine, red jacket. She went into the trees.',
-  brief: 'Mia, nine, left her ski school group at the terrain park and went into the trees after a hare. Her beanie is by the park fence. Take the sled over, give Koda the scent and bring her to the clinic.',
+  alert: 'One of our kids slipped away from the lift base. Mia, nine, red jacket. She went into the trees.',
+  brief: 'Mia, nine, left her ski school group at the lift base and went into the trees after a hare. Her beanie is on the fence there. Take the sled up Main Street, give Koda the scent and bring her to the clinic.',
   reward: { funds: 90, rep: 60 },
   requires: [],
   where: MIA_BEANIE,
@@ -180,7 +182,7 @@ export const INTRO: MissionDef = {
   steps: [
     { kind: 'interact', id: 'pet', at: 'dog', text: 'Say good morning to Koda', action: 'Pet Koda', hold: 0 },
     { kind: 'mount', vehicle: 'sled', text: 'Out to the garage and get on the sled' },
-    { kind: 'goto', at: MIA_BEANIE, radius: 14, text: 'Ride to the terrain park, north of the station' },
+    { kind: 'goto', at: MIA_BEANIE, radius: 14, text: 'Ride up Main Street to the ski school' },
     { kind: 'track', start: MIA_BEANIE, trail: MIA_TRAIL, at: { x: MIA.x, z: MIA.z, label: 'Mia' }, text: 'Give Koda the scent from the beanie, then follow him' },
     { kind: 'interact', id: 'c-aid', at: { x: MIA.x, z: MIA.z, label: 'Mia' }, radius: 4, text: 'Warm Mia up and check her over', action: 'First aid', hold: 2.5, onFoot: true },
     { kind: 'carry', text: 'Bring the sled over and help Mia on' },

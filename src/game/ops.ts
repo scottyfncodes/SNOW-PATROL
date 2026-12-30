@@ -52,6 +52,8 @@ export interface OpsHost {
     cloud(x: number, y: number, z: number, vx: number, vz: number, k: number): void;
     puff(x: number, y: number, z: number, vx: number, vy: number, vz: number): void;
   };
+  /** the first patrol is running: the mountain holds its breath, no slide lets go on its own */
+  calm(): boolean;
   /** move you (caught in a slide: carried with it) */
   carry(x: number, z: number): void;
   /** buried: you are out of control until dug out */
@@ -518,8 +520,8 @@ export class Ops {
       }
     }
     // natural releases: loaded zones left alone, through the day (checked every few seconds)
-    this.naturalT -= dt;
-    if (this.naturalT <= 0) {
+    // (none while the first patrol is being learned)
+    if (!h.calm() && (this.naturalT -= dt) <= 0) {
       this.naturalT = 4;
       const rng = mulberry32(Math.floor(h.minute()) * 977 + this.day.seed);
       for (const s of this.day.zones) {

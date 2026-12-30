@@ -96,6 +96,9 @@ export class FollowCamera {
   /** up on a chairlift: beside the cable, the hill going by below and the line ahead */
   aloft = false;
   private tilt = 0;
+  /** on foot, with a bank behind you: how far the camera has climbed to see over it; climbing one, how far it has
+   * come down to look up it (radians, negative) */
+  private over = 0;
   private roll = 0;
 
   update(dt: number, pos: THREE.Vector3, heading: number, speed: number) {
@@ -138,8 +141,23 @@ export class FollowCamera {
     this.target.lerp(this.tmp, this.aloft ? 1 : Math.min(1, dt * (this.mode === 'heli' ? 6 : 12)));
     // pull in rather than sit inside a slope
     let dist = this.dist;
-    const cp = Math.cos(this.pitch);
-    const sp = Math.sin(this.pitch);
+    // walking down a bank, climb over the snow behind you first: closing in on the back of a coat hides
+    // the dog you are following
+    let need = 0;
+    if (this.mode === 'foot') {
+      for (let i = 2; i <= 6; i++) {
+        const r = (Math.cos(this.pitch) * dist * i) / 6;
+        const bank = this.terrain.height(this.target.x + Math.sin(this.yaw) * r, this.target.z + Math.cos(this.yaw) * r) + 1 - this.target.y;
+        need = Math.max(need, Math.atan2(bank, r) - this.pitch);
+      }
+      if (need === 0) {
+        const up = this.terrain.height(this.target.x - Math.sin(this.yaw) * 6, this.target.z - Math.cos(this.yaw) * 6) - this.terrain.height(this.target.x, this.target.z);
+        need = -Math.min(0.34, Math.max(0, Math.atan2(up, 6)) * 0.75);
+      }
+    }
+    this.over += (Math.min(0.6, need) - this.over) * Math.min(1, dt * (need > this.over && need > 0 ? 5 : 1.6));
+    const cp = Math.cos(this.pitch + this.over);
+    const sp = Math.sin(this.pitch + this.over);
     for (let i = 0; i < 6; i++) {
       const f = (i + 1) / 6;
       const x = this.target.x + Math.sin(this.yaw) * cp * dist * f;

@@ -3,6 +3,7 @@ import { BADGES } from '../progress/catalog';
 import type { Terrain } from '../world/terrain';
 import { EQUIP, GARAGE, HANGAR, HQ_SHIFT, KENNEL, LODGE, MAST, PAD, SPOTS, WING, type UpgradeId } from '../world/station';
 import { bakeInPlace, ball, box, cyl, gable, glow, logWall, mat, PAL, shade, snowRoof, windowPane } from './kit';
+import { KeepsakeWall } from './keepsakes';
 import { LODGE_IDS, paintModel, YARD_IDS, type LodgeId, type PatrolModels, type YardId } from './patrolModels';
 
 /** Whether `o` is `root` or inside it. */
@@ -77,6 +78,9 @@ export class StationView {
   readonly upgrades = new Map<UpgradeId, THREE.Object3D>();
   private baseKennel: THREE.Object3D;
   private rooms: Room[] = [];
+  readonly keepsakes = new KeepsakeWall();
+  /** dark timber just outside the lodge, so no daylight shows between its logs while the roof is on (snug) */
+  private readonly lagging = new THREE.Mesh(new THREE.BoxGeometry(LODGE.w + 2.4, 12, LODGE.d + 2.4), new THREE.MeshBasicMaterial({ color: 0x2b1b16, side: THREE.BackSide }));
   readonly fireLight: THREE.PointLight;
   private fire: THREE.Mesh[] = [];
   private windows: THREE.MeshLambertMaterial;
@@ -147,6 +151,12 @@ export class StationView {
       if (inside) bakeInPlace(inside, [...this.fire, ...[...this.badgePins.values()].filter((p) => isUnder(p, inside))], vc);
       bakeInPlace(r.group, keep, vc);
     }
+    this.lagging.position.set(LODGE.x, this.y + 4, LODGE.z);
+    this.lagging.visible = false;
+    this.group.add(this.lagging);
+    // what people have sent up hangs inside the door wall, and goes with it in the cut-away
+    this.keepsakes.group.position.set(LODGE.w / 2 - 0.32, 0.25, 3.3);
+    this.rooms[0].walls.find((w) => w.nx === 1)!.obj.add(this.keepsakes.group);
     // the MeshCraft yard buildings carry many paint roles (Phase C): bake their plain colours per vertex too
     const yardVc = (id: string) => !!this.ym && (id === 'hangar' || id === 'equipment' || id === 'mast' || id === 'kennel');
     for (const [id, o] of this.upgrades) bakeInPlace(o, id === 'lights' ? [this.flag] : [], (id === 'wing' && this.lodgeModelled) || yardVc(id));
@@ -826,11 +836,18 @@ export class StationView {
 
   /**
    * Cut away the roof (and the walls on the camera's side) of the room you are standing in,
-   * so you can see yourself inside.
+   * so you can see yourself inside. `snug`: the camera is held low in the lodge itself, and the whole of
+   * it stays up: a room with a fire in it.
    */
-  cutaway(px: number, pz: number, cam: THREE.Vector3) {
+  cutaway(px: number, pz: number, cam: THREE.Vector3, snug = false) {
+    this.lagging.visible = snug;
     for (const r of this.rooms) {
       const lodge = r === this.rooms[0];
+      if (lodge && snug) {
+        r.roof.visible = true;
+        for (const w of r.walls) w.obj.visible = true;
+        continue;
+      }
       // the lodge's cutaway reaches out over the porch
       const dx = px - r.x;
       const playerIn = (lodge ? dx > -LODGE.w / 2 - 0.6 && dx < LODGE.w / 2 + 3.4 : Math.abs(dx) < GARAGE.w / 2 + 0.6) && Math.abs(pz - r.z) < (lodge ? LODGE.d : GARAGE.d) / 2 + 0.6;
@@ -840,8 +857,14 @@ export class StationView {
       const camIn = lodge && cx > -LODGE.w / 2 - 1.0 && cx < LODGE.w / 2 + 3.6 && Math.abs(cam.z - r.z) < LODGE.d / 2 + 1.0 && cam.y < this.y + LODGE.wallH + 3.3;
       const inside = playerIn || camIn;
       r.roof.visible = !inside;
+      if (lodge) this.keepsakes.group.visible = inside;
       for (const w of r.walls) {
-        const facing = (cam.x - r.x) * w.nx + (cam.z - r.z) * w.nz > 0;
+        // the lodge's walls stay up while you and the camera are both well inside them: then a wall is
+        // behind the camera, or worth seeing (the one by the door is)
+        const half = (w.nx ? LODGE.w : LODGE.d) / 2;
+        const camOut = (cam.x - r.x) * w.nx + (cam.z - r.z) * w.nz;
+        const youOut = (px - r.x) * w.nx + (pz - r.z) * w.nz;
+        const facing = lodge ? camOut > 0 && (camOut > half - 1.2 || youOut > half - 0.4) : camOut > 0;
         w.obj.visible = !(inside && facing);
       }
     }

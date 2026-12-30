@@ -40,7 +40,9 @@ for (const [name, width, height] of SIZES) {
   await page.reload();
   await page.waitForFunction(() => window.patrol, null, { timeout: 180000 });
   const P = (f, a) => page.evaluate(f, a);
-  const until = (f, ms = 15000) => page.waitForFunction(f, null, { timeout: ms }).then(() => true, () => false);
+  // when the time runs out, the page has the last word: on a loaded runner the wait's own round trips (each
+  // one queues behind a frame) can use it all up with the thing already on screen
+  const until = (f, ms = 15000) => page.waitForFunction(f, null, { timeout: ms }).then(() => true, () => page.evaluate(f).then(Boolean));
   const r = { name, width, height };
   // the title: the loading card goes away (frames are slow on a software renderer, so allow time)
   r.loadingGone = await page.waitForFunction(() => getComputedStyle(document.getElementById('loading')).display === 'none', null, { timeout: 20000 }).then(() => true, () => false);

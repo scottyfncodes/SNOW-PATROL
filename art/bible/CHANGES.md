@@ -1,3 +1,12 @@
+# Two captures added: what people send, and the ski school (2026-12-30)
+
+No palette, type or `:root` token changed; `tokens.json` is unchanged.
+
+| Page | What changed in the game | In the bible |
+| --- | --- | --- |
+| 13 | The wall inside the lodge door carries what the people you brought home have sent up (`keepsakes.ts`); the lodge's walls now stay up while you and the camera are both well inside | Capture `env-keepsakes`, `env-lodge-inside` re-taken, one rule |
+| 14 | The Tannberg ski school stands at the top of Main Street: a fence with a banner, small skis in the snow, the teacher and the class (`skiSchool.ts`); they, Mia and the callout guests wear the villagers' own model (`rs_villager`), where Mia and the guests were code-built | Capture `env-ski-school` |
+
 # Art bible edition 3.0: one hand drew it all (2026-12-29)
 
 A cohesion pass. The same world, interface, palette and type; what changed is that things which belonged to the

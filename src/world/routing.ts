@@ -1,11 +1,13 @@
 import { makePolyline, pathPointAt } from '../sim/geom';
-import { ROUTES, type Route } from './places';
+import { ROUTES, VILLAGE, type Route } from './places';
+import { GARAGE, LODGE } from './station';
 
 /**
  * The route line's way-finding: the valley's roads and tracks as a graph (the ones lined with snow
  * poles), and the way along them from where you are to where the job is. Join the nearest road, follow
  * the network, leave it nearest the target; if the roads would be a long way round (or you are close),
- * go straight. Pure and deterministic, so it is tested on its own.
+ * go straight. It leaves a building by its door, and never points straight up a bank the sled cannot
+ * climb when a road goes round. Pure and deterministic, so it is tested on its own.
  */
 
 export interface Pt {
@@ -21,6 +23,25 @@ interface Node extends Pt {
 const STEP = 20;
 /** nodes of different roads this close are a junction */
 const JOIN = 9;
+
+/**
+ * Ways driven every day that are no road on the map, so they have no poles: out of the vehicle yard to
+ * Main Street, on from the top of it across the plaza, and from the wood in the hollow round the back of
+ * the village to the gap beside the bar. The last point of each joins the nearest road.
+ */
+const YARD_WAY: Pt[] = [{ x: 396, z: 276 }, { x: 394, z: 288 }, { x: 401, z: 302 }, { x: 412, z: 317 }, { x: 434, z: 325 }, { x: 455, z: 332 }];
+const DRIVES: Pt[][] = [
+  YARD_WAY,
+  [{ x: 474, z: 236 }, { x: 467, z: 250 }],
+  [{ x: 542, z: 284 }, { x: 524, z: 294 }, { x: 495, z: 299 }, { x: 491, z: 318 }, { x: 458, z: 319 }],
+];
+
+/** The rooms you can be in, and the ground just outside each one's door. */
+const ROOMS = [
+  { ...LODGE, out: { x: LODGE.x + LODGE.w / 2 + 3, z: LODGE.z } },
+  { ...GARAGE, out: YARD_WAY[0] },
+];
+const roomAt = (p: Pt) => ROOMS.find((r) => Math.abs(p.x - r.x) < r.w / 2 && Math.abs(p.z - r.z) < r.d / 2);
 
 export class RoadNet {
   readonly nodes: Node[] = [];
@@ -51,14 +72,25 @@ export class RoadNet {
         if (Math.hypot(this.nodes[a].x - this.nodes[b].x, this.nodes[a].z - this.nodes[b].z) < JOIN) link(a, b);
       }
     }
+    for (const way of DRIVES) {
+      const road = this.nearest(way[way.length - 1]).i;
+      let prev = -1;
+      for (const p of way) {
+        const i = this.nodes.push({ ...p, edges: [] }) - 1;
+        if (prev >= 0) link(prev, i);
+        prev = i;
+      }
+      link(prev, road);
+    }
   }
 
-  nearest(p: Pt): { i: number; d: number } {
+  /** The road nearest a point: with `open`, the nearest it can be reached from (or none: d is Infinity). */
+  nearest(p: Pt, open?: (n: Pt) => boolean): { i: number; d: number } {
     let i = 0;
     let d = Infinity;
     for (let k = 0; k < this.nodes.length; k++) {
       const dk = Math.hypot(this.nodes[k].x - p.x, this.nodes[k].z - p.z);
-      if (dk < d) {
+      if (dk < d && (!open || open(this.nodes[k]))) {
         d = dk;
         i = k;
       }
@@ -104,13 +136,60 @@ export interface Way {
 
 const lengthOf = (pts: Pt[]) => pts.reduce((a, p, i) => (i ? a + Math.hypot(p.x - pts[i - 1].x, p.z - pts[i - 1].z) : 0), 0);
 
-/** The way from `a` to `b`: along the roads when that is the sensible way, else straight. */
-export function wayTo(net: RoadNet, a: Pt, b: Pt): Way {
+/** steeper than this over a dozen metres (rise per metre, about 22 degrees) a loaded sled loses its run */
+const TOO_STEEP = 0.4;
+
+/** The straight line from `a` to `b` goes up a bank the sled may not make. */
+export function climbs(a: Pt, b: Pt, ground: (x: number, z: number) => number): boolean {
+  const d = Math.hypot(b.x - a.x, b.z - a.z);
+  const at = (s: number) => ground(a.x + ((b.x - a.x) * s) / d, a.z + ((b.z - a.z) * s) / d);
+  for (let s = 0; s + 12 <= d; s += 4) if (at(s + 12) - at(s) > 12 * TOO_STEEP) return true;
+  return false;
+}
+
+/** how wide a berth a sled gives the middle of a house (m) */
+const HOUSE = 8.5;
+
+/** The straight line from `a` to `b` runs into somebody's house, or cuts the corner of one of ours. */
+function throughTown(a: Pt, b: Pt): boolean {
+  const n = Math.ceil(Math.hypot(b.x - a.x, b.z - a.z) / 2);
+  for (const r of ROOMS)
+    for (let i = 0; i <= n; i++) if (Math.abs(a.x + ((b.x - a.x) * i) / n - r.x) < r.w / 2 + 3.5 && Math.abs(a.z + ((b.z - a.z) * i) / n - r.z) < r.d / 2 + 3.5) return true;
+  const l2 = (b.x - a.x) ** 2 + (b.z - a.z) ** 2 || 1;
+  return VILLAGE.some((v) => {
+    const u = ((v.x - a.x) * (b.x - a.x) + (v.z - a.z) * (b.z - a.z)) / l2;
+    // (a building at either end is where you are going, not in the way)
+    if (u < 0.08 || u > 0.92) return false;
+    return Math.hypot(a.x + (b.x - a.x) * u - v.x, a.z + (b.z - a.z) * u - v.z) < HOUSE;
+  });
+}
+
+/**
+ * The way from `a` to `b`: along the roads when that is the sensible way, else straight. From inside a
+ * building it leaves by the door, and into one it arrives by it. Given the ground's height (on a sled or
+ * skis: on foot you can go up anything), a straight line up a steep bank or through a house is no way if
+ * the roads go round it.
+ */
+export function wayTo(net: RoadNet, a: Pt, b: Pt, ground?: (x: number, z: number) => number): Way {
+  const from = roomAt(a);
+  const to = roomAt(b);
+  if (from !== to) {
+    const w = outdoors(net, from ? from.out : a, to ? to.out : b, ground);
+    const pts = [...(from ? [a] : []), ...w.pts, ...(to ? [b] : [])];
+    return { pts, length: lengthOf(pts), roads: w.roads };
+  }
+  return outdoors(net, a, b, ground);
+}
+
+function outdoors(net: RoadNet, a: Pt, b: Pt, ground?: (x: number, z: number) => number): Way {
   const straight = Math.hypot(b.x - a.x, b.z - a.z);
   const direct: Way = { pts: [a, b], length: straight, roads: false };
-  if (straight < 90) return direct;
-  const s = net.nearest(a);
-  const e = net.nearest(b);
+  // can a sled go straight from one to the other? (short hops are always tried)
+  const open = (p: Pt, q: Pt) => !ground || Math.hypot(q.x - p.x, q.z - p.z) < 12 || !(climbs(p, q, ground) || throughTown(p, q));
+  const barred = !open(a, b);
+  if (straight < 90 && !barred) return direct;
+  const s = net.nearest(a, (n) => open(a, n));
+  const e = net.nearest(b, (n) => open(n, b));
   // roads only help if both ends are near one, and the trip along them is not a long way round
   if (s.d > straight * 0.45 || e.d > straight * 0.45 || s.i === e.i) return direct;
   const p = net.path(s.i, e.i);
@@ -120,12 +199,12 @@ export function wayTo(net: RoadNet, a: Pt, b: Pt): Way {
   const tail: number[] = new Array(road.length).fill(0);
   for (let i = road.length - 2; i >= 0; i--) tail[i] = tail[i + 1] + Math.hypot(road[i + 1].x - road[i].x, road[i + 1].z - road[i].z);
   let first = 0;
-  for (let k = 1; k < Math.min(road.length, 6); k++) if (Math.hypot(road[k].x - a.x, road[k].z - a.z) + tail[k] < Math.hypot(road[first].x - a.x, road[first].z - a.z) + tail[first] - 0.5) first = k;
+  for (let k = 1; k < Math.min(road.length, 6); k++) if (open(a, road[k]) && Math.hypot(road[k].x - a.x, road[k].z - a.z) + tail[k] < Math.hypot(road[first].x - a.x, road[first].z - a.z) + tail[first] - 0.5) first = k;
   let last = road.length - 1;
-  for (let k = road.length - 2; k > Math.max(first, road.length - 7); k--) if (tail[first] - tail[k] + Math.hypot(road[k].x - b.x, road[k].z - b.z) < tail[first] - tail[last] + Math.hypot(road[last].x - b.x, road[last].z - b.z) - 0.5) last = k;
+  for (let k = road.length - 2; k > Math.max(first, road.length - 7); k--) if (open(road[k], b) && tail[first] - tail[k] + Math.hypot(road[k].x - b.x, road[k].z - b.z) < tail[first] - tail[last] + Math.hypot(road[last].x - b.x, road[last].z - b.z) - 0.5) last = k;
   const pts = [a, ...road.slice(first, last + 1), b];
   const length = lengthOf(pts);
-  if (length > straight * 2.2) return direct;
+  if (length > straight * (barred ? 4 : 2.2)) return direct;
   return { pts, length, roads: true };
 }
 
