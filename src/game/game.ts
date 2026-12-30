@@ -674,9 +674,11 @@ export class Game {
       const sp = simulateRelease(this.terrain, p.active.charges.length ? p.active.charges : [...STORY_LOADED], 120, this.bowlLoaded());
       this.pack = sp;
     }
-    if (p.tutorial === 'intro' && (p.fresh || (p.active?.id === 'intro' && p.active.step === 0))) {
-      // the first patrol: no menus; the coach teaches the controls as they are needed. Left before saying
-      // good morning to Koda, it opens on him again
+    const k = HEARTHSIDE.vince;
+    const byTheFire = p.active?.id === 'intro' && p.active.step === 0 && this.mode === 'foot' && Math.hypot(this.walker.x - k.x, this.walker.z - k.z) < 1;
+    if (p.tutorial === 'intro' && (p.fresh || byTheFire)) {
+      // the first patrol: no menus; the coach teaches the controls as they are needed. Left still standing by
+      // the fire, it opens on Koda again (having walked off, you carry on from where you were)
       p.fresh = false;
       this.startIntro();
     } else if (p.fresh) {
@@ -2115,7 +2117,7 @@ export class Game {
       if (this.look.t > this.look.secs || (this.look.t > FIND_GRACE && !this.callIn && ((push && !this.look.held) || Math.abs(look.x) + Math.abs(look.y) > 2))) this.endLook();
     }
     if (this.callIn > 0) {
-      this.callIn = Math.max(0, this.callIn - dt);
+      this.callIn = Math.max(0, this.callIn - this.realDt);
       if (!this.callIn) this.firstCall();
     }
     if (this.later && !this.panels.open) {
