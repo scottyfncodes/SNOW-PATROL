@@ -162,6 +162,46 @@
      "name": "pointed back down: skins off and skiing"
     }
    ]
+  },
+  {
+   "name": "The game opens on Koda, and the call waits for his good morning",
+   "requirement": "a more intentional, memorable, and complete product",
+   "steps": [
+    {
+     "eval": "(async () => { const nap = (ms) => new Promise((r) => setTimeout(r, ms)); const till = async (f, ms = 90000) => { for (const t = Date.now(); Date.now() - t < ms; await nap(100)) { try { if (f()) return true; } catch {} } throw new Error('never: ' + f); }; await till(() => window.patrol && document.querySelector('[data-a=new]')); document.querySelector('[data-a=new]').click(); await till(() => window.patrol.game.p.active && window.patrol.kit().loaded); await nap(600); window.__open = { quiet: !!document.querySelector('.hud.quiet'), chapter: !!document.querySelector('.chapter'), radio: (document.querySelector('.radio') || {}).textContent || '' }; window.patrol.game.missionInteract('pet'); window.patrol.game.p.active.step = 1; await till(() => document.querySelector('.chapter')); return true; })()"
+    },
+    {
+     "assert": "window.__open.quiet && !window.__open.chapter && !/Kessel Patrol/.test(window.__open.radio)",
+     "name": "no card, no call and no instruments before Koda"
+    },
+    {
+     "assert": "!document.querySelector('.hud.quiet')",
+     "name": "the instruments come up with the call"
+    },
+    {
+     "expect": ".radio",
+     "text": "ski school",
+     "name": "the ski school is on the radio"
+    }
+   ]
+  },
+  {
+   "name": "What people send up hangs on the wall by the lodge door",
+   "requirement": "visual storytelling",
+   "steps": [
+    {
+     "eval": "(async () => { const nap = (ms) => new Promise((r) => setTimeout(r, ms)); const till = async (f, ms = 90000) => { for (const t = Date.now(); Date.now() - t < ms; await nap(100)) { try { if (f()) return true; } catch {} } throw new Error('never: ' + f); }; await till(() => window.patrol && document.querySelector('[data-a=new]')); document.querySelector('[data-a=new]').click(); await till(() => window.patrol.game.p.active && window.patrol.kit().loaded); const g = window.patrol.game; g.skipIntro(); window.patrol.closePanel(); g.p.completed.intro = 1; window.patrol.teleport(357, 295, 1.2); await till(() => g.look); return true; })()"
+    },
+    {
+     "expect": ".place",
+     "text": "Mia",
+     "name": "the caption says who it is from"
+    },
+    {
+     "assert": "window.patrol.game.station.keepsakes.group.visible && window.patrol.game.wall.things.includes('drawing')",
+     "name": "Mia's drawing is up"
+    }
+   ]
   }
  ]
 }
