@@ -64,7 +64,12 @@ def captures():
         for s in meta["shots"]:
             src = os.path.join(SHOTS, s["name"] + ".png")
             Image.open(src).convert("RGB").save(os.path.join(CAPS, s["name"] + ".jpg"), quality=86, optimize=True, progressive=True)
-        json.dump(meta, open(os.path.join(CAPS, "shots.json"), "w"), indent=1)
+        # a partial re-take (capture.mjs ... name,name) keeps the record of the captures it did not touch
+        rec = os.path.join(CAPS, "shots.json")
+        new = {s["name"]: s for s in meta["shots"]}
+        old = json.load(open(rec))["shots"] if os.path.exists(rec) else []
+        meta["shots"] = [new.pop(s["name"], s) for s in old] + list(new.values())
+        json.dump(meta, open(rec, "w"), indent=1)
     meta = json.load(open(os.path.join(CAPS, "shots.json")))
     # derived crops, all from captures: the in-game wordmark and the emblem without its square field
     title = Image.open(os.path.join(CAPS, "ui-title.jpg"))
