@@ -542,6 +542,36 @@ check('controls', 'Pause', 'Settings returns to the pause menu and Resume closes
   check('player_experience', T, 'standing still on skis: the lesson says how to get moving', skate.ok, skate.v);
   await shot('lesson-skate');
   const speed = () => P((p) => Math.hypot(p.game.skis.vx, p.game.skis.vz)) as Promise<number>;
+  // run as a player would: point the skis down the fall line (A and D) and push off (W) until the lesson
+  // comes up. A skier left across the slope does not roll by themselves (the edges hold), and skating alone
+  // tops out below the stop and jump lessons' speeds, so only a run down the hill brings them up
+  const fallError = () =>
+    P((p) => {
+      const g = p.game.skis;
+      const n = p.game.terrain.normal(g.x, g.z);
+      const want = Math.atan2(-n.x, -n.z);
+      return Math.atan2(Math.sin(want - g.yaw), Math.cos(want - g.yaw));
+    }) as Promise<number>;
+  const runDown = async (lesson: string) => {
+    counts.realInputs++;
+    counts.holds++;
+    await page.keyboard.down('KeyW');
+    const from = Date.now();
+    let v = await lessons();
+    let stood = 0;
+    while (v.up !== lesson && Date.now() - from < 60000) {
+      const e = await fallError();
+      // D turns right (the heading's angle falls), A left
+      // (nose to a tree: round it, not into it)
+      stood = (await speed()) < 1 ? stood + 1 : 0;
+      if (stood > 4) await tap('KeyD', 900);
+      else if (Math.abs(e) > 0.35) await tap(e < 0 ? 'KeyD' : 'KeyA', 250);
+      else await sleep(250);
+      v = await lessons();
+    }
+    await page.keyboard.up('KeyW');
+    return { ok: v.up === lesson, v };
+  };
   // push off (W) until the carve lesson comes up, then carve it (A and D by turn)
   counts.realInputs++;
   await page.keyboard.down('KeyW');
@@ -551,8 +581,8 @@ check('controls', 'Pause', 'Settings returns to the pause menu and Resume closes
   for (let i = 0; i < 16 && !(await lessons()).seen.includes('ski-carve'); i++) await tap(i % 2 ? 'KeyA' : 'KeyD', 900);
   check('controls', T, 'carving turns (A and D) learns the carve', (await lessons()).seen.includes('ski-carve'));
   // faster still: the hockey stop, held (S) until the skier stops
-  const stopUp = await until(lessons, (l) => l.up === 'ski-stop' || l.seen.includes('ski-stop'), 60000);
-  check('player_experience', T, 'faster still: the hockey stop lesson', stopUp.ok && stopUp.v.up === 'ski-stop', { up: stopUp.v.up, speed: +(await speed()).toFixed(1) });
+  const stopUp = await runDown('ski-stop');
+  check('player_experience', T, 'faster still: the hockey stop lesson', stopUp.ok, { up: stopUp.v.up, speed: +(await speed()).toFixed(1) });
   await shot('lesson-stop');
   counts.realInputs++;
   counts.holds++;
@@ -560,36 +590,16 @@ check('controls', 'Pause', 'Settings returns to the pause menu and Resume closes
   const stopped = await until(lessons, (l) => l.seen.includes('ski-stop'), 120000);
   await page.keyboard.up('KeyS');
   check('controls', T, 'holding S stops the skier on the steep (a full hockey stop on the keys)', stopped.ok, { speed: +(await speed()).toFixed(1) });
-  // run again as a player would: point the skis down the fall line (A and D) and push off (W). A skier
-  // stopped across the slope does not roll by themselves (the edges hold), and skating alone tops out
-  // below the jump lesson's 5 m/s, so only a run down the hill brings it up
-  const fallError = () =>
-    P((p) => {
-      const g = p.game.skis;
-      const n = p.game.terrain.normal(g.x, g.z);
-      const want = Math.atan2(-n.x, -n.z);
-      return Math.atan2(Math.sin(want - g.yaw), Math.cos(want - g.yaw));
-    }) as Promise<number>;
-  counts.realInputs++;
-  counts.holds++;
-  await page.keyboard.down('KeyW');
-  const t0Run = Date.now();
-  let jumpUp = { ok: false, v: await lessons() };
-  while (Date.now() - t0Run < 60000) {
-    jumpUp.v = await lessons();
-    if (jumpUp.v.up === 'ski-jump') break;
-    const e = await fallError();
-    // D turns right (the heading's angle falls), A left
-    if (Math.abs(e) > 0.35) await tap(e < 0 ? 'KeyD' : 'KeyA', 250);
-    else await sleep(250);
-  }
-  await page.keyboard.up('KeyW');
-  jumpUp.ok = jumpUp.v.up === 'ski-jump';
+  const jumpUp = await runDown('ski-jump');
   check('player_experience', T, 'running again down the fall line: the jump lesson, pointing at JUMP', jumpUp.ok, { ...jumpUp.v, speed: +(await speed()).toFixed(1) });
   await shot('lesson-jump');
   await tap('Space', 700);
   const jumped = await until(lessons, (l) => l.seen.includes('ski-jump'), 10000);
   check('controls', T, 'a crouch and a pop learns the jump', jumped.ok);
+  // (skating is learned by 30 m on skis: ski on if this run was shorter)
+  await page.keyboard.down('KeyW');
+  await until(lessons, (l) => l.seen.includes('ski-skate'), 30000);
+  await page.keyboard.up('KeyW');
   await lessonsReached('player_experience', T, 'every ski lesson reached on a first run', ['ski-skate', 'ski-carve', 'ski-stop', 'ski-jump']);
   // the same switch as the tutorial: skipped, no lessons, ever
   await P((p) => {
