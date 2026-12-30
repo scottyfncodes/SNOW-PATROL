@@ -161,6 +161,15 @@ async function act(label: string | RegExp, group: string, holdSeconds = 0): Prom
   await sleep(300);
   return done.ok;
 }
+/**
+ * X, and on foot before anything else: teleport() moves whatever you are on, so on a slow frame a jump to
+ * the clinic door would take the sled along and leave it wedged against the wall.
+ */
+async function getOff(group: string) {
+  await tap('KeyX');
+  const off = await until(G, (s) => s.mode === 'foot', 10000);
+  if (!off.ok) check('controls', group, 'X gets off', false, { mode: off.v.mode });
+}
 async function click(sel: string, group: string, what: string) {
   const el = page.locator(sel).first();
   try {
@@ -314,7 +323,7 @@ check('controls', 'Pause', 'Settings returns to the pause menu and Resume closes
   const trk = def.steps[3] as { start: { x: number; z: number }; trail: { x: number; z: number }[]; at: { x: number; z: number } };
   await travel(trk.start.x, trk.start.z + 8, Math.PI);
   check('core_gameplay', T, 'step 3: ride up Main Street to the ski school', (await stepIs(id, 3)).ok);
-  await tap('KeyX');
+  await getOff(T);
   await travel(trk.start.x + 1, trk.start.z + 1, 0);
   await act('Give Koda the scent', T, 0.8);
   await shot('intro-track');
@@ -331,7 +340,7 @@ check('controls', 'Pause', 'Settings returns to the pause menu and Resume closes
   const clinic = def.steps[6] as { at: { x: number; z: number } };
   await travel(clinic.at.x - 4, clinic.at.z, 0);
   check('core_gameplay', T, 'step 7: take Mia to the clinic', (await stepIs(id, 7)).ok);
-  await tap('KeyX');
+  await getOff(T);
   await travel(clinic.at.x + 0.5, clinic.at.z, 0, false);
   await act('Hand over', T, 0.6);
   // Mia walks from the sled into the clinic before the card opens
@@ -696,7 +705,7 @@ check('controls', 'Pause', 'Settings returns to the pause menu and Resume closes
   const clinic = (def.steps[4] as { at: { x: number; z: number } }).at;
   await travel(clinic.x - 4, clinic.z, 0);
   check('core_gameplay', T, 'step 5: take Nils down to the clinic on the sled', (await stepIs(id, 5)).ok);
-  await tap('KeyX');
+  await getOff(T);
   await travel(clinic.x + 0.5, clinic.z, 0, false);
   await act('Hand over', T, 0.6);
   // Nils walks from the sled into the clinic before the card opens
@@ -727,7 +736,7 @@ check('controls', 'Pause', 'Settings returns to the pause menu and Resume closes
   const greta = (sup.steps[3] as { at: { x: number; z: number } }).at;
   await travel(kettle.x - 4, kettle.z - 4, 0);
   check('core_gameplay', T, 'step 3: ride down to the Kettle', (await stepIs(id, 3)).ok);
-  await tap('KeyX');
+  await getOff(T);
   await travel(greta.x + 1, greta.z + 1, 0, false);
   await act('Unload', T, 1);
   await finish(id, before, t0);
@@ -954,7 +963,7 @@ check('controls', 'Pause', 'Settings returns to the pause menu and Resume closes
   const kettle = (def.steps[1] as { at: { x: number; z: number } }).at;
   await travel(kettle.x - 4, kettle.z - 4, 0);
   check('core_gameplay', T, 'step 2: ride down to the Kettle', (await stepIs(id, 2)).ok);
-  await tap('KeyX');
+  await getOff(T);
   await travel(GRETA_SCARF.x + 1, GRETA_SCARF.z + 1, 0);
   await act('Give Koda the scent', T, 0.8);
   const trk = def.steps[2] as { trail: { x: number; z: number }[]; at: { x: number; z: number } };
@@ -973,7 +982,7 @@ check('controls', 'Pause', 'Settings returns to the pause menu and Resume closes
   const clinic = (def.steps[5] as { at: { x: number; z: number } }).at;
   await travel(clinic.x - 4, clinic.z, 0);
   check('core_gameplay', T, 'step 6: take Greta down to the clinic on the sled', (await stepIs(id, 6)).ok);
-  await tap('KeyX');
+  await getOff(T);
   await travel(clinic.x + 0.5, clinic.z, 0, false);
   await act('Hand over', T, 0.6);
   await sleep(600);
