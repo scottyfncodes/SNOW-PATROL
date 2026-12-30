@@ -79,6 +79,8 @@ export class StationView {
   private baseKennel: THREE.Object3D;
   private rooms: Room[] = [];
   readonly keepsakes = new KeepsakeWall();
+  /** dark timber just outside the lodge, so no daylight shows between its logs while the roof is on (snug) */
+  private readonly lagging = new THREE.Mesh(new THREE.BoxGeometry(LODGE.w + 2.4, 12, LODGE.d + 2.4), new THREE.MeshBasicMaterial({ color: 0x2b1b16, side: THREE.BackSide }));
   readonly fireLight: THREE.PointLight;
   private fire: THREE.Mesh[] = [];
   private windows: THREE.MeshLambertMaterial;
@@ -149,6 +151,9 @@ export class StationView {
       if (inside) bakeInPlace(inside, [...this.fire, ...[...this.badgePins.values()].filter((p) => isUnder(p, inside))], vc);
       bakeInPlace(r.group, keep, vc);
     }
+    this.lagging.position.set(LODGE.x, this.y + 4, LODGE.z);
+    this.lagging.visible = false;
+    this.group.add(this.lagging);
     // what people have sent up hangs inside the door wall, and goes with it in the cut-away
     this.keepsakes.group.position.set(LODGE.w / 2 - 0.32, 0.25, 3.3);
     this.rooms[0].walls.find((w) => w.nx === 1)!.obj.add(this.keepsakes.group);
@@ -831,11 +836,18 @@ export class StationView {
 
   /**
    * Cut away the roof (and the walls on the camera's side) of the room you are standing in,
-   * so you can see yourself inside.
+   * so you can see yourself inside. `snug`: the camera is held low in the lodge itself, and the whole of
+   * it stays up: a room with a fire in it.
    */
-  cutaway(px: number, pz: number, cam: THREE.Vector3) {
+  cutaway(px: number, pz: number, cam: THREE.Vector3, snug = false) {
+    this.lagging.visible = snug;
     for (const r of this.rooms) {
       const lodge = r === this.rooms[0];
+      if (lodge && snug) {
+        r.roof.visible = true;
+        for (const w of r.walls) w.obj.visible = true;
+        continue;
+      }
       // the lodge's cutaway reaches out over the porch
       const dx = px - r.x;
       const playerIn = (lodge ? dx > -LODGE.w / 2 - 0.6 && dx < LODGE.w / 2 + 3.4 : Math.abs(dx) < GARAGE.w / 2 + 0.6) && Math.abs(pz - r.z) < (lodge ? LODGE.d : GARAGE.d) / 2 + 0.6;

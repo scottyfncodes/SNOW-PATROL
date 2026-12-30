@@ -18,7 +18,7 @@ after a job, did not yet say any of that.
 
 **What changed: someone is here because you brought them home**
 
-1. It opens on Koda by the fire, with one button and nothing else on the screen. The call comes in once he has had his good morning.
+1. It opens on Koda by the fire, roof on, with one button and nothing else on the screen. The call comes in once he has had his good morning.
 2. The first ride goes up Main Street, through the village, to a class that is waiting for her. Mia's hat is on the post; she is
    bareheaded until you give it back, and the next time you pass she is in line with the others.
 3. The wall inside the lodge door is bare on the first morning. Mia's drawing goes up first, then the glove, the mug, the scarf.

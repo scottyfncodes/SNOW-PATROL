@@ -22,7 +22,7 @@ export interface SchoolState {
   step: number;
   /** Koda has had the scent: Vince has the beanie */
   tracking: boolean;
-  /** lessons are over for the day (night, or the storm) */
+  /** nobody to be seen: lessons are over for the day (night, or the storm), or you are indoors */
   shut: boolean;
 }
 
@@ -31,8 +31,8 @@ export const MIA_JACKET = 0xd8382a;
 /** how near you come before they wave, and how long before they would again (s) */
 const HAIL = 34;
 const HAIL_AGAIN = 14;
-/** past this they are too small to see (m) */
-const FAR = 190;
+/** past this they are too small to make out (m) */
+const FAR = 90;
 
 const faceTo = (g: THREE.Object3D, x: number, z: number) => Math.atan2(-(x - g.position.x), -(z - g.position.z));
 
@@ -48,7 +48,8 @@ export class SkiSchool {
   private bolt = 0;
   private hailT = 0;
 
-  constructor(private terrain: Terrain) {
+  /** `model`: the villagers' own (rs_villager); without it they are code-built, like everyone else */
+  constructor(private terrain: Terrain, model?: THREE.Object3D) {
     const at = (x: number, z: number) => terrain.height(x, z);
     const X = SKI_SCHOOL.x;
     const Z = SKI_SCHOOL.z;
@@ -100,6 +101,7 @@ export class SkiSchool {
     this.group.add(this.beanie);
 
     const stand = (m: PatrollerMesh, x: number, z: number) => {
+      m.useModel(model);
       m.group.position.set(x, at(x, z), z);
       this.people.add(m.group);
       return m;

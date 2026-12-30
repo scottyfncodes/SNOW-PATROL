@@ -124,6 +124,8 @@ const HEARTHSIDE = {
   at: { x: LODGE.x - 4.8, y: 0.62, z: LODGE.z + 2.35 },
   eye: { x: LODGE.x - 1.3, y: 0.95, z: LODGE.z + 4.4 },
 };
+/** from there to past the furthest corner of the lodge (m) */
+const SNUG_REACH = 20;
 /** what Vince says as Koda takes the scent */
 const FIND_LINE: Record<string, string> = { intro: 'Koda, find Mia. Find her!', pepper: 'Koda, find Pepper. Gently.', [FINALE_ID]: 'Koda, find Greta. Find her!' };
 
@@ -197,12 +199,14 @@ export class Game {
   /** the find (Koda reaching the one he tracked): the shot and how long it has held; null otherwise */
   private find: { t: number; shot: FindShot; who: { x: number; z: number }; held: boolean } | null = null;
   /** a held view in the lodge (Koda on the first morning; something new on the wall): any move ends it */
-  private look: { t: number; secs: number; at: { x: number; y: number; z: number }; eye: { x: number; y: number; z: number }; /** you came in with the stick pushed: only a fresh push ends it */ held?: boolean } | null = null;
+  private look: { t: number; secs: number; at: { x: number; y: number; z: number }; eye: { x: number; y: number; z: number }; /** you came in with the stick pushed: only a fresh push ends it */ held?: boolean; /** the roof stays on */ snug?: boolean } | null = null;
   /** seconds until the season's first call comes in (0: it is not waiting) */
   private callIn = 0;
   /** what the wall by the lodge door had on it when you last looked */
   private wall: Wall = { things: [], cards: 0 };
   private school!: SkiSchool;
+  /** what everyone who is not Vince is made from (undefined: they are code-built) */
+  private personModel: THREE.Object3D | undefined;
   /** the rides between jobs: when a small moment happens (journey.ts), and staging it */
   private journey: JourneyState = newJourney((Math.random() * 2 ** 31) | 0);
   private moments!: JourneyStage;
@@ -365,10 +369,11 @@ export class Game {
     this.markers = new Markers(this.terrain);
     this.avView = new AvalancheView();
     this.props = new MissionProps(this.terrain, models);
-    this.school = new SkiSchool(this.terrain);
     this.pepperHeld = catMesh(models.rs_cat);
     this.modelled.villagers = this.props.usePeople(models.rs_villager, models.rs_patroller);
     this.modelled.outfits = !!models.rs_villager && this.modelled.villagers;
+    this.personModel = this.modelled.villagers ? (models.rs_villager ?? models.rs_patroller) : undefined;
+    this.school = new SkiSchool(this.terrain, this.personModel);
     this.modelled.props = PROP_IDS.every((id) => models[id]);
     this.modelled.lift = this.world.liftModelled;
     this.particles = new Particles(this.rig.quality.tier === 'low' ? 1600 : 2600);
@@ -719,7 +724,7 @@ export class Game {
     this.dog.yaw = faceYaw(k.koda.x, k.koda.z, k.eye.x, k.eye.z);
     this.dog.mode = 'stay';
     this.hud.quiet(true);
-    this.look = { t: 0, secs: Infinity, at: k.at, eye: k.eye };
+    this.look = { t: 0, secs: Infinity, at: k.at, eye: k.eye, snug: true };
   }
 
   /** The first call of the season, once Koda has had his good morning. */
@@ -1238,6 +1243,7 @@ export class Game {
     if (sub && sub.kind === 'skier') {
       if (!this.caller) {
         this.caller = new PatrollerMesh(true, { hair: 0x5a3a26, long: true });
+        this.caller.useModel(this.personModel);
         this.rig.scene.add(this.caller.group);
       }
       const c = this.caller;
@@ -2272,7 +2278,10 @@ export class Game {
     const inside = this.mode === 'foot' && (inLodge(px, pz) || inGarage(px, pz));
     this.indoors += ((inside ? 1 : 0) - this.indoors) * Math.min(1, dt * 4);
     if (this.watching <= 0) this.cam.setMode(inside ? 'indoor' : this.mode === 'foot' ? 'foot' : this.mode);
-    this.station.cutaway(px, pz, this.rig.camera.position);
+    const snug = !!this.look?.snug;
+    this.station.cutaway(px, pz, this.rig.camera.position, snug);
+    // with the roof on there is no valley to be seen: nothing past the walls is drawn
+    this.rig.reach(snug ? SNUG_REACH : undefined);
 
     // camera
     this.cam.portrait = THREE.MathUtils.clamp((1 - this.rig.camera.aspect) / 0.5, 0, 1);
@@ -3505,7 +3514,7 @@ export class Game {
     this.props.greta.animate('idle', 0, 0, 0, dt);
     {
       const at = this.pos2();
-      this.school.update(dt, { x: at.x, z: at.z, step: r?.id === 'intro' ? r.step : -1, tracking: !!r?.tracking, shut: this.rig.night > 0.6 || r?.id === FINALE_ID });
+      this.school.update(dt, { x: at.x, z: at.z, step: r?.id === 'intro' ? r.step : -1, tracking: !!r?.tracking, shut: this.rig.night > 0.6 || r?.id === FINALE_ID || this.indoorsNow() });
     }
     if (this.props.driver.group.visible) this.props.driver.animate('idle', 0, 0, 0, dt);
     // Koda
