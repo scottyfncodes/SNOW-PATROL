@@ -2,6 +2,7 @@ import { fbm2, mulberry32 } from '../sim/noise';
 import { pathDistance, type PathHit, type Vec2 } from '../sim/geom';
 import { BEFORE, BOWL, DISTRICTS, DOWNHILL_LIFT, GROVES, JUMPS, LAKE, LIFT, PADS, ROPE_TOW, VILLAGE, WORLD_HALF, type Jump, type Pad } from './places';
 import { bowlMask, type Terrain } from './terrain';
+import { INTRO, MISSIONS } from '../missions/catalog';
 import { ZONES } from '../missions/control';
 
 export interface Tree {
@@ -65,6 +66,23 @@ export function offRuns(t: Terrain, x: number, z: number): boolean {
     if (_hit.d < w) return false;
   }
   return true;
+}
+
+/** the scent trails Koda leads along: a spruce on one stops him, or whoever is following him */
+const trails = () => [INTRO, ...MISSIONS].flatMap((m) => m.steps.flatMap((s) => (s.kind === 'track' ? [s.trail] : [])));
+
+/** How far a point is from the nearest scent trail (m). */
+function trailDistance(lines: { x: number; z: number }[][], x: number, z: number): number {
+  let best = Infinity;
+  for (const l of lines)
+    for (let i = 1; i < l.length; i++) {
+      const a = l[i - 1];
+      const dx = l[i].x - a.x;
+      const dz = l[i].z - a.z;
+      const u = Math.max(0, Math.min(1, ((x - a.x) * dx + (z - a.z) * dz) / (dx * dx + dz * dz || 1)));
+      best = Math.min(best, Math.hypot(x - a.x - dx * u, z - a.z - dz * u));
+    }
+  return best;
 }
 
 /** Is a point clear of anything a tree must not stand on? (`pads`, `jumps`: as the forest was planted, by default as now) */
@@ -145,9 +163,10 @@ export function layForest(ground: Terrain, density = 1): Tree[] {
         out.push({ x: px, z: pz, y: t.height(px, pz), h, r: 0.35 + h * 0.025, rot: rng() * Math.PI * 2, snow: 0.7 + rng() * 0.3 });
       }
   }
-  // the Tannberg side's avalanche paths are open ground (taken out after planting, so the rest of the
-  // forest stands exactly where it did)
-  return out.filter((tr) => !inAvalanchePath(t, tr.x, tr.z));
+  const lines = trails();
+  // the Tannberg side's avalanche paths are open ground, and so are the scent trails (taken out after
+  // planting, so the rest of the forest stands exactly where it did)
+  return out.filter((tr) => !inAvalanchePath(t, tr.x, tr.z) && trailDistance(lines, tr.x, tr.z) > tr.r + 1.5);
 }
 
 /** A spatial hash of tree trunks, for collisions. */

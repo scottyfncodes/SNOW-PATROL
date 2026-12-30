@@ -101,7 +101,16 @@ canvas#view {
   pointer-events: auto;
 }
 /* the HUD layer itself lets touches through to the game; only its controls catch them */
-#ui > .hud {
+#ui > .hud,
+#ui > .chapter {
+  pointer-events: none;
+}
+/* the opening, before the first call: nothing on screen but Koda and the one button that reaches him */
+.hud :is(.task, .compass, .wp-dist, .strip, .mapbtn, .side) {
+  transition: opacity 0.5s ease;
+}
+.hud.quiet :is(.task, .compass, .wp-dist, .strip, .mapbtn, .side) {
+  opacity: 0;
   pointer-events: none;
 }
 button {
@@ -2215,6 +2224,10 @@ input.vol:focus-visible {
   border: 1.5px solid rgba(74, 35, 48, 0.7);
 }
 @media (max-width: 520px) {
+  /* below the radio, so the call and its card are never printed over each other */
+  .chapter {
+    padding-top: calc(164px + var(--safe-t));
+  }
   .chapter .frame {
     padding: 40px 32px;
   }

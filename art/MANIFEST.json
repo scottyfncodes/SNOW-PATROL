@@ -1170,29 +1170,29 @@
   },
   {
    "path": "kessel-art-bible.pdf",
-   "bytes": 8308699,
+   "bytes": 8586217,
    "tools": "DesignCraft layout and PDF export (Playwright captures of the game, colour tokens from the code)",
    "status": "shipped",
    "notes": "The art bible, edition 2: the canonical visual reference, 20 pages. Built by art/bible/build_bible.py from art/bible/captures (capture.mjs) and art/bible/tokens.json (tokens.ts); fonts pinned in art/bible/fonts.json; review in art/bible/QA.md. Supersedes edition 1 (dark slate).",
-   "sha256": "3196d9ea6dc059e571eefe95f5c56f3d552182625680d9f8178e77770a030166"
+   "sha256": "6c7bd37ee5ac2edfad41e13304d08e675e508be61a7d1fd64c31794c33b9ea7f"
   },
   {
    "path": "bible/kessel-art-bible.designcraft",
-   "bytes": 5002185,
+   "bytes": 5142726,
    "tools": "DesignCraft",
    "status": "source",
    "notes": "The editable layout of the art bible (open beside a Document Fonts folder holding the fonts in art/bible/fonts.json)",
-   "sha256": "69f37ba9a3b88374afdcbd39b3d3f97d2ece638e88b2b1f1f3fd0583c4d6cd12"
+   "sha256": "b78708813c838d925b7ee0f76352e5efb72e628dd5f5341a4e89ef5d4fa09c68"
   },
   {
    "path": "bible/qa-contact-sheet.jpg",
-   "bytes": 697691,
+   "bytes": 698794,
    "tools": "Poppler pdftoppm + Pillow",
    "status": "source",
    "notes": "Every page of art/kessel-art-bible.pdf as Poppler renders it: the evidence for art/bible/QA.md",
-   "sha256": "f68dd3ec5304dfdeee2535c628c837990eeeb69a6ce3411cb216481a22b48a11"
+   "sha256": "b5db513bdb5bfa1f2ef8b3df0fc0be4bbb32c11d24cc1ac4289a6dab612166e4"
   }
  ],
  "files": 150,
- "updated": "2026-12-28T03:11:47Z"
+ "updated": "2026-12-30T12:23:08Z"
 }

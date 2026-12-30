@@ -174,7 +174,7 @@ export function interactables(r: MissionRun): Interactable[] {
       return r.tracking ? [] : [{ id: 'scent', x: s.start.x, z: s.start.z, radius: 4.5, action: 'Give Koda the scent', hold: 0.8, onFoot: true }];
     case 'carry': {
       const sub = def.subject!;
-      return [{ id: 'board', x: sub.x, z: sub.z, radius: 8, action: `Help ${sub.name} on`, hold: 1.2, onFoot: false, onSled: true }];
+      return [{ id: 'board', x: sub.x, z: sub.z, radius: SLED_NEAR, action: `Help ${sub.name} on`, hold: 1.2, onFoot: false, onSled: true }];
     }
     default:
       return [];
@@ -239,11 +239,14 @@ export function fire(r: MissionRun): RunEvent[] {
   return out;
 }
 
+/** how close the sled has to be to lift someone onto it (m) */
+const SLED_NEAR = 8;
+
 /**
  * Where the nav arrow points. Some targets move (the dog, the sled): those come back as a keyword
  * for the game to resolve.
  */
-export function navTarget(r: MissionRun, snap: { x: number; z: number }): Target | 'dog' | 'sled' | 'heli' | null {
+export function navTarget(r: MissionRun, snap: { x: number; z: number; /** where the sled was left, when you are on foot */ sled?: { x: number; z: number } }): Target | 'dog' | 'sled' | 'heli' | null {
   const s = currentStep(r);
   if (!s) return null;
   switch (s.kind) {
@@ -275,6 +278,8 @@ export function navTarget(r: MissionRun, snap: { x: number; z: number }): Target
       return r.tracking ? 'dog' : s.start;
     case 'carry': {
       const sub = mission(r.id).subject!;
+      // on foot, the sled still where you left it: that is what to go and get
+      if (snap.sled && Math.hypot(snap.sled.x - sub.x, snap.sled.z - sub.z) > SLED_NEAR) return 'sled';
       return { x: sub.x, z: sub.z, label: sub.name };
     }
     default:

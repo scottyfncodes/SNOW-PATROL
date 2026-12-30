@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { MISSIONS, mission } from '../src/missions/catalog';
+import { layForest } from '../src/world/forest';
 import { buildColliders } from '../src/world/station';
+import { getTerrain } from '../src/world/terrain';
 
 // Koda leads along an authored scent trail and stops at anything solid in the way (a wall, a gate's rope):
 // a trail that crosses one leaves him sniffing at it for ever and the mission cannot be finished. Checked
@@ -30,5 +32,23 @@ describe('scent trails', () => {
         }
       }
       expect(blocked).toEqual([]);
+    });
+
+  // a spruce on the line stops the one following him just as well (one stood four metres short of Mia)
+  for (const density of [1, 0.5])
+    it(`no tree stands on a trail (forest density ${density})`, () => {
+      const trees = layForest(getTerrain(), density);
+      const hit: string[] = [];
+      for (const { id, s } of tracks)
+        for (let i = 0; i < s.trail.length - 1; i++) {
+          const a = s.trail[i];
+          const b = s.trail[i + 1];
+          const l2 = (b.x - a.x) ** 2 + (b.z - a.z) ** 2;
+          for (const t of trees) {
+            const u = Math.max(0, Math.min(1, ((t.x - a.x) * (b.x - a.x) + (t.z - a.z) * (b.z - a.z)) / l2));
+            if (Math.hypot(a.x + (b.x - a.x) * u - t.x, a.z + (b.z - a.z) * u - t.z) < t.r + 0.5) hit.push(`${id}: ${t.x.toFixed(1)},${t.z.toFixed(1)}`);
+          }
+        }
+      expect(hit).toEqual([]);
     });
 });

@@ -37,6 +37,7 @@ import { Snowpack, simulateRelease, STORY_LOADED } from '../missions/avalanche';
 import { FAMILY_LABEL, FINALE_ID, isControl, mission, MISSIONS, slopeList, type MissionDef, type Vehicle } from '../missions/catalog';
 import { currentStep, fire, fireState, interact, interactables, navTarget, newRun, stepContacts, tickRun, type RunEvent } from '../missions/runner';
 import { BADGES, item, RANKS, type Group } from '../progress/catalog';
+import { KEEPSAKES, newOnWall, wallOf, type Wall } from '../progress/keepsakes';
 import { available, beginLongNight, browserStore, build, buy, checkBowl, complete, seasonSummary, CONTROL_PAY, done, equip, findBadge, firstRun, firstStep, hasUpgrade, loadProfile, newProfile, rank, routeGuided, saveProfile, tickEvents, mixOf, type Profile, type Settings, type Store } from '../progress/profile';
 import { PatrollerMesh, WAVE, type Pose } from '../render/characterMesh';
 import { ForestView } from '../render/forestView';
@@ -53,6 +54,7 @@ import { detectQuality, presetQuality, Rig } from '../render/rig';
 import { SkiSpray } from '../render/skiSpray';
 import { newSki, SKI, stepSkis, type SkiGear, type SkiState } from '../actors/ski';
 import { AutoQuality, skipFrame } from '../render/autoQuality';
+import { BEANIE, MIA_JACKET, SkiSchool } from '../render/skiSchool';
 import { SledMesh } from '../render/sledMesh';
 import { StationView } from '../render/stationView';
 import { findPanes, Lamplight } from '../render/lamplight';
@@ -115,6 +117,15 @@ interface Act {
 const storage = (): Store | null => browserStore();
 
 const UP = new THREE.Vector3(0, 1, 0);
+/** the opening view: Vince and Koda by the fire, where to look and from where (x, z in the world, y above the floor) */
+const HEARTHSIDE = {
+  vince: { x: LODGE.x - 4.75, z: LODGE.z + 1.75 },
+  koda: { x: LODGE.x - 4.9, z: LODGE.z + 2.9 },
+  at: { x: LODGE.x - 4.8, y: 0.62, z: LODGE.z + 2.35 },
+  eye: { x: LODGE.x - 1.3, y: 0.95, z: LODGE.z + 4.4 },
+};
+/** what Vince says as Koda takes the scent */
+const FIND_LINE: Record<string, string> = { intro: 'Koda, find Mia. Find her!', pepper: 'Koda, find Pepper. Gently.', [FINALE_ID]: 'Koda, find Greta. Find her!' };
 
 export class Game {
   private rig!: Rig;
@@ -185,6 +196,13 @@ export class Game {
   private feelTail = 0;
   /** the find (Koda reaching the one he tracked): the shot and how long it has held; null otherwise */
   private find: { t: number; shot: FindShot; who: { x: number; z: number }; held: boolean } | null = null;
+  /** a held view in the lodge (Koda on the first morning; something new on the wall): any move ends it */
+  private look: { t: number; secs: number; at: { x: number; y: number; z: number }; eye: { x: number; y: number; z: number }; /** you came in with the stick pushed: only a fresh push ends it */ held?: boolean } | null = null;
+  /** seconds until the season's first call comes in (0: it is not waiting) */
+  private callIn = 0;
+  /** what the wall by the lodge door had on it when you last looked */
+  private wall: Wall = { things: [], cards: 0 };
+  private school!: SkiSchool;
   /** the rides between jobs: when a small moment happens (journey.ts), and staging it */
   private journey: JourneyState = newJourney((Math.random() * 2 ** 31) | 0);
   private moments!: JourneyStage;
@@ -347,6 +365,7 @@ export class Game {
     this.markers = new Markers(this.terrain);
     this.avView = new AvalancheView();
     this.props = new MissionProps(this.terrain, models);
+    this.school = new SkiSchool(this.terrain);
     this.pepperHeld = catMesh(models.rs_cat);
     this.modelled.villagers = this.props.usePeople(models.rs_villager, models.rs_patroller);
     this.modelled.outfits = !!models.rs_villager && this.modelled.villagers;
@@ -379,7 +398,7 @@ export class Game {
     this.snowfall = new Snowfall(this.rig.quality.snowflakes);
     this.drift = new GroundDrift(this.terrain, this.rig.quality.tier === 'low' ? 380 : 700, this.rig.quality.tier === 'low' ? 36 : 64);
     this.tracks = new Tracks(this.terrain, this.rig.quality.tier === 'low' ? 1400 : 2600);
-    scene.add(this.station.group, this.world.group, this.markers.group, this.avView.group, this.props.group, this.particles.points, this.snowfall.points, this.tracks.mesh, this.drift.group);
+    scene.add(this.station.group, this.world.group, this.markers.group, this.avView.group, this.props.group, this.school.group, this.particles.points, this.snowfall.points, this.tracks.mesh, this.drift.group);
     scene.add(this.player.group, this.dogMesh.group, this.sledMesh.group, this.heliMesh.group, this.contact.group);
     // warm light thrown on the snow by the lit windows (one draw call) and Vince's headlamp
     this.lamps = new Lamplight((x, z) => this.terrain.height(x, z));
@@ -472,6 +491,8 @@ export class Game {
     const p = this.p;
     this.station.setUpgrades(p.upgrades);
     this.station.setBadges(p.badges);
+    this.wall = wallOf(p.completed);
+    this.station.keepsakes.set(this.wall);
     for (const u of UPGRADES) this.solid.setEnabled(u.id, p.upgrades.includes(u.id));
     const e = p.equip;
     const jacket = item(e.jacket);
@@ -607,6 +628,10 @@ export class Game {
     this.watching = 0;
     this.watchSkip = false;
     this.find = null;
+    this.look = null;
+    this.callIn = 0;
+    this.hud.quiet(false);
+    this.school.reset();
     this.moments.clear();
     this.journey = newJourney((Math.random() * 2 ** 31) | 0);
     this.kodaGaze = null;
@@ -649,8 +674,9 @@ export class Game {
       const sp = simulateRelease(this.terrain, p.active.charges.length ? p.active.charges : [...STORY_LOADED], 120, this.bowlLoaded());
       this.pack = sp;
     }
-    if (p.fresh && p.tutorial === 'intro') {
-      // the first patrol: a call straight away, no menus; the coach teaches the controls as they are needed
+    if (p.tutorial === 'intro' && (p.fresh || (p.active?.id === 'intro' && p.active.step === 0))) {
+      // the first patrol: no menus; the coach teaches the controls as they are needed. Left before saying
+      // good morning to Koda, it opens on him again
       p.fresh = false;
       this.startIntro();
     } else if (p.fresh) {
@@ -669,21 +695,52 @@ export class Game {
     return this.p.tutorial === 'intro' && this.p.active?.id === 'intro';
   }
 
+  /** Koda's good morning: the first patrol is on, and the call has not come in yet */
+  private get opening() {
+    return this.introOn && (this.callIn > 0 || this.p.active!.step === 0);
+  }
+
   private startIntro() {
-    const def = mission('intro');
     this.p.active = newRun('intro');
     this.coachSeen.clear();
     this.coachWalked = 0;
     this.coachLooked = false;
+    this.syncMissionVisuals();
+    // the first thing in the game is Koda, by the fire, looking up at you: no card, no call, no
+    // instruments. The day starts once you have said good morning to him (firstCall)
+    const k = HEARTHSIDE;
+    this.walker.x = k.vince.x;
+    this.walker.z = k.vince.z;
+    this.walker.yaw = faceYaw(k.vince.x, k.vince.z, k.koda.x, k.koda.z);
+    this.dog.x = k.koda.x;
+    this.dog.z = k.koda.z;
+    this.dog.yaw = faceYaw(k.koda.x, k.koda.z, k.eye.x, k.eye.z);
+    this.dog.mode = 'stay';
+    this.hud.quiet(true);
+    this.look = { t: 0, secs: Infinity, at: k.at, eye: k.eye };
+  }
+
+  /** The first call of the season, once Koda has had his good morning. */
+  private firstCall() {
+    const def = mission('intro');
+    this.look = null;
+    this.hud.quiet(false);
+    if (this.dog.mode === 'stay') this.dog.mode = 'follow';
+    this.cam.setMode('indoor');
+    this.cam.snapBehind(-Math.PI / 2);
+    this.audio.radio();
     this.hud.chapter('Your first day', def.title, `${FAMILY_LABEL[def.family]} · called in by ${def.from}`, def.family);
     this.hud.radio(def.from, `Kessel Patrol, it's the ski school. ${def.alert}`, 6);
     this.hud.radio('Dispatch', 'Koda heard that. He is ready when you are, Vince.', 3.5);
-    this.syncMissionVisuals();
   }
 
   /** Skip the first patrol: straight to the mission table, and it never comes back. */
   private skipIntro() {
     if (this.p.active?.id === 'intro') this.p.active = null;
+    this.look = null;
+    this.callIn = 0;
+    this.hud.quiet(false);
+    if (this.dog.mode === 'stay') this.dog.mode = 'follow';
     this.p.tutorial = 'skipped';
     this.hud.skipTutorial(false);
     this.hud.coach(null);
@@ -696,7 +753,7 @@ export class Game {
     this.save();
   }
 
-  private callerKid: boolean | null = null;
+  private callerKid: string | null = null;
   private coachSeen = new Set<CoachId>();
   private coachShown = new Map<CoachId, { step: number; t: number }>();
   private coachClock = 0;
@@ -754,10 +811,14 @@ export class Game {
       rideT: this.coachRideT,
       speed: this.speedNow(),
       tracking: r.tracking,
+      toGo: s?.kind === 'track' ? Math.hypot(this.pos2().x - s.start.x, this.pos2().z - s.start.z) : undefined,
       holding: this.holdT > 0 && this.holdId !== 'pet-pose',
     };
     for (const id of ['move', 'look', 'ride', 'follow-road', 'follow'] as CoachId[]) if (!this.coachSeen.has(id) && learned(id, st)) this.coachSeen.add(id);
-    const pr = coach(st, this.coachSeen);
+    // nothing to learn while he is being petted, or while the chapter's card is up
+    let pr = this.callIn > 0 || this.hud.titled ? null : coach(st, this.coachSeen);
+    // the compass's tag hangs where the radio prints: it waits its turn
+    if (pr?.anchor === 'compass' && this.hud.talking) pr = null;
     if (pr && !this.coachShown.has(pr.id)) this.coachShown.set(pr.id, { step: r.step, t: this.coachClock });
     this.hud.coach(pr, st.device === 'touch');
   }
@@ -1174,15 +1235,18 @@ export class Game {
     const sub = call || r?.id === 'intro' ? def?.subject : undefined;
     if (sub && sub.kind === 'skier') {
       if (!this.caller) {
-        this.caller = new PatrollerMesh(true);
+        this.caller = new PatrollerMesh(true, { hair: 0x5a3a26, long: true });
         this.rig.scene.add(this.caller.group);
       }
       const c = this.caller;
-      // Mia is nine, in a red ski-school jacket (her beanie is the one by the park fence); a call's guest is an adult in blue
+      // Mia is nine, in a red ski-school jacket (her beanie is the one on the school's fence); a call's guest is an adult in blue
       const kid = r!.id === 'intro';
-      if (this.callerKid !== kid) {
-        this.callerKid = kid;
-        if (kid) c.setLook(0xd8382a, 0xf3efe6, 'hat-helmet', 0xf3efe6, 0x2f4a5c, 0x7fd3e8, 0x2f7fb8);
+      // bareheaded until Vince has warmed her up and given it back to her
+      const hat = kid && r!.step > aidIndex('intro') ? 'hat-beanie' : 'none';
+      const look = kid ? hat : 'guest';
+      if (this.callerKid !== look) {
+        this.callerKid = look;
+        if (kid) c.setLook(MIA_JACKET, 0xf3efe6, hat, BEANIE, 0xf3efe6, 0x222222, 0);
         else c.setLook(0x2f7fb8, 0xf2c230, 'hat-beanie', 0xd8382a, 0xf3efe6, 0x7fd3e8, 0xf2c230);
         c.setChild(kid);
         c.group.scale.setScalar(kid ? 0.72 : 1);
@@ -1345,6 +1409,7 @@ export class Game {
         return g.rig.scene;
       },
       pos: () => g.pos2(),
+      calm: () => g.introOn,
       mode: () => g.mode,
       speed: () => g.speedNow(),
       get dog() {
@@ -2042,6 +2107,17 @@ export class Game {
       const touched = Math.hypot(mv.x, mv.y) > 0.3 || Math.abs(look.x) + Math.abs(look.y) > 2 || this.input.pressed('btn:action') || this.input.pressed('KeyE') || this.input.pressed('Space');
       if (this.find.t > FIND_SECONDS || (this.find.t > FIND_GRACE && touched)) this.endFind();
     }
+    if (this.look) {
+      // a held view (Koda by the fire, the wall by the door): it is over in its own time, or as soon as you move
+      this.look.t += this.realDt;
+      const push = Math.hypot(this.input.move.x, this.input.move.y) > 0.3;
+      if (!push) this.look.held = false;
+      if (this.look.t > this.look.secs || (this.look.t > FIND_GRACE && !this.callIn && ((push && !this.look.held) || Math.abs(look.x) + Math.abs(look.y) > 2))) this.endLook();
+    }
+    if (this.callIn > 0) {
+      this.callIn = Math.max(0, this.callIn - dt);
+      if (!this.callIn) this.firstCall();
+    }
     if (this.later && !this.panels.open) {
       // the world's clock, like the walk itself: on a slow frame rate a wall-clock timer ran ahead and
       // opened the card (pausing the world) with the patient still in the street
@@ -2067,6 +2143,7 @@ export class Game {
     this.updateAvalanche(dt);
     this.updateInteractions(dt);
     if (!this.bench) {
+      this.updateWall();
       this.updateBadges();
       this.updateEvents(dt);
     }
@@ -2105,6 +2182,7 @@ export class Game {
       (this.lastActId !== null && this.lastActId !== 'pet') ||
       this.watching > 0 ||
       !!this.find ||
+      !!this.look ||
       this.hitStop.running ||
       this.slowT > 0 ||
       (this.pack.fired && !this.pack.done) ||
@@ -2232,9 +2310,17 @@ export class Game {
       this.cam.hold = f.dist;
       // the watch camera looks from its lift above the point: put the point so the eye is at Koda's height
       this.cam.update(dt, this.tmp2.set(f.x, this.terrain.height(f.x, f.z) + FIND_EYE - PROFILE.watch.lift, f.z), f.yaw, 0);
+    } else if (this.look) {
+      this.cam.setMode('watch');
+      const { at, eye, t } = this.look;
+      const fl = this.station.y + 0.25;
+      // a slow push in, a hand's breadth over the whole of it (none with reduced motion)
+      const k = this.cam.reduced ? 0 : 0.05 * (1 - Math.exp(-t / 3));
+      this.rig.camera.position.set(eye.x + (at.x - eye.x) * k, fl + eye.y + (at.y - eye.y) * k, eye.z + (at.z - eye.z) * k);
+      this.rig.camera.lookAt(at.x, fl + at.y, at.z);
     } else {
       this.cam.aloft = !!this.ride?.lift;
-      this.cam.fall = this.mode === 'skis' && !this.ride ? this.snowUp.x * -Math.sin(this.skis.yaw) + this.snowUp.z * -Math.cos(this.skis.yaw) : 0;
+      this.cam.fall = this.ride ? 0 : this.mode === 'skis' ? this.fallAhead(this.skis.yaw) : this.mode === 'sled' ? Math.min(0, this.fallAhead(this.sled.yaw, this.terrain.normal(this.sled.x, this.sled.z))) : 0;
       this.cam.bank = this.mode === 'skis' ? this.skis.lean : 0;
       this.cam.update(dt, pos, this.headingNow(), this.speedNow());
     }
@@ -2270,6 +2356,39 @@ export class Game {
     this.updateAudio(this.realDt);
     this.saveT += dt;
     if (this.saveT > 12) this.save();
+  }
+
+  /** how steeply the ground falls away the way you face (sine; uphill is negative) */
+  private fallAhead(yaw: number, up: { x: number; z: number } = this.snowUp): number {
+    return up.x * -Math.sin(yaw) + up.z * -Math.cos(yaw);
+  }
+
+  /** Coming in from the cold to something new on the wall by the door: a look at it, and who it is from. */
+  private updateWall() {
+    const inside = this.mode === 'foot' && inLodge(this.walker.x, this.walker.z);
+    if (!inside || this.walker.x > LODGE.x + LODGE.w / 2 - 2.2 || this.look || this.find) return;
+    const now = wallOf(this.p.completed);
+    const id = newOnWall(this.wall, now);
+    if (now.cards === this.wall.cards && !id) return;
+    this.wall = now;
+    this.station.keepsakes.set(now);
+    if (!id) return;
+    const k = KEEPSAKES.find((q) => q.id === id)!;
+    // from a step inside the door, looking along at it, with the caption over its head
+    const s = this.station.keepsakes.spot(id);
+    const z = LODGE.z + this.station.keepsakes.group.position.z + s.z;
+    const m = this.input.move;
+    this.look = { t: 0, secs: 4.2, at: { x: LODGE.x + 7.6, y: s.y + 0.42, z }, eye: { x: LODGE.x + 4.1, y: s.y + 0.25, z: z - 0.7 }, held: Math.hypot(m.x, m.y) > 0.3 };
+    this.hud.quiet(true);
+    this.audio.chime();
+    this.hud.place(k.name, k.line, 4.2);
+  }
+
+  private endLook() {
+    this.look = null;
+    this.hud.quiet(false);
+    this.cam.setMode(this.indoorsNow() ? 'indoor' : 'foot');
+    this.cam.snapBehind(this.headingNow());
   }
 
   private headingNow(): number {
@@ -2646,7 +2765,8 @@ export class Game {
             this.rescueBase = this.ops.burials;
             this.ops.triggered(controlZone('Z2'), 2);
           }
-          this.hud.toast('Objective done', 'good', 1.6);
+          if (!this.opening) this.hud.toast('Objective done', 'good', 1.6);
+          if (r.id === 'intro' && s.kind === 'track') this.hud.radio('Ski school', 'Over here! She was right behind us. That is her hat, on the post.', 4);
           if (s.kind === 'scan') this.hud.radio('Scanner', 'Scanner on. Point the nose at each slope, close and low, and hold it there.', 5);
           if (s.kind === 'fire') {
             this.audio.warning();
@@ -2690,7 +2810,7 @@ export class Game {
           break;
         case 'track':
           this.audio.whine();
-          this.hud.radio('Vince', r.id === FINALE_ID ? 'Koda, find Greta. Find her!' : 'Koda, find him. Find!', 2.5);
+          this.hud.radio('Vince', FIND_LINE[r.id] ?? 'Koda, find him. Find!', 2.5);
           {
             const s = currentStep(r);
             if (s?.kind === 'track') startTrack(this.dog, s.trail);
@@ -2749,7 +2869,7 @@ export class Game {
       this.p.tutorial = 'done';
       this.hud.coach(null);
       this.hud.skipTutorial(false);
-      extra = 'Every job on the mountain works like this one: the call, the ride, Koda, the people. The mission table in the lodge holds the rest of the season.';
+      extra = 'Every job on the mountain works like this one: the call, the ride, Koda, the people. Mia is drawing you something. Look for it on the wall by the lodge door.';
       this.save();
     }
     // the one you brought in walks into the clinic first; the card waits for them
@@ -3029,13 +3149,16 @@ export class Game {
     this.audio.whine();
     this.player.animate('pet', 0, 0, 0, 0.016);
     this.holdId = 'pet-pose';
-    this.holdT = 0.9;
+    // on the first morning he has all the time in the world
+    this.holdT = this.opening ? 2.2 : 0.9;
   }
 
   private missionInteract(id: string) {
     const r = this.p.active;
     if (!r) return;
     if (id === 'pet') this.petDog();
+    // the radio leaves the two of them a moment
+    if (id === 'pet' && r.id === 'intro') this.callIn = 2.4;
     if (id === 'anemometer') {
       this.world.setStationWorking(true);
       this.hud.radio('Dispatch', 'Data coming through. Nice work.', 3);
@@ -3050,7 +3173,7 @@ export class Game {
     if (id === 'dig') this.hud.radio('Van driver', "That's it, she's free! Thank you. I'd still be sat here at midnight.", 3.5);
     if (id === 'pepper') this.audio.whine();
     if (r.id === 'intro' && id === 'c-aid') {
-      this.hud.radio('Mia', "I followed a hare and then I couldn't see the park any more. My fingers hurt.", 4.5);
+      this.hud.radio('Mia', "I followed a hare and then I couldn't see the others any more. My fingers hurt.", 4.5);
       this.audio.whine();
     }
     if (r.id === 'intro' && id === 'c-handover') this.hud.radio('Mia', 'Bye, Koda!', 2.5);
@@ -3378,6 +3501,10 @@ export class Game {
     if (r?.id === 'skier') this.placePatient(this.props.nils, mission('skier').subject!, dt);
     if (r?.id === FINALE_ID) this.placePatient(this.props.greta, mission(FINALE_ID).subject!, dt);
     this.props.greta.animate('idle', 0, 0, 0, dt);
+    {
+      const at = this.pos2();
+      this.school.update(dt, { x: at.x, z: at.z, step: r?.id === 'intro' ? r.step : -1, tracking: !!r?.tracking, shut: this.rig.night > 0.6 || r?.id === FINALE_ID });
+    }
     if (this.props.driver.group.visible) this.props.driver.animate('idle', 0, 0, 0, dt);
     // Koda
     const d = this.dog;
@@ -3543,7 +3670,7 @@ export class Game {
     // where to go
     let target: { x: number; z: number; label: string } | null = null;
     if (r) {
-      const t = navTarget(r, pos);
+      const t = navTarget(r, { ...pos, sled: this.mode === 'foot' ? this.sled : undefined });
       if (t === 'dog') target = { x: this.dog.x, z: this.dog.z, label: 'Koda' };
       else if (t === 'sled') target = this.mode === 'sled' ? null : { x: this.sled.x, z: this.sled.z, label: 'Sled' };
       else if (t === 'heli') target = this.mode === 'heli' ? null : { x: this.heli.x, z: this.heli.z, label: 'Helicopter' };
@@ -3606,7 +3733,7 @@ export class Game {
       const did = d?.id ?? '';
       if (did !== this.lastDistrict) {
         this.lastDistrict = did;
-        if (d && this.mode !== 'heli') this.hud.toast(d.name, '', 1.8);
+        if (d && this.mode !== 'heli' && !this.opening) this.hud.toast(d.name, '', 1.8);
       }
       this.hud.drawMini(this.topo, this.topo.width, pos.x, pos.z, this.headingNow(), target, d ? d.name : 'Map');
     }
@@ -3625,7 +3752,7 @@ export class Game {
 
   /**
    * The route line (an assist, off unless chosen, and shown on the first ride up the pass road): dots on
-   * the snow along the roads to the objective. Planned again only when the target moves or you stray from the plan; on foot, on the sled and on
+   * the snow along the roads to the objective. Planned again only when the target moves or you have come a way; on foot, on the sled and on
    * skis (from the helicopter the beacon and compass are the guide).
    */
   private updateRoute(target: { x: number; z: number } | null, pos: { x: number; z: number }) {
@@ -3639,7 +3766,7 @@ export class Game {
     const moved = Math.hypot(pos.x - f.x, pos.z - f.z);
     const retarget = Math.hypot(target.x - f.tx, target.z - f.tz) > 5;
     if (!this.way || retarget || moved > 40) {
-      this.way = wayTo(this.roads, pos, target);
+      this.way = wayTo(this.roads, pos, target, this.mode === 'sled' || this.mode === 'skis' ? (x, z) => this.terrain.height(x, z) : undefined);
       this.wayFrom = { x: pos.x, z: pos.z, tx: target.x, tz: target.z };
     }
     this.markers.setRoute(trimWay(this.way, pos, 166), this.p.active ? 'nav' : 'waiting');
@@ -3790,8 +3917,9 @@ export class Game {
     const r = this.p.active;
     let target: { x: number; z: number; label: string } | null = null;
     if (r) {
-      const t = navTarget(r, pos);
+      const t = navTarget(r, { ...pos, sled: this.mode === 'foot' ? this.sled : undefined });
       if (t && typeof t === 'object') target = t;
+      else if (t === 'sled') target = { x: this.sled.x, z: this.sled.z, label: 'Sled' };
       else if (t === 'dog') target = { x: this.dog.x, z: this.dog.z, label: 'Koda' };
     }
     this.panels.map(this.p, {

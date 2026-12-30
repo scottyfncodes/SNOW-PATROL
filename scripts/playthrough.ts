@@ -303,15 +303,17 @@ check('controls', 'Pause', 'Settings returns to the pause menu and Resume closes
   check('player_experience', T, 'a coaching tag points at the control to use', coachUp.ok, coachUp.v);
   check('player_experience', T, 'the tutorial can be skipped', await page.locator('.skiptut:not(.hidden)').isVisible());
   const before = await G();
+  check('player_experience', T, 'it opens on Koda: no task card, no call yet', await page.locator('.hud.quiet').isVisible());
   await act('Pet Koda', T);
   check('core_gameplay', T, 'step 1: pet Koda', (await stepIs(id, 1)).ok);
+  check('player_experience', T, 'then the call comes in and the instruments with it', (await until(() => page.locator('.hud.quiet').count(), (n) => n === 0, 15000)).ok);
   await travel(SPOTS.sled.x - 2, SPOTS.sled.z, Math.PI / 2);
   await act('Ride the sled', T);
   check('core_gameplay', T, 'step 2: get on the sled in the garage', (await stepIs(id, 2)).ok);
   const def = mission(id);
   const trk = def.steps[3] as { start: { x: number; z: number }; trail: { x: number; z: number }[]; at: { x: number; z: number } };
   await travel(trk.start.x, trk.start.z + 8, Math.PI);
-  check('core_gameplay', T, 'step 3: ride to the terrain park', (await stepIs(id, 3)).ok);
+  check('core_gameplay', T, 'step 3: ride up Main Street to the ski school', (await stepIs(id, 3)).ok);
   await tap('KeyX');
   await travel(trk.start.x + 1, trk.start.z + 1, 0);
   await act('Give Koda the scent', T, 0.8);

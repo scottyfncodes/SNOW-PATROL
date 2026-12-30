@@ -3,6 +3,7 @@ import { BADGES } from '../progress/catalog';
 import type { Terrain } from '../world/terrain';
 import { EQUIP, GARAGE, HANGAR, HQ_SHIFT, KENNEL, LODGE, MAST, PAD, SPOTS, WING, type UpgradeId } from '../world/station';
 import { bakeInPlace, ball, box, cyl, gable, glow, logWall, mat, PAL, shade, snowRoof, windowPane } from './kit';
+import { KeepsakeWall } from './keepsakes';
 import { LODGE_IDS, paintModel, YARD_IDS, type LodgeId, type PatrolModels, type YardId } from './patrolModels';
 
 /** Whether `o` is `root` or inside it. */
@@ -77,6 +78,7 @@ export class StationView {
   readonly upgrades = new Map<UpgradeId, THREE.Object3D>();
   private baseKennel: THREE.Object3D;
   private rooms: Room[] = [];
+  readonly keepsakes = new KeepsakeWall();
   readonly fireLight: THREE.PointLight;
   private fire: THREE.Mesh[] = [];
   private windows: THREE.MeshLambertMaterial;
@@ -147,6 +149,9 @@ export class StationView {
       if (inside) bakeInPlace(inside, [...this.fire, ...[...this.badgePins.values()].filter((p) => isUnder(p, inside))], vc);
       bakeInPlace(r.group, keep, vc);
     }
+    // what people have sent up hangs inside the door wall, and goes with it in the cut-away
+    this.keepsakes.group.position.set(LODGE.w / 2 - 0.32, 0.25, 3.3);
+    this.rooms[0].walls.find((w) => w.nx === 1)!.obj.add(this.keepsakes.group);
     // the MeshCraft yard buildings carry many paint roles (Phase C): bake their plain colours per vertex too
     const yardVc = (id: string) => !!this.ym && (id === 'hangar' || id === 'equipment' || id === 'mast' || id === 'kennel');
     for (const [id, o] of this.upgrades) bakeInPlace(o, id === 'lights' ? [this.flag] : [], (id === 'wing' && this.lodgeModelled) || yardVc(id));
@@ -840,8 +845,14 @@ export class StationView {
       const camIn = lodge && cx > -LODGE.w / 2 - 1.0 && cx < LODGE.w / 2 + 3.6 && Math.abs(cam.z - r.z) < LODGE.d / 2 + 1.0 && cam.y < this.y + LODGE.wallH + 3.3;
       const inside = playerIn || camIn;
       r.roof.visible = !inside;
+      if (lodge) this.keepsakes.group.visible = inside;
       for (const w of r.walls) {
-        const facing = (cam.x - r.x) * w.nx + (cam.z - r.z) * w.nz > 0;
+        // the lodge's walls stay up while you and the camera are both well inside them: then a wall is
+        // behind the camera, or worth seeing (the one by the door is)
+        const half = (w.nx ? LODGE.w : LODGE.d) / 2;
+        const camOut = (cam.x - r.x) * w.nx + (cam.z - r.z) * w.nz;
+        const youOut = (px - r.x) * w.nx + (pz - r.z) * w.nz;
+        const facing = lodge ? camOut > 0 && (camOut > half - 1.2 || youOut > half - 0.4) : camOut > 0;
         w.obj.visible = !(inside && facing);
       }
     }

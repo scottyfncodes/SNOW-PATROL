@@ -39,6 +39,8 @@ export interface CoachState {
   speed: number;
   /** Koda has the scent */
   tracking: boolean;
+  /** metres to what the step is about */
+  toGo?: number;
   /** a hold-to-act job is being held right now */
   holding: boolean;
 }
@@ -100,7 +102,7 @@ export function coach(s: CoachState, seen: ReadonlySet<CoachId>): Prompt<CoachId
   }
   if (s.mode === 'sled' && (s.step === 'goto' || s.step === 'mount')) return pick('ride', 'stick') ?? (s.step === 'goto' ? pick('follow-road', 'compass') : null);
   if (s.step === 'track') {
-    if (!s.tracking) return s.mode === 'foot' ? (job === 'scent' ? pick('act', 'action') : null) : s.speed < 2 ? pick('scent', 'action') : null;
+    if (!s.tracking) return s.mode === 'foot' ? (job === 'scent' ? pick('act', 'action') : null) : s.speed < 2 && (s.toGo ?? 0) < 25 ? pick('scent', 'action') : null;
     return pick('follow', 'none');
   }
   if (s.step === 'interact' && job && job === s.stepId && !s.holding) return pick('hold', 'action');

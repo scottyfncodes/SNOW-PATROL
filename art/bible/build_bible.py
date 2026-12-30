@@ -561,30 +561,33 @@ def p_koda(sp):
 
 
 def p_station(sp):
-    chrome(sp, 13, "PLACES", "capture.mjs: env-lodge-day, env-yard, env-lodge-inside, env-pad · art/3d/scripts/valley_buildings.py (rs_lodge) · src/world/station.ts")
+    chrome(sp, 13, "PLACES", "capture.mjs: env-lodge-day, env-yard, env-lodge-inside, env-keepsakes, env-pad · valley_buildings.py (rs_lodge) · src/world/station.ts")
     head(sp, "PLACES  ·  HOME", "The patrol station", "A 16 by 12 m log lodge with notched corners, a lean-to porch and a stone chimney, in a yard that grows as the patrol does. Walk in and the roof lifts away.")
     figure(sp, [M, 196, 700, 196 + 644 * 0.5], "env-lodge-day", "capture", "env-lodge-day · the lodge front at 12:00, interface hidden")
     fw = (W - M - 716)
-    figure(sp, [716, 196, W - M, 196 + fw * 0.55], "env-lodge-inside", "capture", "env-lodge-inside · the dollhouse cut-away: hearth, table, bunk, Koda's bed")
-    figure(sp, [716, 196 + fw * 0.55 + 40, W - M, 196 + fw * 1.1 + 40], "env-yard", "capture", "env-yard · the yard at 09:00: garage, kennel, poles")
-    figure(sp, [M, 560, M + 300, 560 + 300 * 0.5], "env-pad", "capture", "env-pad · the helipad and hangar")
-    bullets(sp, [M + 320, 560, 700, 760], [
+    hf = (fw - 16) / 2
+    figure(sp, [716, 196, W - M, 196 + 196], "env-lodge-inside", "capture", "env-lodge-inside · the cut-away: hearth, table, wardrobe")
+    figure(sp, [716, 430, W - M, 430 + 172], "env-keepsakes", "staged", "env-keepsakes · the wall by the door, a full season on")
+    figure(sp, [716, 640, 716 + hf, 640 + 104], "env-yard", "capture", "env-yard · the yard at 09:00")
+    figure(sp, [716 + hf + 16, 640, W - M, 640 + 104], "env-pad", "capture", "env-pad · helipad and hangar")
+    bullets(sp, [M, 560, 700, 760], [
         "Logs weathered grey-brown (#886C5C) on a fieldstone socle, end grain at the corners; the roof under a soft snow load that rolls over the eaves, icicles below (alpine_kit.py).",
         "Shuttered windows that glow warm (#DFC8A6) from dusk; a lantern by the door; on the yard wall the patrol plaque under a lamp, split wood and skis.",
         "The yard wears one livery: barn red or ochre timber or cream steel, cream trim, red doors and flashing, charcoal roofs. Garage, hangar, equipment room, kennel and mast hut are built the way they would be: footing, frame, trim, overhang, icicles, a sign of use.",
         "Inside: hearth, mission table, bunk, wardrobe, armchair, books, Koda's bed, a hanging lamp.",
+        "The wall by the door is bare on the first morning. Everything on it was sent by someone you brought home: made by hand, a size up from life, hung a little off true under a brass lamp (keepsakes.ts). Mia's drawing is wax crayon and is the largest thing there will ever be on it.",
     ], size=9, gap=4)
 
 
 def p_valley(sp):
-    chrome(sp, 14, "PLACES", "capture.mjs: env-air-hollin, env-air-tannberg, env-hollin, env-air-bowl, env-air-lake, env-downhill · src/world/places.ts · art/3d/scripts/working_mountain.py")
+    chrome(sp, 14, "PLACES", "capture.mjs: env-air-hollin, env-air-tannberg, env-hollin, env-air-bowl, env-air-lake, env-downhill, env-ski-school · src/world/places.ts · art/3d/scripts/working_mountain.py")
     head(sp, "PLACES  ·  THE VALLEY", "Kessel valley, two kilometres of it", "Hollin's working row, the Tannberg ski area, Kessel Bowl above the pass road, the Grauhorn weather station, Mirror Lake. Every road lined with orange-tipped poles.")
     big = (W - 2 * M - 16) / 2
     figure(sp, [M, 196, M + big, 196 + big * 0.5], "env-air-hollin", "staged", "env-air-hollin · Hollin from the air: the row, the chapel and its onion dome (helicopter hidden)")
     figure(sp, [M + big + 16, 196, W - M, 196 + big * 0.5], "env-air-tannberg", "staged", "env-air-tannberg · the Tannberg: base lodge, the chairlifts, the run (helicopter hidden)")
     y = 196 + big * 0.5 + 40
-    sm = (W - 2 * M - 48) / 4
-    for i, (s, k_, c_) in enumerate([("env-hollin", "capture", "env-hollin · on the ground in Hollin: the Kettle"), ("env-air-bowl", "staged", "env-air-bowl · the open track of the Kessel Bowl avalanche path, fences on the ridge"), ("env-air-lake", "staged", "env-air-lake · Mirror Lake, frozen"), ("env-downhill", "staged", "env-downhill · the Weisskopf Downhill: gates, nets, tracks")]):
+    sm = (W - 2 * M - 64) / 5
+    for i, (s, k_, c_) in enumerate([("env-hollin", "capture", "env-hollin · Hollin, on the ground: the Kettle"), ("env-ski-school", "capture", "env-ski-school · the ski class"), ("env-air-bowl", "staged", "env-air-bowl · Kessel Bowl: the avalanche path"), ("env-air-lake", "staged", "env-air-lake · Mirror Lake, frozen"), ("env-downhill", "staged", "env-downhill · the Weisskopf Downhill")]):
         figure(sp, [M + i * (sm + 16), y, M + i * (sm + 16) + sm, y + sm * 0.45], s, k_, c_)
     y2 = y + sm * 0.45 + 42
     bullets(sp, [M, y2, W / 2 - 20, 760], [

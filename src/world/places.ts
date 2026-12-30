@@ -198,6 +198,13 @@ export const SHELVES: { x: number; z: number; r: number; blend: number; h: numbe
 /** Stands of trees planted on purpose, with clearings kept open (where Nils sits). */
 export const GROVES: { x: number; z: number; r: number; step: number; clear: { x: number; z: number; r: number }[] }[] = [
   { x: 648, z: -232, r: 58, step: 7.5, clear: [{ x: 640, z: -220, r: 6 }] },
+  // the little wood in the hollow below the lift base: where Mia followed her hare. The way in stays open
+  // (Koda's trail, and room to bring the sled up), so does her clearing, and so does the flat way out
+  {
+    x: 549, z: 264, r: 28, step: 6, clear: [
+      { x: 523, z: 256, r: 7 }, { x: 531, z: 263, r: 7 }, { x: 538, z: 268, r: 7 }, { x: 544, z: 272, r: 8 }, { x: 542, z: 282, r: 8 }, { x: 538, z: 292, r: 9 },
+    ],
+  },
 ];
 
 /** Named mountains for the map. */
@@ -289,6 +296,9 @@ export const FUEL = { x: 428, z: 286, rot: -Math.PI / 2 };
 /** The backcountry gate: a rope and a sign across the Tannberg Back Track behind the top station. */
 export const BC_GATE = { x: 616, z: -327 };
 export const ROPE_TOW = { from: { x: 432, z: 214 }, to: { x: 424, z: 116 } };
+
+/** Where the Tannberg ski school meets: the flat at the top of Main Street, in front of the lift base. */
+export const SKI_SCHOOL = { x: 474, z: 234 };
 
 /** Light poles down both sides of Main Street, every 24 m. */
 export function streetLights(): { x: number; z: number }[] {
