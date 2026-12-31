@@ -11,8 +11,17 @@ import { mulberry32 } from '../sim/noise';
  * - **ski cuts** across a small slope: a fast traverse that lets a soft slab go under your skis.
  *
  * What a shot does depends on the day's snowpack (the danger rating and how the wind loaded each
- * zone): nothing, a small sluff, or a full slide that runs to the bottom. A loaded zone left alone with
- * the runs open can release naturally later in the day. Safety rules: the runs below are closed and the
+ * zone): nothing, a small sluff, or a full slide. A loaded zone left alone with the runs open can release
+ * naturally later in the day.
+ *
+ * The charge is a choice, not a strength:
+ * - a **standard** charge brings down what the night left and the snow stops short of the run below. On a
+ *   heavily loaded slope it only takes the top off: the rest hangs there, cracked and touchier than it was,
+ *   until a second round;
+ * - a **heavy** charge breaks a heavily loaded slope to its base in one, and the snow runs a long way. Over
+ *   open mountain that is the right answer. Over a track or a park it buries it, and somebody has to dig it
+ *   out. There are two in the magazine each morning.
+ * Safety rules: the runs below are closed and the
  * slide path is clear before anything is fired, or the job costs points and reputation.
  *
  * Pure: no scene, no DOM. The game feeds it what happens.
@@ -63,6 +72,13 @@ export const GUNS = {
 export const POWER: Record<Method, number> = { howitzer: 1, avalauncher: 0.85, hand: 0.9, skicut: 0.5 };
 /** What each charge setting adds (1: light, 2: standard, 3: heavy). */
 export const CHARGE_POWER = [0, 0.85, 1, 1.12];
+export const CHARGE_LABEL = ['', 'Light', 'Standard', 'Heavy'];
+/** heavy charges in the magazine each morning */
+export const HEAVY_A_DAY = 2;
+/** At or above this a slab is too deep for anything but a heavy charge to break to its base. */
+export const DEEP = 0.7;
+/** How a controlled slide runs: a heavy charge moves the whole snowpack, and it goes a long way. */
+export const RUNOUT: Record<1 | 2 | 3, { mu: number; xi: number }> = { 1: { mu: 0.42, xi: 700 }, 2: { mu: 0.38, xi: 700 }, 3: { mu: 0.22, xi: 1000 } };
 
 export interface ZoneState {
   id: string;
@@ -75,6 +91,8 @@ export interface ZoneState {
   shots: number;
   /** it ran naturally (not under control) */
   natural: boolean;
+  /** it came to rest across the run below, which had to be dug out */
+  buried?: boolean;
 }
 
 export interface ControlDay {
@@ -91,7 +109,11 @@ export interface ControlDay {
   log: string[];
   /** safety breaches today */
   breaches: number;
+  /** heavy charges left in the magazine (absent on a day saved before they were counted) */
+  heavy?: number;
 }
+
+export const heavyLeft = (day: ControlDay) => day.heavy ?? HEAVY_A_DAY;
 
 /** Today's snowpack: each zone's loading from the danger rating and the wind, seeded by the day. */
 export function newControlDay(seed: number, danger: number): ControlDay {
@@ -103,13 +125,25 @@ export function newControlDay(seed: number, danger: number): ControlDay {
     const load = Math.max(0, Math.min(1, (d - 1) / 4 * 0.75 + aspect * 0.45 - 0.12 + (z.size === 'large' ? 0.08 : 0)));
     return { id: z.id, load: Math.round(load * 100) / 100, done: false, result: null, shots: 0, natural: false };
   });
-  return { seed, danger: d, zones, runsClosed: true, opened: false, score: 0, rep: 0, log: [], breaches: 0 };
+  return { seed, danger: d, zones, runsClosed: true, opened: false, score: 0, rep: 0, log: [], breaches: 0, heavy: HEAVY_A_DAY };
 }
 
 /** A zone counts as loaded (a hazard to the runs) above this. */
 export const LOADED = 0.45;
 export const loaded = (s: ZoneState) => !s.done && s.load >= LOADED;
-export const LOAD_LABEL = (load: number) => (load >= 0.7 ? 'Heavily loaded' : load >= LOADED ? 'Loaded' : load >= 0.25 ? 'Some new snow' : 'Stable');
+export const LOAD_LABEL = (load: number) => (load >= DEEP ? 'Heavily loaded' : load >= LOADED ? 'Loaded' : load >= 0.25 ? 'Some new snow' : 'Stable');
+
+/** What a standard round left hanging: a slab already cracked, and touchier for it. */
+export const hanging = (s: ZoneState) => loaded(s) && s.shots > 0;
+
+/** What a charge will do to a slope, said before it is fired (the gun's readout, the ridge). */
+export function shotRead(s: ZoneState, charge: number): string {
+  if (s.done) return 'done today';
+  if (s.load < LOADED) return `${LOAD_LABEL(s.load).toLowerCase()}, nothing to bring down`;
+  if (s.load >= DEEP) return charge >= 3 ? 'heavily loaded: this breaks it to the base, and it will run' : 'heavily loaded: this only takes the top off';
+  if (hanging(s)) return charge >= 3 ? 'cracked and hanging: more than it needs' : 'cracked and hanging: one more brings it down';
+  return charge >= 3 ? 'loaded: more than it needs, and it will run' : 'loaded: this brings it down short of the run';
+}
 
 /**
  * What a shot brings down. `charge` 1..3 (ignored for a ski cut). The roll is seeded by the day, the
@@ -124,7 +158,11 @@ export function shotOutcome(day: ControlDay, zoneId: string, method: Method, cha
   const k = s.load * power + (rng() - 0.5) * 0.24;
   // a ski cut only ever lets a small slab or a sluff go: it is a test, not a demolition
   if (method === 'skicut') return k > 0.42 ? 'sluff' : 'none';
-  if (k > 0.55) return 'full';
+  // too deep for this charge: the top comes off and the rest stays
+  if (s.load >= DEEP && charge < 3) return 'sluff';
+  // already cracked: anything will do
+  if (hanging(s)) return 'full';
+  if (k > 0.44 && s.load > 0.3) return 'full';
   if (k > 0.3) return 'sluff';
   return 'none';
 }
@@ -137,7 +175,7 @@ export function safeToFire(day: ControlDay, inPath: number): { ok: boolean; why:
 }
 
 /** Points for a result: control that brings down a loaded zone is worth the most. */
-export const POINTS = { full: 300, sluff: 150, none: 40, breach: -250, naturalOpen: -300, openSafe: 200 };
+export const POINTS = { full: 300, sluff: 150, none: 40, breach: -250, naturalOpen: -300, openSafe: 200, buried: -100 };
 
 /**
  * Record a shot's result. `safe`: the safety check passed when it was fired (if not, the shot still
@@ -147,7 +185,11 @@ export function recordShot(day: ControlDay, zoneId: string, method: Method, out:
   const s = day.zones.find((z) => z.id === zoneId)!;
   s.shots++;
   let pts = 0;
-  if (out !== 'none') {
+  if (out === 'sluff' && s.load >= DEEP && method !== 'skicut') {
+    // the top is off a deep slab and the rest is still up there: one more round finishes it
+    s.load = Math.min(DEEP - 0.05, Math.max(LOADED + 0.05, s.load - 0.3));
+    pts += POINTS.none;
+  } else if (out !== 'none') {
     s.done = true;
     s.result = out;
     s.load = out === 'full' ? 0.05 : Math.max(0, s.load - 0.45);
@@ -164,8 +206,16 @@ export function recordShot(day: ControlDay, zoneId: string, method: Method, out:
     day.rep -= 15;
   } else day.rep += out === 'full' ? 6 : 3;
   day.score += pts;
-  day.log.push(`${zone(zoneId).name}: ${METHOD_LABEL[method]}, ${out === 'full' ? 'full slide to the bottom' : out === 'sluff' ? 'a small sluff' : 'no result'}${safe ? '' : ' (fired unsafe)'}`);
+  day.log.push(`${zone(zoneId).name}: ${METHOD_LABEL[method]}, ${out === 'full' ? 'brought down' : out === 'sluff' ? (s.done ? 'a small sluff' : 'only the top came off') : 'no result'}${safe ? '' : ' (fired unsafe)'}`);
   return pts;
+}
+
+/** A slide came to rest across the run below (a heavy charge with no room under it): it has to be dug out. */
+export function recordBuried(day: ControlDay, zoneId: string): number {
+  day.zones.find((z) => z.id === zoneId)!.buried = true;
+  day.score += POINTS.buried;
+  day.log.push(`${zone(zoneId).name}: debris across ${zone(zoneId).below}, the snowcat is digging it out`);
+  return POINTS.buried;
 }
 
 /** Open the runs: a bonus when nothing loaded is left above them, a warning count when it is. */
@@ -186,7 +236,7 @@ export function openRuns(day: ControlDay): { left: string[]; points: number } {
  */
 export function naturalRisk(day: ControlDay, s: ZoneState): number {
   if (!loaded(s)) return 0;
-  return Math.min(0.9, (s.load - LOADED + 0.1) * (0.25 + day.danger * 0.12) * (day.opened ? 1.6 : 1));
+  return Math.min(0.9, (s.load - LOADED + 0.1) * (0.25 + day.danger * 0.12) * (day.opened ? 1.6 : 1) * (hanging(s) ? 2 : 1));
 }
 
 /** Record a natural release (and its cost if the runs were open below it). */

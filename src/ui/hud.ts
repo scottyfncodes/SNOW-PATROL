@@ -1,10 +1,12 @@
 import type { Input } from '../core/input';
+import { CHARGE_LABEL } from '../missions/control';
 
 /** A handful of drawn glyphs; nothing from an icon font. */
 export const ICON = {
   map: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M3 6l6-2 6 2 6-2v14l-6 2-6-2-6 2z"/><path d="M9 4v14M15 6v14"/></svg>',
   paw: '<svg viewBox="0 0 24 24" fill="currentColor"><ellipse cx="12" cy="16" rx="5" ry="4"/><circle cx="6" cy="10" r="2.2"/><circle cx="18" cy="10" r="2.2"/><circle cx="9.3" cy="6" r="2.2"/><circle cx="14.7" cy="6" r="2.2"/></svg>',
   off: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 4h5v16h-5"/><path d="M10 8l-4 4 4 4M6 12h9"/></svg>',
+  charge: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="10" width="9" height="11" rx="1.5"/><path d="M5 15h9M9.5 10V7c0-2 1.500-3 3.500-3h1M18 2.500v3M16.500 4h3"/></svg>',
   skis: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M5 3l12 17M10 3l9 13"/><path d="M15 20h4"/></svg>',
   pause: '<svg viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="5" width="4" height="14" rx="1"/><rect x="14" y="5" width="4" height="14" rx="1"/></svg>',
   bark: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M4 10h4l5-4v12l-5-4H4z"/><path d="M16 9c1.5 1.5 1.5 4.5 0 6M19 6.5c3 3 3 8 0 11"/></svg>',
@@ -432,7 +434,7 @@ export class Hud {
    * order (nearest the action button first), so the cluster never leaves a gap. `on` marks a state that
    * is engaged (skis on, Koda told to stay or on a scent) with the nav-pencil blue ring.
    */
-  setChips(c: { off?: string | null; skis?: string | null; koda?: string | null; kodaOn?: boolean; skisOn?: boolean; bark?: boolean }) {
+  setChips(c: { off?: string | null; skis?: string | null; charge?: boolean; koda?: string | null; kodaOn?: boolean; skisOn?: boolean; bark?: boolean }) {
     this.chips.bark.classList.toggle('hidden', !c.bark);
     const set = (b: HTMLButtonElement, t: string | null | undefined) => {
       b.classList.toggle('hidden', !t);
@@ -443,10 +445,17 @@ export class Hud {
     };
     set(this.chips.off, c.off);
     set(this.chips.skis, c.skis);
+    // at a gun, or above a slope with a charge in hand, the skis button picks the size of it
+    if (this.chips.skis.dataset.icon !== (c.charge ? 'charge' : 'skis')) {
+      this.chips.skis.dataset.icon = c.charge ? 'charge' : 'skis';
+      this.chips.skis.querySelector('svg')!.outerHTML = c.charge ? ICON.charge : ICON.skis;
+    }
+    this.chips.skis.setAttribute('aria-label', c.charge ? `Charge: ${c.skis}. Change it` : 'Skis');
     set(this.chips.koda, c.koda);
     this.chips.koda.classList.toggle('on', !!c.kodaOn);
     this.chips.skis.classList.toggle('on', !!c.skisOn);
-    this.chips.skis.setAttribute('aria-pressed', String(!!c.skisOn));
+    if (c.charge) this.chips.skis.removeAttribute('aria-pressed');
+    else this.chips.skis.setAttribute('aria-pressed', String(!!c.skisOn));
     this.chips.koda.setAttribute('aria-label', c.koda ? `Koda: ${c.koda}` : 'Koda');
     let slot = 0;
     for (const b of [this.chips.off, this.chips.skis, this.chips.koda, this.chips.bark]) {
@@ -459,7 +468,7 @@ export class Hud {
   setAim(a: { gun: string; charge: number; elev: number; range: number; target: string | null; status: string; safe: boolean } | null) {
     this.aimEl.classList.toggle('hidden', !a);
     if (!a) return;
-    this.put('aim', this.aimEl, `<div class="label">${a.gun} · charge ${'●'.repeat(a.charge)}${'○'.repeat(3 - a.charge)}</div><div class="big">${Math.round(a.elev)}°<span class="u"> elevation · ${Math.round(a.range)} m</span></div><div class="tgt ${a.target ? 'on' : ''}">${a.target ? `On target: ${a.target}` : 'Off target: aim at a start zone'}</div><div class="small">${a.status}</div><div class="safe ${a.safe ? 'good' : 'bad'}"><i></i>${a.safe ? 'Runs closed, path clear' : 'Not safe to fire'}</div>`, true);
+    this.put('aim', this.aimEl, `<div class="label">${a.gun} · ${CHARGE_LABEL[a.charge]} charge</div><div class="big">${Math.round(a.elev)}°<span class="u"> elevation · ${Math.round(a.range)} m</span></div><div class="tgt ${a.target ? 'on' : ''}">${a.target ? `On target: ${a.target}` : 'Off target: aim at a start zone'}</div><div class="small">${a.status}</div><div class="safe ${a.safe ? 'good' : 'bad'}"><i></i>${a.safe ? 'Runs closed, path clear' : 'Not safe to fire'}</div>`, true);
   }
 
   /**

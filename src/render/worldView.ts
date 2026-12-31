@@ -4,6 +4,7 @@ import { mulberry32 } from '../sim/noise';
 import { BC_GATE, BOWL, BUNKER, DISTRICTS, FUEL, LAKE, LZS, pad, ROPE_TOW, SIGNPOSTS, streetLights, VILLAGE } from '../world/places';
 import { cableAt, LIFTS, liftTowers, type Lift, type Tower } from '../world/lifts';
 import { COURSES, gates, nets, runLine } from '../world/raceway';
+import { racePanel } from './clubRace';
 import { pathPointAt } from '../sim/geom';
 import { routeSamples, type Terrain } from '../world/terrain';
 import { bakeInPlace, ball, bake, box, cyl, gable, glow, logWall, mat, PAL, shade, snowRoof, windowPane } from './kit';
@@ -681,9 +682,7 @@ export class WorldView {
       for (const s2 of [-1, 1]) {
         const x = p.x + p.tz * p.half * s2;
         const z = p.z - p.tx * p.half * s2;
-        const gate = new THREE.Group();
-        const col = p.red ? PAL.red : blue;
-        gate.add(cyl(0.035, 0.035, 2.1, 5, col, -0.42, 0.95, 0), cyl(0.035, 0.035, 2.1, 5, col, 0.42, 0.95, 0), box(0.8, 0.55, 0.03, col, 0, 1.45, 0), box(0.8, 0.1, 0.035, white, 0, 1.45, 0));
+        const gate = racePanel(p.red);
         gate.position.set(x, this.ground(x, z), z);
         gate.rotation.y = Math.atan2(p.tx, p.tz);
         g.add(gate);

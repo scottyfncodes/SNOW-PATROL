@@ -1,12 +1,12 @@
 import * as THREE from 'three';
 import { addBond, BOND, hasSkill, searchStats } from '../actors/bond';
 import type { Husky } from '../actors/husky';
-import { GUNS, loaded, muzzle, naturalRisk, newControlDay, recordNatural, recordShot, safeToFire, shotOutcome, zone, ZONES, type ControlDay, type Method, type Outcome, type Zone } from '../missions/control';
+import { GUNS, hanging, heavyLeft, loaded, muzzle, naturalRisk, newControlDay, recordBuried, recordNatural, recordShot, RUNOUT, safeToFire, shotOutcome, zone, ZONES, type ControlDay, type Method, type Outcome, type Zone } from '../missions/control';
 import { bury, probe, readBeacon, recordSaved, scoreRescue, shovel, survival, tickBurial, type Burial, type RescueScore, type Victim } from '../missions/rescue';
-import { gunModel } from '../render/opsView';
+import { gunModel, snowcatMesh } from '../render/opsView';
 import { mulberry32 } from '../sim/noise';
-import { Slide } from '../sim/slide';
-import type { Terrain } from '../world/terrain';
+import { Slide, type Parcel } from '../sim/slide';
+import { routeSamples, type Terrain } from '../world/terrain';
 
 /**
  * Patrol operations on the Tannberg side (phase 2 of the expansion): the morning control route with
@@ -80,7 +80,26 @@ interface LiveSlide {
   /** you were in it */
   caughtYou: boolean;
   nearMissed: boolean;
+  /** brought down by a heavy charge */
+  heavy?: boolean;
 }
+
+/** The snowcat digging out a run a slide came down across. */
+interface Clearing {
+  ls: LiveSlide;
+  /** the snow lying on the run, still to be pushed off it */
+  todo: Parcel[];
+  /** where it comes from and goes home to, down the run */
+  from: { x: number; z: number };
+  /** seconds before it turns up */
+  wait: number;
+  x: number;
+  z: number;
+  yaw: number;
+}
+
+/** this much of a slide lying on a run closes it */
+const BURIED_SHARE = 0.4;
 
 const BLOB = new THREE.IcosahedronGeometry(1, 1);
 
@@ -93,7 +112,11 @@ export class Ops {
   /** a round in the air */
   shell: { pts: THREE.Vector3[]; t: number; gun: AimGun; charge: number; zoneId: string | null; safe: boolean } | null = null;
   /** a hand charge on its fuse */
-  handCharge: { zoneId: string; x: number; z: number; fuse: number; safe: boolean } | null = null;
+  handCharge: { zoneId: string; x: number; z: number; fuse: number; safe: boolean; charge: number } | null = null;
+  /** the size of hand charge out of the pack (2: standard, 3: heavy) */
+  handSize = 2;
+  /** a run a slide has closed, and the snowcat on it */
+  clearing: Clearing | null = null;
   slides: LiveSlide[] = [];
   burial: Burial | null = null;
   /** burials started (a rescue step waits for one, then for everyone to be out) */
@@ -121,6 +144,7 @@ export class Ops {
   private shellMesh: THREE.Mesh;
   private aimLine: THREE.Line;
   private aimRing: THREE.Mesh;
+  private snowcat: THREE.Group | null = null;
   private crackLines: THREE.Group = new THREE.Group();
   private poles: THREE.Group = new THREE.Group();
   /** the two guns, turning with the aim: a turret (yaw) carrying a barrel (elevation) */
@@ -168,7 +192,9 @@ export class Ops {
   newDay(seed?: number) {
     this.day = newControlDay(seed ?? this.h.day() * 101 + 7, this.h.danger());
     this.routeOn = false;
+    this.handSize = 2;
     this.skiCutArmed.clear();
+    this.endClearing();
   }
 
   // ------------------------------------------------------------------ queries for the game
@@ -258,7 +284,7 @@ export class Ops {
   startRoute() {
     this.routeOn = true;
     this.day.runsClosed = true;
-    this.h.radio('Snow safety', `Control route is on. Runs stay closed until you open them. ${this.day.zones.filter(loaded).length} zones are loaded this morning.`, 5);
+    this.h.radio('Snow safety', `Control route is on. Runs stay closed until you open them. ${this.day.zones.filter(loaded).length} zones are loaded this morning.${this.gear.maxCharge >= 3 ? ` ${heavyLeft(this.day)} heavy charges in the magazine: they run a long way, so mind what is underneath.` : ''}`, 6);
   }
 
   /** Man a gun: the aim starts at the nearest loaded zone it can reach. */
@@ -299,8 +325,27 @@ export class Ops {
 
   cycleCharge() {
     if (!this.aim) return;
-    this.aim.charge = (this.aim.charge % this.gear.maxCharge) + 1;
+    const top = this.canHeavy ? 3 : 2;
+    this.aim.charge = this.aim.charge >= top ? 1 : this.aim.charge + 1;
+    // the crew lays the gun back on the slope for the new charge (a heavier one throws further)
+    if (this.aim.zoneId) this.aimAt(this.aim.zoneId);
     this.h.sfx.click();
+  }
+
+  /** A heavy charge to be had: the rank for it, and one left in the magazine. */
+  get canHeavy() {
+    return this.gear.maxCharge >= 3 && heavyLeft(this.day) > 0;
+  }
+
+  /** The other size of hand charge out of the pack. */
+  cycleHand() {
+    this.handSize = this.handSize === 2 && this.canHeavy ? 3 : 2;
+    this.h.sfx.click();
+  }
+
+  private spendHeavy() {
+    this.day.heavy = Math.max(0, heavyLeft(this.day) - 1);
+    if (!this.day.heavy) this.h.radio('Snow safety', 'That was the last heavy one until tomorrow.', 3);
   }
 
   /** The round's flight for the current aim: integrated through the real terrain (and where it lands). */
@@ -353,7 +398,17 @@ export class Ops {
     this.h.buzz([40]);
     const g = GUNS[a.gun];
     this.h.fx.blast(g.x + Math.sin(a.yaw) * 3, this.h.terrain.height(g.x, g.z) + 2, g.z + Math.cos(a.yaw) * 3);
-    this.h.radio(a.gun === 'howitzer' ? 'Gun crew' : 'Avalauncher', 'Round away.', 2);
+    this.h.radio(a.gun === 'howitzer' ? 'Gun crew' : 'Avalauncher', a.charge >= 3 ? 'Heavy round away.' : 'Round away.', 2);
+    if (a.charge >= 3) {
+      this.spendHeavy();
+      if (!this.canHeavy) this.cycleTo(2);
+    }
+  }
+
+  private cycleTo(charge: number) {
+    if (!this.aim) return;
+    this.aim.charge = charge;
+    if (this.aim.zoneId) this.aimAt(this.aim.zoneId);
   }
 
   /** Throw a hand charge from the ridge into the zone below: a fuse to get clear. */
@@ -362,7 +417,9 @@ export class Ops {
     const l = Math.hypot(n.x, n.z) || 1;
     const x = z.x - (n.x / l) * z.r * 0.4;
     const zz = z.z - (n.z / l) * z.r * 0.4;
-    this.handCharge = { zoneId: z.id, x, z: zz, fuse: 8, safe: safeToFire(this.day, 0).ok };
+    this.handCharge = { zoneId: z.id, x, z: zz, fuse: 8, safe: safeToFire(this.day, 0).ok, charge: this.canHeavy ? this.handSize : 2 };
+    if (this.handCharge.charge >= 3) this.spendHeavy();
+    this.handSize = 2;
     this.h.sfx.click();
     this.h.radio('Vince', 'Charge thrown. Ninety seconds on the fuse... well, eight. Get back!', 3);
     this.h.toast('Fuse lit: get off the slope', 'warn', 3);
@@ -495,7 +552,7 @@ export class Ops {
         this.handCharge = null;
         const z = zone(c.zoneId);
         const safe = safeToFire(this.day, this.inPath(z)).ok;
-        this.impact(c.x, c.z, 'hand', 2, c.zoneId, safe);
+        this.impact(c.x, c.z, 'hand', c.charge, c.zoneId, safe);
       }
     }
     // ski cuts: a fast traverse across a small zone
@@ -547,6 +604,7 @@ export class Ops {
       }
     }
     this.updateSlides(dt, realDt, input);
+    this.updateClearing(dt);
     if (this.burial) {
       tickBurial(this.burial, realDt);
       this.updateSearch(dt);
@@ -593,10 +651,13 @@ export class Ops {
   }
 
   /** Let a zone go: a slide of a size for the result, with or without a warning beat first. */
-  private release(z: Zone, x: number, zz: number, out: Outcome, natural: boolean, warn: number): LiveSlide {
-    const size = out === 'full' ? (z.size === 'large' ? 70 : z.size === 'medium' ? 50 : 34) : 20;
-    const slide = new Slide(this.h.terrain, x, zz, out === 'full' ? z.r : z.r * 0.6, size, this.day.seed + z.id.charCodeAt(1) * 7 + this.slides.length, out === 'full' ? 0.11 : 0.24, out === 'full' ? 1600 : 900);
-    const ls: LiveSlide = { slide, zoneId: z.id, natural, warn, buries: 0, caughtYou: false, nearMissed: false };
+  private release(z: Zone, x: number, zz: number, out: Outcome, natural: boolean, warn: number, charge = 2): LiveSlide {
+    const heavy = !natural && charge >= 3 && out === 'full';
+    const size = Math.round((out === 'full' ? (z.size === 'large' ? 70 : z.size === 'medium' ? 50 : 34) : 20) * (heavy ? 1.3 : 1));
+    // on its own it takes everything and runs to the valley; brought down, it runs as far as the charge asked
+    const run = natural ? { mu: 0.11, xi: 1600 } : RUNOUT[Math.max(1, Math.min(3, charge)) as 1 | 2 | 3];
+    const slide = new Slide(this.h.terrain, x, zz, out === 'full' ? z.r : z.r * 0.6, size, this.day.seed + z.id.charCodeAt(1) * 7 + this.slides.length, run.mu, run.xi);
+    const ls: LiveSlide = { slide, zoneId: z.id, natural, warn, buries: 0, caughtYou: false, nearMissed: false, heavy };
     this.slides.push(ls);
     this.drawCrack(slide);
     this.h.sfx.crack();
@@ -621,11 +682,12 @@ export class Ops {
     const s = this.day.zones.find((q) => q.id === zoneId)!;
     const out = shotOutcome(this.day, zoneId, method, charge, s.shots);
     const pts = recordShot(this.day, zoneId, method, out, safe);
-    if (out !== 'none') this.release(zz, zz.x, zz.z, out, false, 0.4);
+    if (out !== 'none') this.release(zz, zz.x, zz.z, out, false, 0.4, charge);
     if (!safe) h.safety(-6, 'fired unsafe');
     else if (out === 'full') h.safety(1, 'a zone controlled');
-    h.pop(out === 'full' ? 'Full release' : out === 'sluff' ? 'Small sluff' : 'No result', `${zz.name} · ${pts > 0 ? '+' : ''}${pts}${safe ? '' : ' · unsafe'}`, out === 'full' ? 'clean' : out === 'sluff' ? 'trick' : 'bad', 2.4);
-    h.radio('Snow safety', out === 'full' ? `${zz.name} ran full track. Good shot.` : out === 'sluff' ? `${zz.name}: a small sluff. Some load left.` : `${zz.name}: no result.${s.load >= 0.45 ? ' Still loaded: try a heavier charge.' : ' Looks stable.'}`, 4);
+    const top = out === 'sluff' && hanging(s);
+    h.pop(out === 'full' ? 'Full release' : top ? 'Top layer only' : out === 'sluff' ? 'Small sluff' : 'No result', `${zz.name} · ${pts > 0 ? '+' : ''}${pts}${safe ? '' : ' · unsafe'}`, out === 'full' ? 'clean' : out === 'sluff' ? 'trick' : 'bad', 2.4);
+    h.radio('Snow safety', out === 'full' ? (charge >= 3 ? `${zz.name} broke to the base. Stand back, that one is going to run.` : `${zz.name} is down. Good shot.`) : top ? `Only the top came off ${zz.name}. The rest is cracked and hanging there: one more, soon.` : out === 'sluff' ? `${zz.name}: a small sluff, and what is left is sound.` : `${zz.name}: no result.${loaded(s) ? ' Still loaded: go again.' : ' Looks stable.'}`, 4);
     h.addFunds(Math.max(0, Math.round(pts / 6)), 0);
     h.save();
   }
@@ -705,6 +767,7 @@ export class Ops {
   /** A slide has stopped: if people went with it, the debris field becomes a rescue. */
   private settled(ls: LiveSlide) {
     const r = ls.slide.result();
+    if (!ls.natural) this.checkRun(ls, r.run);
     if (ls.buries > 0 && !this.burial) {
       this.burial = bury(r.cx, r.cz, Math.max(10, r.r), ls.buries, this.day.seed + ls.zoneId.charCodeAt(1));
       this.burials++;
@@ -713,6 +776,86 @@ export class Ops {
       this.h.radio('Dispatch', `${ls.buries === 1 ? 'One person is' : `${ls.buries} people are`} missing in the debris of ${zone(ls.zoneId).name}. Transceiver search, and send Koda!`, 5);
       this.h.sfx.warning();
     }
+  }
+
+  /** Where the snow of a shot came to rest: clear of the run, or right across it. */
+  private checkRun(ls: LiveSlide, run: number) {
+    const t = this.h.terrain;
+    const z = zone(ls.zoneId);
+    const on = ls.slide.parcels.map((p) => ({ p, r: t.onRoute(p.x, p.z, 1) })).filter((q) => q.r);
+    if (on.length < ls.slide.parcels.length * BURIED_SHARE) {
+      if (ls.heavy) this.h.radio('Snow safety', `${z.name} ran ${Math.round(run / 10) * 10} metres and stopped on open ground. That is what the big ones are for.`, 4.5);
+      return;
+    }
+    if (!ls.heavy || this.clearing) return;
+    recordBuried(this.day, z.id);
+    this.h.toast(`${z.below} is buried`, 'warn', 3);
+    this.h.radio('Snow safety', `That is lying right across the ${z.below}. Nobody gets through until the cat has dug it out.`, 5);
+    // the cat comes up from below, from as far down the run as there is run
+    const id = on[0].r!.route.id;
+    const line = routeSamples(t, id, 6);
+    const s = on.reduce((a, q) => a + q.r!.s, 0) / on.length;
+    const ends = [s - 110, s + 110].map((q) => line[Math.max(0, Math.min(line.length - 1, Math.round(q / 6)))]);
+    const from = ends[0].y < ends[1].y ? ends[0] : ends[1];
+    this.clearing = { ls, todo: on.map((q) => q.p), from: { x: from.x, z: from.z }, wait: 5, x: from.x, z: from.z, yaw: 0 };
+    this.h.save();
+  }
+
+  /** The snowcat at work: up the run to the nearest snow lying on it, blade down, until the run is clear; then home. */
+  private updateClearing(dt: number) {
+    const c = this.clearing;
+    if (!c) return;
+    if ((c.wait -= dt) > 0) return;
+    if (!this.snowcat) {
+      this.snowcat = snowcatMesh();
+      this.group.add(this.snowcat);
+    }
+    const t = this.h.terrain;
+    let to: { x: number; z: number } = c.from;
+    let near = Infinity;
+    for (const p of c.todo) {
+      const d = Math.hypot(p.x - c.x, p.z - c.z);
+      if (d < near) {
+        near = d;
+        to = p;
+      }
+    }
+    const dx = to.x - c.x;
+    const dz = to.z - c.z;
+    const d = Math.hypot(dx, dz);
+    if (!c.todo.length && d < 3) return this.endClearing();
+    const me = this.h.pos();
+    // it waits for anybody standing in front of the blade
+    const inWay = Math.hypot(c.x + (dx / (d || 1)) * 4 - me.x, c.z + (dz / (d || 1)) * 4 - me.z) < 3.5;
+    if (!inWay) {
+      let turn = Math.atan2(-dx, -dz) - c.yaw;
+      turn = Math.atan2(Math.sin(turn), Math.cos(turn));
+      c.yaw += turn * Math.min(1, dt * 2.5);
+      const v = near < 5 ? 2.6 : 5.5;
+      if (d > 0.5) {
+        c.x += (dx / d) * Math.min(d, v * dt);
+        c.z += (dz / d) * Math.min(d, v * dt);
+      }
+      // the blade takes whatever is in front of it
+      for (const p of c.todo) {
+        if (Math.hypot(p.x - c.x, p.z - c.z) > 3.4) continue;
+        p.size -= dt * 1.6;
+        if (Math.random() < dt * 5) this.h.fx.puff(p.x, p.y + 0.3, p.z, (Math.random() - 0.5) * 2, 1.4, (Math.random() - 0.5) * 2);
+      }
+      const left = c.todo.filter((p) => p.size > 0.15);
+      for (const p of c.todo) if (p.size <= 0.15) p.size = 0;
+      if (c.todo.length && !left.length) this.h.radio('Snowcat', `${zone(c.ls.zoneId).below} is dug out. Next time leave me some mountain.`, 4);
+      c.todo = left;
+    }
+    const n = t.normal(c.x, c.z);
+    this.snowcat.visible = true;
+    this.snowcat.position.set(c.x, t.height(c.x, c.z) - 0.1, c.z);
+    this.snowcat.quaternion.setFromUnitVectors(this.v.set(0, 1, 0), this.s.set(n.x, n.y, n.z)).multiply(this.q.setFromAxisAngle(this.v.set(0, 1, 0), c.yaw));
+  }
+
+  private endClearing() {
+    this.clearing = null;
+    if (this.snowcat) this.snowcat.visible = false;
   }
 
   private finishIfDone() {
@@ -850,7 +993,7 @@ export class Ops {
     for (const ls of this.slides) {
       if (ls.warn > 0) continue;
       for (const p of ls.slide.parcels) {
-        if (p.state === 0 || n >= max) continue;
+        if (p.state === 0 || p.size <= 0 || n >= max) continue;
         this.v.set(p.x, p.y, p.z);
         this.s.set(p.size * (p.state === 2 ? 1.05 : 1.3), p.size * (p.state === 2 ? 0.75 : 0.9), p.size * (p.state === 2 ? 1.05 : 1.3));
         this.q.setFromAxisAngle(this.v.clone().set(0, 1, 0), (p.x + p.z) * 0.7);
@@ -861,7 +1004,10 @@ export class Ops {
     this.blobs.count = n;
     this.blobs.instanceMatrix.needsUpdate = true;
     // old debris goes once there are too many slides about
-    if (this.slides.length > 4) this.slides.splice(0, this.slides.length - 4);
+    while (this.slides.length > 4) {
+      const old = this.slides.findIndex((l) => l.slide.done && l !== this.clearing?.ls);
+      this.slides.splice(Math.max(0, old), 1);
+    }
   }
 
   private drawCrack(s: Slide) {
@@ -904,6 +1050,7 @@ export class Ops {
     this.search = null;
     this.clearPoles();
     this.crackLines.clear();
+    this.endClearing();
     this.aimLine.visible = this.aimRing.visible = this.shellMesh.visible = false;
   }
 }

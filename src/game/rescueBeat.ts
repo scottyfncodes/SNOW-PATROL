@@ -61,6 +61,8 @@ export interface PatientState {
   hurt?: boolean;
   /** first aid is done: they wear the patrol blanket */
   warmed?: boolean;
+  /** warmed up and coming down with Vince, the way he is going */
+  led?: 'foot' | 'skis' | 'sled' | 'heli';
   /** progress of the "help on" hold, 0..1, while it is held */
   boarding: number;
   /** the point beside the sled's seat */
@@ -81,6 +83,14 @@ export function placePatient(s: PatientState): Placement {
     return { at: 'ground', x: from.x + (door.x - from.x) * k, z: from.z + (door.z - from.z) * k, yaw: faceYaw(from.x, from.z, door.x, door.z), pose: 'walk', speed };
   }
   const st = s.step;
+  // found, warm, and coming down with you: on your heels, or aboard whatever you came in
+  if (s.led && st?.kind === 'goto') {
+    if (s.led === 'heli') return { at: 'hidden' };
+    if (s.led === 'sled') return { at: 'seat', pose: 'ride' };
+    const y = s.player.yaw ?? 0;
+    const back = s.led === 'skis' ? 4.5 : FOLLOW_BACK;
+    return { at: 'follow', x: s.player.x + Math.cos(y) * FOLLOW_SIDE + Math.sin(y) * back, z: s.player.z - Math.sin(y) * FOLLOW_SIDE + Math.cos(y) * back };
+  }
   if (s.passenger) {
     // at the hand-over, off the sled with Vince: a step behind his right shoulder
     if (st?.kind === 'interact' && st.id?.includes('handover') && !s.riding) {

@@ -18,6 +18,9 @@ import type { Glider } from './glide';
  *   in rhythm are faster than standing on one edge.
  * - Stick back is a **hockey stop**: skis across, snow flying. A little is a check of speed.
  * - Knees keep the skis on the snow over small rolls; a real lip or a crest at speed still throws you.
+ * - **Deep snow** swallows a narrow ski: until it is moving fast enough to plane, it pushes a trench. The
+ *   more new snow, the deeper. A wide ski (`float`) rides up on it from the first push, and pays for it on
+ *   the groomed runs and the ice, where all that width is slow to roll onto an edge.
  * - Point them **uphill** and keep pushing, and once the hill has eaten your speed the climbing **skins** go on
  *   by themselves: they grip instead of sliding back, slower the steeper it is. Point back down and they rip off.
  */
@@ -123,8 +126,24 @@ export interface SkiGear {
   climb: number;
   /** something in tow: its extra drag (1/m) */
   tow: number;
+  /** wide skis: how much of the deep snow they ride over instead of through (0: none, 1: all of it) */
+  float?: number;
+  /** how deep the new snow lies off the runs (1: a settled day; see `deepness`) */
+  deep?: number;
 }
 const PLAIN: SkiGear = { turn: 1, climb: 1, tow: 0 };
+
+/** How much more there is to wade through than on a settled day, from the new snow lying (cm). */
+export const deepness = (cm: number) => 1 + clamp((cm - 15) / 30, 0, 1.4);
+/** what wide skis leave of a turn's quickness where there is nothing to float on */
+const WIDE_EDGE: Record<Surface, number> = { packed: 0.95, powder: 1, crust: 0.97, ice: 0.85 };
+/** a narrow ski's trench: the most a skating push loses in it, and a climb on skins */
+const WADE = { skate: 0.45, climb: 0.3 };
+/** 0..1: how badly you are wading: deep snow under skis too narrow for it */
+const wading = (surf: Surface, gear: SkiGear) => (surf === 'powder' ? clamp((0.12 + 0.52 * ((gear.deep ?? 1) - 1)) * (1 - (gear.float ?? 0)), 0, 1) : 0);
+
+/** 0..1: how far down in the snow the skis are running right now: deep until they are quick enough to plane. */
+export const sunk = (surf: Surface, speed: number, gear: SkiGear) => wading(surf, gear) * (1 - clamp(speed / 12, 0, 1));
 
 /** the simulation's own step: a slow phone and a fast one ski the same mountain */
 const H = 1 / 120;
@@ -210,7 +229,7 @@ function climb(g: Glider, k: SkiState, thr: number, surf: Surface, h: number, ge
   let fwd = g.vx * fx + g.vz * fz;
   let lat = g.vx * -fz + g.vz * fx;
   // half pace while they go on; a toboggan behind you is heavy
-  const want = skinPace(k.rise, surf) * gear.climb * Math.max(0, thr) * (0.45 + 0.55 * k.skin) * (gear.tow > 0 ? 0.75 : 1);
+  const want = skinPace(k.rise, surf) * gear.climb * (1 - WADE.climb * wading(surf, gear)) * Math.max(0, thr) * (0.45 + 0.55 * k.skin) * (gear.tow > 0 ? 0.75 : 1);
   fwd += clamp(want - fwd, -SKI.g * h, S.push * h);
   lat *= 1 - ease(9, h);
   g.vx = fx * fwd - fz * lat;
@@ -226,14 +245,17 @@ function climb(g: Glider, k: SkiState, thr: number, surf: Surface, h: number, ge
 
 function onSnow(g: Glider, k: SkiState, steer: number, thr: number, surf: Surface, speed: number, h: number, t: Terrain, gear: SkiGear) {
   const n = t.normal(g.x, g.z, _n);
-  const hold = SKI.hold[surf];
+  const float = gear.float ?? 0;
+  // a wide ski has something to push against in powder; on the hard stuff it is slow onto its edge
+  const hold = SKI.hold[surf] * (surf === 'powder' ? 1 + 0.35 * float : 1 - (1 - WIDE_EDGE[surf]) * float);
+  const wade = wading(surf, gear);
 
   // ---- the turn: a pivot when slow, then as tight as the edges can hold at this speed
   const back = g.vx * -Math.sin(g.yaw) + g.vz * -Math.cos(g.yaw) < -0.5 ? -1 : 1;
   const stopping = thr < 0 ? -thr : 0;
   const grip = (hold * (1 - 0.35 * stopping)) / Math.max(speed, 0.1);
   const authority = Math.min(1, 0.35 + speed / 5);
-  const rate = clamp(k.edge * SKI.pivot * authority, -grip, grip) * gear.turn * back;
+  const rate = clamp(k.edge * SKI.pivot * authority, -grip, grip) * gear.turn * (1 - (1 - WIDE_EDGE[surf]) * float) * back;
   g.yaw -= rate * h;
   const fx = -Math.sin(g.yaw);
   const fz = -Math.cos(g.yaw);
@@ -248,7 +270,7 @@ function onSnow(g: Glider, k: SkiState, steer: number, thr: number, surf: Surfac
   if (thr > 0.05) {
     // bare skis cannot skate up anything steep: that is what the skins are for
     const rise = Math.max(0, -(n.x * fx + n.z * fz) / n.y);
-    const push = SKI.skate * thr * clamp(1 - fwd / SKI.skateTop, 0, 1) * clamp(1 - rise / SKI.skateRise, 0, 1);
+    const push = SKI.skate * (1 - WADE.skate * wade) * thr * clamp(1 - fwd / SKI.skateTop, 0, 1) * clamp(1 - rise / SKI.skateRise, 0, 1);
     ax += fx * push;
     az += fz * push;
     k.skate = clamp((push / SKI.skate) * 1.6, 0, 1);
@@ -266,7 +288,7 @@ function onSnow(g: Glider, k: SkiState, steer: number, thr: number, surf: Surfac
   const rz = fx;
   const lat = g.vx * rx + g.vz * rz;
   fwd = g.vx * fx + g.vz * fz;
-  const need = Math.abs(lat) * (1 - Math.exp(-SKI.bite[surf] * h));
+  const need = Math.abs(lat) * (1 - Math.exp(-SKI.bite[surf] * (surf === 'powder' ? 1 + 0.6 * float : 1) * h));
   // (standing across a slope the edges hold you there too: more than gravity asks of them)
   const give = Math.min(need, Math.max(hold, 14 * SKI_EDGE_MIN[surf]) * 1.15 * h);
   g.vx -= rx * Math.sign(lat) * give;
@@ -287,7 +309,8 @@ function onSnow(g: Glider, k: SkiState, steer: number, thr: number, surf: Surfac
   const air = SKI.drag.stand + (SKI.drag.tuck - SKI.drag.stand) * k.tuck + gear.tow;
   const plane = 1 - clamp(sp / 16, 0, 1) * 0.72;
   // standing on a hard edge costs a little more than gliding flat
-  const snow = (SKI.friction[surf] + SKI.sink[surf] * plane) * 9.81 * (1 + 0.8 * Math.abs(k.edge));
+  const deep = surf === 'powder' ? (gear.deep ?? 1) * (1 - 0.85 * float) : 1;
+  const snow = (SKI.friction[surf] * (surf === 'powder' ? 1 - 0.3 * float : 1) + SKI.sink[surf] * deep * plane) * 9.81 * (1 + 0.8 * Math.abs(k.edge));
   // the stop bites hardest once the skis are right across
   const wantSkid = stopping > 0.12 && sp > 1.2 ? clamp(stopping * 1.25, 0, 1) : 0;
   if (wantSkid > 0 && k.skid < 0.05) k.skidSide = Math.abs(k.edge) > 0.12 ? Math.sign(k.edge) : k.skidSide;

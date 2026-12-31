@@ -52,6 +52,26 @@ function beamMaterial(color: number) {
   });
 }
 
+/** A warm body as a thermal camera draws one: near white at the core, through amber to a dull red edge. */
+let glowTex: THREE.CanvasTexture | null = null;
+function heatGlow(): THREE.CanvasTexture {
+  if (glowTex) return glowTex;
+  const c = document.createElement('canvas');
+  c.width = c.height = 64;
+  const g = c.getContext('2d')!;
+  const r = g.createRadialGradient(32, 32, 0, 32, 32, 32);
+  r.addColorStop(0, 'rgba(255,232,176,1)');
+  r.addColorStop(0.16, 'rgba(248,178,66,1)');
+  r.addColorStop(0.4, 'rgba(222,92,40,0.85)');
+  r.addColorStop(0.7, 'rgba(150,34,34,0.35)');
+  r.addColorStop(1, 'rgba(110,20,30,0)');
+  g.fillStyle = r;
+  g.fillRect(0, 0, 64, 64);
+  glowTex = new THREE.CanvasTexture(c);
+  glowTex.colorSpace = THREE.SRGBColorSpace;
+  return glowTex;
+}
+
 export class Markers {
   readonly group = new THREE.Group();
   private beacon: THREE.Group;
@@ -62,6 +82,7 @@ export class Markers {
   private pins = new Map<string, { g: THREE.Group; head: THREE.MeshBasicMaterial; prog: THREE.Mesh }>();
   private flags = new Map<string, THREE.Group>();
   private paws: THREE.InstancedMesh;
+  private heat: THREE.Sprite[] = [];
   private pawCount = 0;
   private t = 0;
   /** the navigation blue for this hour (NAV) */
@@ -205,6 +226,30 @@ export class Markers {
       pin.g.visible = true;
     }
     for (const [id, pin] of this.pins) if (!seen.has(id)) pin.g.visible = false;
+  }
+
+  /**
+   * What the thermal scanner sees: a glow over each warm body, drawn through the trees, the closer to the
+   * middle of the view the clearer. One being read tightens as it resolves; one already read and passed over
+   * cools to an ember. `k`: 0..1 how clearly it shows.
+   */
+  setHeat(list: { x: number; z: number; size: number; k: number; progress: number; cold: boolean }[]) {
+    while (this.heat.length < list.length) {
+      const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: heatGlow(), transparent: true, depthTest: false, depthWrite: false, fog: false, toneMapped: false }));
+      s.renderOrder = 5;
+      this.heat.push(s);
+      this.group.add(s);
+    }
+    this.heat.forEach((s, i) => {
+      const h = list[i];
+      s.visible = !!h && h.k > 0.01;
+      if (!s.visible) return;
+      s.position.set(h.x, this.terrain.height(h.x, h.z) + h.size * 0.35, h.z);
+      // a body breathes: the glow does too, and settles as the scanner holds on it
+      const breath = 1 + Math.sin(this.t * 2.6 + i * 2) * 0.08 * (1 - h.progress);
+      s.scale.setScalar(h.size * breath * (1.25 - h.progress * 0.35));
+      s.material.opacity = h.k * (h.cold ? 0.3 : 0.75 + h.progress * 0.25);
+    });
   }
 
   /** Orange flags on loaded slopes; a placed charge blinks. */

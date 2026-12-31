@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { glideSpeed, newGlider } from '../src/actors/glide';
-import { newSki, SKI, skinPace, stepSkis, type SkiState } from '../src/actors/ski';
+import { deepness, newSki, SKI, sunk, type SkiGear, skinPace, stepSkis, type SkiState } from '../src/actors/ski';
 import { TreeGrid } from '../src/world/forest';
 import { Colliders } from '../src/world/colliders';
 import type { Surface, Terrain } from '../src/world/terrain';
@@ -120,6 +120,43 @@ describe('skiing (src/actors/ski.ts)', () => {
     const r = ski(pitch(0), 3, 0, () => [0, 1]);
     expect(r.v).toBeGreaterThan(6);
     expect(r.k.skins).toBe(false);
+  });
+});
+
+describe('powder skis', () => {
+  const wood = { turn: 1, climb: 1, tow: 0 };
+  const fat = { ...wood, float: 1 };
+  /** seconds to cover `dist` metres down an even pitch, stick forward */
+  const time = (grade: number, surface: Surface, dist: number, gear: SkiGear, cm: number) => {
+    const s = pitch(grade, surface);
+    const g = newGlider(0, 0, 0, s);
+    const k = newSki();
+    let secs = 0;
+    while (-g.z < dist && secs < 120) {
+      stepSkis(g, k, { steer: 0, throttle: 1 }, DT, s, open, null, { ...gear, deep: deepness(cm) });
+      secs += DT;
+    }
+    return secs;
+  };
+
+  it('ride up on deep snow where narrow ones wade, and the deeper it is the more it matters', () => {
+    const gain = [5, 38, 60].map((cm) => time(0, 'powder', 80, wood, cm) / time(0, 'powder', 80, fat, cm));
+    expect(gain[1]).toBeGreaterThan(1.2);
+    expect(gain[2]).toBeGreaterThan(1.4);
+    expect(gain[0]).toBeLessThan(gain[1]);
+    expect(gain[1]).toBeLessThan(gain[2]);
+    // down a pitch as well, not only on the flat
+    expect(time(0.1, 'powder', 150, wood, 60)).toBeGreaterThan(time(0.1, 'powder', 150, fat, 60) * 1.05);
+  });
+
+  it('show it: shin deep and slow on narrow skis, on top on wide ones, and up on top at speed on either', () => {
+    expect(sunk('powder', 4, { ...wood, deep: deepness(60) })).toBeGreaterThan(0.4);
+    expect(sunk('powder', 4, { ...fat, deep: deepness(60) })).toBeLessThan(0.05);
+    expect(sunk('packed', 4, { ...wood, deep: deepness(60) })).toBe(0);
+  });
+
+  it('give nothing on a groomed run', () => {
+    expect(time(0.3, 'packed', 300, fat, 60)).toBeGreaterThanOrEqual(time(0.3, 'packed', 300, wood, 60));
   });
 });
 

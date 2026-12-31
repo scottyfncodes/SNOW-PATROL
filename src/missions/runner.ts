@@ -26,6 +26,10 @@ export interface MissionRun {
   loaded?: string[];
   /** a toboggan haul: how many times it went over */
   dumps?: number;
+  /** a search from the air: how far each warm thing has been read (thermal scanner only) */
+  heat?: ScanState | null;
+  /** the one who was lost has been seen from the air: go straight to them */
+  sighted?: boolean;
   /** a hoist: seconds of steady hover so far */
   hoverT?: number;
 }
@@ -37,6 +41,9 @@ export interface Snapshot {
   heliLanded: boolean;
   heliAgl: number;
   heliYaw: number;
+  /** the scanner fitted: how far it reads (1: the optical one), and whether it sees heat */
+  scanRange?: number;
+  thermal?: boolean;
   /** has the avalanche settled (watch step) */
   avalancheDone: boolean;
   /** nobody left buried (rescue step) */
@@ -64,6 +71,7 @@ export type RunEvent =
   | { type: 'step'; index: number }
   | { type: 'complete' }
   | { type: 'scan'; ev: ScanEvent }
+  | { type: 'heat'; contact: Contact }
   | { type: 'charge'; spot: string }
   | { type: 'fire'; charges: string[] }
   | { type: 'track' }
@@ -78,6 +86,32 @@ export const newRun = (id: string, loaded?: readonly string[]): MissionRun => ({
 /** A scan step's contacts for this run: the bowl as it is loaded today, or the step's own. */
 export function stepContacts(r: MissionRun, s: Extract<Step, { kind: 'scan' }>): Contact[] {
   return s.bowl && r.loaded ? bowlContacts(r.loaded) : s.contacts;
+}
+
+/**
+ * What a thermal scanner could be reading right now: someone is lost, nobody has found them yet, and either
+ * the search is on or you are still on your way to where it starts (from the air you need not go there first).
+ */
+export function heatSearch(r: MissionRun): { contacts: Contact[]; step: number } | null {
+  const def = mission(r.id);
+  if (!def.heat || r.sighted) return null;
+  const step = def.steps[r.step]?.kind === 'goto' ? r.step + 1 : r.step;
+  return def.steps[step]?.kind === 'track' ? { contacts: def.heat, step } : null;
+}
+
+/** Read the slopes under the trees for warmth from the helicopter. Finding the lost one skips the scent: you know where they are. */
+function tickHeat(r: MissionRun, snap: Snapshot, dt: number, out: RunEvent[]) {
+  if (!snap.thermal || snap.vehicle !== 'heli' || snap.heliLanded) return;
+  const h = heatSearch(r);
+  if (!h) return;
+  r.heat ??= newScan(h.contacts);
+  for (const ev of tickScan(h.contacts, r.heat, { x: snap.x, z: snap.z, yaw: snap.heliYaw, agl: snap.heliAgl }, dt, snap.scanRange)) {
+    if (ev.type === 'found') {
+      r.sighted = true;
+      r.step = h.step;
+    }
+    out.push({ type: 'heat', contact: h.contacts[ev.index] });
+  }
 }
 
 /** On a choose-your-charges step with at least one set: firing ends the step. */
@@ -108,6 +142,7 @@ function advance(r: MissionRun, out: RunEvent[]) {
 export function tickRun(r: MissionRun, snap: Snapshot, dt: number): RunEvent[] {
   const out: RunEvent[] = [];
   r.time += dt;
+  tickHeat(r, snap, dt, out);
   const s = currentStep(r);
   if (!s) return out;
   const near = (t: Target, rad: number) => Math.hypot(snap.x - t.x, snap.z - t.z) < rad;
@@ -126,12 +161,13 @@ export function tickRun(r: MissionRun, snap: Snapshot, dt: number): RunEvent[] {
       const contacts = stepContacts(r, s);
       if (!r.scan) r.scan = newScan(contacts);
       if (snap.vehicle !== 'heli' || snap.heliLanded) break;
-      for (const ev of tickScan(contacts, r.scan, { x: snap.x, z: snap.z, yaw: snap.heliYaw, agl: snap.heliAgl }, dt)) out.push({ type: 'scan', ev });
+      for (const ev of tickScan(contacts, r.scan, { x: snap.x, z: snap.z, yaw: snap.heliYaw, agl: snap.heliAgl }, dt, snap.scanRange)) out.push({ type: 'scan', ev });
       if (r.scan.identified.every(Boolean)) advance(r, out);
       break;
     }
     case 'track':
-      if (r.tracking && near(s.at, 7)) advance(r, out);
+      // behind Koda's nose, or straight to where they showed warm from the air (down on the snow, not over it)
+      if ((r.tracking || (r.sighted && snap.vehicle !== 'heli')) && near(s.at, 7)) advance(r, out);
       break;
     case 'watch':
       if (snap.avalancheDone) advance(r, out);
@@ -171,7 +207,7 @@ export function interactables(r: MissionRun): Interactable[] {
           return { id: `charge-${id}`, x: c.x, z: c.z, radius: 4, action: `Set charge: ${c.label}`, hold: 2.2, onFoot: true };
         });
     case 'track':
-      return r.tracking ? [] : [{ id: 'scent', x: s.start.x, z: s.start.z, radius: 4.5, action: 'Give Koda the scent', hold: 0.8, onFoot: true }];
+      return r.tracking || r.sighted ? [] : [{ id: 'scent', x: s.start.x, z: s.start.z, radius: 4.5, action: 'Give Koda the scent', hold: 0.8, onFoot: true }];
     case 'carry': {
       const sub = def.subject!;
       return [{ id: 'board', x: sub.x, z: sub.z, radius: SLED_NEAR, action: `Help ${sub.name} on`, hold: 1.2, onFoot: false, onSled: true }];
@@ -275,7 +311,7 @@ export function navTarget(r: MissionRun, snap: { x: number; z: number; /** where
     case 'fire':
       return safeToFire(snap.x, snap.z) ? null : { x: pad('ridge').x, z: pad('ridge').z, label: 'Safe ground: the ridge' };
     case 'track':
-      return r.tracking ? 'dog' : s.start;
+      return r.sighted ? s.at : r.tracking ? 'dog' : s.start;
     case 'carry': {
       const sub = mission(r.id).subject!;
       // on foot, the sled still where you left it: that is what to go and get

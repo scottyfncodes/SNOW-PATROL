@@ -84,6 +84,8 @@ export interface Profile {
   trickBest: number;
   /** best times on the timed runs, by course */
   runs: Record<string, RunBest>;
+  /** the race course you set today: where each gate went in, the club's best time down it, and whether you beat it */
+  course: { day: number; gates: { x: number; z: number }[]; raced: boolean; best?: number; who?: string; won?: boolean } | null;
   /** Koda's bond (0..100), treats in your pocket, and pets that counted today (and which day) */
   bond: number;
   treats: number;
@@ -140,6 +142,7 @@ export function newProfile(): Profile {
     trickPoints: 0,
     trickBest: 0,
     runs: {},
+    course: null,
     bond: 10,
     treats: 0,
     pets: { day: 0, n: 0 },
@@ -219,6 +222,7 @@ export function migrate(raw: unknown): Profile {
   const runs: Record<string, RunBest> = {};
   for (const [id, b] of Object.entries(p.runs && typeof p.runs === 'object' ? p.runs : {})) if (b && Number.isFinite(b.t) && b.t > 0 && Number.isFinite(b.split)) runs[id] = { t: b.t, split: b.split };
   p.runs = runs;
+  if (!p.course || typeof p.course !== 'object' || !Number.isFinite(p.course.day) || !Array.isArray(p.course.gates) || !p.course.gates.every((g) => g && Number.isFinite(g.x) && Number.isFinite(g.z))) p.course = null;
   // Koda's bond starts where the affection the old save built up puts it
   if (!Number.isFinite((raw as Partial<Profile>).bond)) p.bond = Math.min(60, 10 + Math.floor((Number.isFinite(p.affection) ? p.affection : 0) / 3));
   p.bond = Math.max(0, Math.min(100, p.bond));

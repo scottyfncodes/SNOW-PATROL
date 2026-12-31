@@ -69,6 +69,24 @@ export function inView(contacts: readonly Contact[], s: ScanState, p: { x: numbe
 }
 
 /** Look for a step. `scanMult`: better eyes (the Spotter, a thermal camera) see further. */
+/** Which way to turn for the nearest one not read yet that is in range but off the nose. */
+export function bearing(contacts: readonly Contact[], s: ScanState, p: { x: number; z: number; yaw: number }, scanMult = 1): 'left' | 'right' | 'behind' | null {
+  let bd = SCAN_RANGE * scanMult;
+  let out: 'left' | 'right' | 'behind' | null = null;
+  contacts.forEach((c, i) => {
+    const dx = c.x - p.x;
+    const dz = c.z - p.z;
+    const d = Math.hypot(dx, dz);
+    if (s.identified[i] || d > bd) return;
+    bd = d;
+    // (yaw y faces (-sin y, -cos y); its right is (cos y, -sin y))
+    const ahead = -dx * Math.sin(p.yaw) - dz * Math.cos(p.yaw);
+    const side = dx * Math.cos(p.yaw) - dz * Math.sin(p.yaw);
+    out = ahead < -Math.abs(side) ? 'behind' : side < 0 ? 'left' : 'right';
+  });
+  return out;
+}
+
 export function tickScan(contacts: readonly Contact[], s: ScanState, p: { x: number; z: number; yaw: number; agl: number }, dt: number, scanMult = 1): ScanEvent[] {
   const ev: ScanEvent[] = [];
   const i = inView(contacts, s, p, scanMult);
