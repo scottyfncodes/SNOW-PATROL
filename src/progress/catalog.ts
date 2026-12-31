@@ -53,6 +53,10 @@ export interface Item {
   color2?: number;
   /** handling: engine boost, powder grip, scan range multiplier, ski climbing */
   stat?: number;
+  /** skis: how much of the deep snow they ride over instead of through, 0..1 */
+  float?: number;
+  /** a scanner that sees warm bodies */
+  heat?: boolean;
   note?: string;
 }
 
@@ -92,13 +96,13 @@ export const ITEMS: Item[] = [
   { id: 'heli-yellow', slot: 'heliPaint', name: 'Alpine yellow', cost: 220, rank: 1, needs: 'hangar', color: 0xf2c230, color2: 0x23313d },
   { id: 'heli-blue', slot: 'heliPaint', name: 'Mountain blue', cost: 240, rank: 2, needs: 'hangar', color: 0x2f5f9e, color2: 0xf3efe6 },
   { id: 'scanner-std', slot: 'heliScanner', name: 'Optical scanner', cost: 0, rank: 0, stat: 1 },
-  { id: 'scanner-thermal', slot: 'heliScanner', name: 'Thermal scanner', cost: 380, rank: 2, needs: 'hangar', stat: 1.6, note: 'Reads slopes from further away' },
+  { id: 'scanner-thermal', slot: 'heliScanner', name: 'Thermal scanner', cost: 380, rank: 2, needs: 'hangar', stat: 1.6, heat: true, note: 'Sees a warm body from the air, through the trees; reads slopes from further off' },
   { id: 'light-none', slot: 'heliLight', name: 'None', cost: 0, rank: 0 },
   { id: 'light-search', slot: 'heliLight', name: 'Searchlight', cost: 200, rank: 1, needs: 'hangar', note: 'Lights the ground at night' },
   // skis
   { id: 'skis-wood', slot: 'skis', name: 'Old wooden tourers', cost: 0, rank: 0, color: 0xb98a55, stat: 1 },
   { id: 'skis-red', slot: 'skis', name: 'Patrol race', cost: 180, rank: 1, needs: 'equipment', color: 0xd8382a, stat: 1.12, note: 'Quicker edge to edge' },
-  { id: 'skis-fat', slot: 'skis', name: 'Powder planks', cost: 240, rank: 2, needs: 'equipment', color: 0x2a9d8f, stat: 1.05, note: 'Float in powder' },
+  { id: 'skis-fat', slot: 'skis', name: 'Powder planks', cost: 240, rank: 2, needs: 'equipment', color: 0x2a9d8f, stat: 1, float: 1, note: 'Ride up on deep snow; slower to turn on the runs' },
   { id: 'skins-none', slot: 'skins', name: 'Nylon skins', cost: 0, rank: 0, stat: 1 },
   { id: 'skins-mohair', slot: 'skins', name: 'Mohair skins', cost: 160, rank: 1, needs: 'equipment', stat: 1.2, note: 'Climb a fifth quicker' },
   // koda

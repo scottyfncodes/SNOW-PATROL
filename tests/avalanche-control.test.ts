@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { getTerrain } from '../src/world/terrain';
-import { GUNS, LOADED, naturalRisk, newControlDay, openRuns, recordNatural, recordShot, safeToFire, shotOutcome, ZONES, POINTS } from '../src/missions/control';
+import { DEEP, GUNS, hanging, HEAVY_A_DAY, heavyLeft, LOADED, naturalRisk, recordBuried, RUNOUT, shotRead, newControlDay, openRuns, recordNatural, recordShot, safeToFire, shotOutcome, ZONES, POINTS } from '../src/missions/control';
 import { Slide } from '../src/sim/slide';
 import { beaconDistance, bury, probe, readBeacon, recordSaved, scoreRescue, shovel, survival, FINE_RANGE, BEACON_RANGE, RESCUE_RATE, type Victim } from '../src/missions/rescue';
 import { addBond, hasSkill, searchStats } from '../src/actors/bond';
@@ -91,6 +91,54 @@ describe('avalanche control: the day and the zones', () => {
         expect(d).toBeGreaterThan(g.minRange);
       }
     }
+  });
+});
+
+describe('standard and heavy charges', () => {
+  /** the share of a shot's snow that comes to rest on a run, averaged over a few seeds */
+  const onRun = (id: string, charge: 2 | 3) => {
+    const z = ZONES.find((q) => q.id === id)!;
+    let share = 0;
+    for (let seed = 1; seed <= 4; seed++) {
+      const s = new Slide(t, z.x, z.z, z.r, charge === 3 ? 60 : 46, seed, RUNOUT[charge].mu, RUNOUT[charge].xi).settle();
+      share += s.parcels.filter((p) => t.onRoute(p.x, p.z, 1)).length / s.parcels.length / 4;
+    }
+    return share;
+  };
+
+  it('a deep slab: a standard only ever takes the top and leaves the rest hanging, a heavy breaks it in one', () => {
+    for (let seed = 1; seed < 30; seed++) {
+      const day = newControlDay(seed, 4);
+      const z = day.zones[0];
+      z.load = DEEP + 0.15;
+      expect(shotOutcome(day, z.id, 'howitzer', 2)).toBe('sluff');
+      expect(shotOutcome(day, z.id, 'howitzer', 3)).toBe('full');
+      recordShot(day, z.id, 'howitzer', 'sluff', true);
+      expect(z.done).toBe(false);
+      expect(hanging(z)).toBe(true);
+      expect(z.load).toBeLessThan(DEEP);
+      expect(z.load).toBeGreaterThanOrEqual(LOADED);
+      expect(shotRead(z, 2)).toContain('one more');
+      // the second round finishes it
+      expect(shotOutcome(day, z.id, 'howitzer', 2)).toBe('full');
+    }
+  });
+
+  it('the price of a heavy: it runs onto the runs close under a slope, where a standard stops short', () => {
+    for (const z of ZONES) expect(onRun(z.id, 2), z.name).toBeLessThan(0.3);
+    for (const id of ['Z4', 'Z5', 'Z6']) expect(onRun(id, 3), id).toBeGreaterThan(0.4);
+    // the big faces have the room for it
+    for (const id of ['Z1', 'Z2', 'Z3']) expect(onRun(id, 3), id).toBeLessThan(0.1);
+  });
+
+  it('there are only so many a day; a day saved before they were counted has them all; burying a run costs points', () => {
+    const day = newControlDay(4, 4);
+    expect(heavyLeft(day)).toBe(HEAVY_A_DAY);
+    delete day.heavy;
+    expect(heavyLeft(day)).toBe(HEAVY_A_DAY);
+    recordBuried(day, 'Z6');
+    expect(day.score).toBe(POINTS.buried);
+    expect(day.zones.find((z) => z.id === 'Z6')!.buried).toBe(true);
   });
 });
 

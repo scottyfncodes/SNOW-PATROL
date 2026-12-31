@@ -4,6 +4,8 @@ import { SPOTS } from '../world/station';
 import { registerMissions, type MissionDef, type Step, type Target } from './catalog';
 import { CALL_LABEL, type CallType } from './patrolDay';
 import { ZONES } from './control';
+import { getTerrain } from '../world/terrain';
+import type { Contact } from './recon';
 
 /**
  * The radio calls of a patrol day, generated from a type and a seed so that a call can be saved by
@@ -36,6 +38,27 @@ function trail(a: Target, b: Target, rng: () => number): { x: number; z: number 
   return out;
 }
 
+const ELK_LINE = ['An elk, bedded down out of the wind. Warm, and not lost.', 'Another elk. She knows exactly where she is.'];
+
+/**
+ * What shows warm from the air around someone lost at `who`: them, and a couple of elk in the same woods,
+ * bigger and brighter. The elk are really there. They keep off the scent and off anything too steep to lie on.
+ */
+function heatAround(who: Target, kind: 'person' | 'dog', found: string, scent: { x: number; z: number }[], rng: () => number): Contact[] {
+  const t = getTerrain();
+  const out: Contact[] = [{ x: who.x, z: who.z, label: who.label, clear: found, kind, target: true }];
+  for (let i = 0; i < 60 && out.length < 3; i++) {
+    const a = rng() * Math.PI * 2;
+    const r = 55 + rng() * 60;
+    const x = who.x + Math.cos(a) * r;
+    const z = who.z + Math.sin(a) * r;
+    if (t.surface(x, z) !== 'powder' || t.slope(x, z) > 0.45 || t.onRoute(x, z, 6)) continue;
+    if (scent.some((p) => Math.hypot(p.x - x, p.z - z) < 14) || out.some((c) => Math.hypot(c.x - x, c.z - z) < 40)) continue;
+    out.push({ x, z, label: 'Elk', clear: ELK_LINE[out.length - 1], kind: 'elk', heading: rng() * Math.PI * 2 });
+  }
+  return out;
+}
+
 /** Par time (seconds) for three stars. */
 export const PAR: Record<CallType, number> = { toboggan: 170, lostskier: 200, resupply: 200, hoist: 160, chairlift: 150, closerun: 120, poachers: 260, night: 240, lostdog: 150, race: 140 };
 
@@ -63,6 +86,7 @@ export function buildCall(type: CallType, seed: number, rank: number): MissionDe
   let done = '';
   let where: Target = { x: 470, z: 226, label: 'Lift Base Plaza' };
   let subject: MissionDef['subject'];
+  let heat: Contact[] | undefined;
   switch (type) {
     case 'toboggan': {
       const p = at(along('piste', 0.25 + rng() * 0.45), 'Injured skier');
@@ -83,16 +107,23 @@ export function buildCall(type: CallType, seed: number, rank: number): MissionDe
     case 'lostskier': {
       family = 'rescue';
       const start: Target = { x: 600 + rng() * 10, z: -322, label: 'Last seen' };
-      const end: Target = { x: 640 + (rng() - 0.5) * 30, z: -235 + (rng() - 0.5) * 30, label: 'Lost skier' };
+      // (once you are trusted with the hard ones they have been at it a while: round and round in the trees, and
+      // out the far side of them. Koda follows every turn of it; from the air it is one warm spot)
+      const wandered = rank >= 2;
+      const end: Target = { x: (wandered ? 692 : 640) + (rng() - 0.5) * (wandered ? 20 : 30), z: (wandered ? -206 : -235) + (rng() - 0.5) * (wandered ? 20 : 30), label: 'Lost skier' };
       subject = { kind: 'skier', x: end.x, z: end.z, name: 'Lost skier' };
       where = start;
       from = 'Tannberg lifts';
       alert = 'A skier did not come down from the top station. Light is going.';
       brief = 'Last seen at the top station heading for the trees. Give Koda the scent, follow before it is dark, warm them up, bring them down.';
-      done = 'Found and warm. Koda, you are a legend.';
+      if (wandered) brief = 'Last seen at the top station heading for the trees, and that was a while ago. They will have been going round in circles. Koda can work every turn of it from the scent, or somebody with the right eye on the helicopter can look down.';
+      done = 'Found and warm. Tell Koda he has soup coming.';
+      const turns = wandered ? [{ x: 626, z: -284 }, { x: 684, z: -258 }, { x: 632, z: -226 }].map((w) => at({ x: w.x + (rng() - 0.5) * 12, z: w.z + (rng() - 0.5) * 12, label: '' }, '')) : [];
+      const scent = [start, ...turns].flatMap((a, i) => trail(a, turns[i] ?? end, rng));
+      heat = heatAround(end, 'person', 'That is a person, stamping to keep warm. Marked. Find somewhere to put down.', scent, rng);
       steps = [
         { kind: 'goto', at: start, radius: 20, text: 'Get to the top station' },
-        { kind: 'track', start, trail: trail(start, end, rng), at: end, text: 'Give Koda the scent and follow him into the trees' },
+        { kind: 'track', start, trail: scent, at: end, text: 'Give Koda the scent and follow him into the trees' },
         { kind: 'interact', id: 'c-aid', at: end, radius: 4, text: 'Warm them up and check them over', action: 'First aid', hold: 2.5, onFoot: true },
         { kind: 'goto', at: { x: 470, z: 226, label: 'Lift Base Plaza' }, radius: 25, text: 'Bring them down to the plaza' },
       ];
@@ -208,8 +239,10 @@ export function buildCall(type: CallType, seed: number, rank: number): MissionDe
       alert = 'A guest’s dog slipped its collar on Main Street. He is somewhere up the hill.';
       brief = 'Let Koda smell the collar and follow him to the dog. Bring the dog home.';
       done = 'Biscuit is back. Koda gets a treat for that one.';
+      const scent = trail(start, end, rng);
+      heat = heatAround(end, 'dog', 'Small, warm, and wagging at one end. That is Biscuit.', scent, rng);
       steps = [
-        { kind: 'track', start, trail: trail(start, end, rng), at: end, text: 'Give Koda the collar and follow him' },
+        { kind: 'track', start, trail: scent, at: end, text: 'Give Koda the collar and follow him' },
         { kind: 'interact', id: 'c-dog', at: end, radius: 4, text: 'Coax the dog over', action: 'Call him', hold: 1.2, onFoot: true },
         { kind: 'goto', at: { x: 466, z: 300, label: 'Main Street' }, radius: 12, text: 'Walk him back to Main Street' },
       ];
@@ -219,9 +252,9 @@ export function buildCall(type: CallType, seed: number, rank: number): MissionDe
       family = 'community';
       const n = 3 + Math.min(2, rank);
       from = 'Tannberg race club';
-      alert = 'Club race at noon and no course. Can you set the gates?';
-      brief = `Set ${n} gates down the lower Tannberg run.`;
-      done = 'Course looks great. Fastest time gets a coffee.';
+      alert = 'Club race today and no course. Can you set the gates? Your line, your call.';
+      brief = `Set ${n} gates down the lower Tannberg run. Each one goes in where you stand, so ski the line you would want to race. The club comes down it as soon as the last one is in.`;
+      done = 'Course looks great. They are in the start hut already. Fastest time gets a coffee.';
       where = at(along('piste', 0.7), 'Race course');
       steps = [];
       for (let i = 0; i < n; i++) {
@@ -232,7 +265,7 @@ export function buildCall(type: CallType, seed: number, rank: number): MissionDe
       break;
     }
   }
-  return { ...base, family, from, brief, alert, done, where, subject, steps };
+  return { ...base, family, from, brief, alert, done, where, subject, heat, steps };
 }
 
 /** Stars for a finished call: under par and clean is three; a dumped toboggan costs one each. */

@@ -18,7 +18,7 @@ import { newTricks, stepTricks, TRICK, type TrickState } from '../actors/tricks'
 import { crouchOf, newJump, stepJump, type JumpState } from '../actors/jump';
 import { addBond, BOND, SKILLS, TREAT_COST } from '../actors/bond';
 import { hareMesh, tobogganMesh } from '../render/missionProps';
-import { GUNS, LOAD_LABEL, loaded as zoneLoaded, METHOD_LABEL, openRuns, ZONES } from '../missions/control';
+import { CHARGE_LABEL, GUNS, hanging, heavyLeft, LOAD_LABEL, loaded as zoneLoaded, METHOD_LABEL, openRuns, shotRead, ZONES, type Zone } from '../missions/control';
 import { Ops, type OpsHost } from './ops';
 import { CALL_LABEL, dateLabel, dateSeed, dayDone, finishStorm, KIND_BRIEF, KIND_LABEL, newDayState, planDay, report as dayReport, shareText, stormPlan, tickDay, type DayPlan } from '../missions/patrolDay';
 import { callId, callPoints, callStars, parseCall } from '../missions/calls';
@@ -34,8 +34,14 @@ import { RANK_UNLOCKS } from '../progress/catalog';
 import { newHusky, pet, startTrack, stepHusky, type Husky, type Scent } from '../actors/husky';
 import { newWalker, stepWalker, type Walker } from '../actors/walker';
 import { Snowpack, simulateRelease, STORY_LOADED } from '../missions/avalanche';
-import { FAMILY_LABEL, FINALE_ID, isControl, mission, MISSIONS, slopeList, type MissionDef, type Vehicle } from '../missions/catalog';
-import { currentStep, fire, fireState, interact, interactables, navTarget, newRun, stepContacts, tickRun, type RunEvent } from '../missions/runner';
+import { FAMILY_LABEL, FINALE_ID, isControl, mission, MISSIONS, slopeList, type MissionDef, type Target, type Vehicle } from '../missions/catalog';
+import { bearing, newScan, SCAN_CEILING, SCAN_CONE, SCAN_RANGE } from '../missions/recon';
+import { COURSES, runLine } from '../world/raceway';
+import { pathPointAt } from '../sim/geom';
+import { Elk } from '../render/wildlife';
+import { RaceDay } from '../render/clubRace';
+import { GATE_HALF } from '../actors/racers';
+import { currentStep, fire, fireState, heatSearch, interact, interactables, navTarget, newRun, stepContacts, tickRun, type MissionRun, type RunEvent } from '../missions/runner';
 import { BADGES, item, RANKS, type Group } from '../progress/catalog';
 import { KEEPSAKES, newOnWall, wallOf, type Wall } from '../progress/keepsakes';
 import { available, beginLongNight, browserStore, build, buy, checkBowl, complete, seasonSummary, CONTROL_PAY, done, equip, findBadge, firstRun, firstStep, hasUpgrade, loadProfile, newProfile, rank, routeGuided, saveProfile, tickEvents, mixOf, type Profile, type Settings, type Store } from '../progress/profile';
@@ -52,7 +58,7 @@ import { AvalancheView, Markers } from '../render/markers';
 import { catMesh, MissionProps } from '../render/missionProps';
 import { detectQuality, presetQuality, Rig } from '../render/rig';
 import { SkiSpray } from '../render/skiSpray';
-import { newSki, SKI, stepSkis, type SkiGear, type SkiState } from '../actors/ski';
+import { deepness, newSki, SKI, stepSkis, sunk, type SkiGear, type SkiState } from '../actors/ski';
 import { AutoQuality, skipFrame } from '../render/autoQuality';
 import { BEANIE, MIA_JACKET, SkiSchool } from '../render/skiSchool';
 import { SledMesh } from '../render/sledMesh';
@@ -127,6 +133,10 @@ const HEARTHSIDE = {
 /** from there to past the furthest corner of the lodge (m) */
 const SNUG_REACH = 20;
 /** what Vince says as Koda takes the scent */
+/** what the club's coffee comes to */
+const COFFEE = { funds: 40, rep: 20 };
+/** how big each warm thing glows to the thermal scanner (m): an elk is a furnace, a small dog is not */
+const HEAT_SIZE: Record<string, number> = { person: 3.4, elk: 5.6, dog: 2.2 };
 const FIND_LINE: Record<string, string> = { intro: 'Koda, find Mia. Find her!', pepper: 'Koda, find Pepper. Gently.', [FINALE_ID]: 'Koda, find Greta. Find her!' };
 
 export class Game {
@@ -161,6 +171,8 @@ export class Game {
   private readonly skiIn = { steer: 0, throttle: 0 };
   /** the skier's own part of it: edges, tuck, the hockey stop */
   private ski: SkiState = newSki();
+  /** 0..1: how far down in deep snow the skis are running, eased */
+  private skiSunk = 0;
   private readonly skiGear: SkiGear = { turn: 1, climb: 0, tow: 0 };
   private spray!: SkiSpray;
   /** the way up off the snow, as the skier stands to it (eased) */
@@ -207,6 +219,9 @@ export class Game {
   private school!: SkiSchool;
   /** what everyone who is not Vince is made from (undefined: they are code-built) */
   private personModel: THREE.Object3D | undefined;
+  private raceDay!: RaceDay;
+  /** the course's gates you have been through on this run */
+  private gatesHit = new Set<number>();
   /** the rides between jobs: when a small moment happens (journey.ts), and staging it */
   private journey: JourneyState = newJourney((Math.random() * 2 ** 31) | 0);
   private moments!: JourneyStage;
@@ -403,6 +418,8 @@ export class Game {
     this.snowfall = new Snowfall(this.rig.quality.snowflakes);
     this.drift = new GroundDrift(this.terrain, this.rig.quality.tier === 'low' ? 380 : 700, this.rig.quality.tier === 'low' ? 36 : 64);
     this.tracks = new Tracks(this.terrain, this.rig.quality.tier === 'low' ? 1400 : 2600);
+    this.raceDay = new RaceDay(this.terrain, this.particles, this.tracks);
+    this.rig.scene.add(this.raceDay.group);
     scene.add(this.station.group, this.world.group, this.markers.group, this.avView.group, this.props.group, this.school.group, this.particles.points, this.snowfall.points, this.tracks.mesh, this.drift.group);
     scene.add(this.player.group, this.dogMesh.group, this.sledMesh.group, this.heliMesh.group, this.contact.group);
     // warm light thrown on the snow by the lit windows (one draw call) and Vince's headlamp
@@ -486,7 +503,7 @@ export class Game {
     this.hud.chips.map.onclick = () => this.openMap();
     this.hud.chips.koda.onclick = () => this.kodaCommand();
     this.hud.chips.bark.onclick = () => this.bark();
-    this.hud.chips.skis.onclick = () => this.toggleSkis();
+    this.hud.chips.skis.onclick = () => this.skisOrCharge();
     this.hud.chips.off.onclick = () => this.dismount();
     this.hud.pause.onclick = () => this.openPause();
   }
@@ -503,6 +520,7 @@ export class Game {
     const jacket = item(e.jacket);
     const hat = item(e.hat);
     this.player.setLook(jacket.color!, jacket.color2!, e.hat, hat.color!, hat.color2!, item(e.goggles).color!, item(e.skis).color!);
+    this.player.setWide(!!item(e.skis).float);
     const sp = item(e.sledPaint);
     this.sledMesh.setPaint(sp.color!, sp.color2!);
     const hp = item(e.heliPaint);
@@ -1281,10 +1299,12 @@ export class Game {
       }
       const s = currentStep(r!);
       const found = s?.kind === 'goto';
-      const x = found ? this.walker.x + 1.4 : sub.x;
-      const z = found ? this.walker.z + 1 : sub.z;
+      const me = this.pos2();
+      const x = found ? me.x + 1.4 : sub.x;
+      const z = found ? me.z + 1 : sub.z;
       this.pup.position.set(x, this.terrain.height(x, z), z);
-      this.pup.visible = true;
+      // (aboard with you, once found, in the sled or the helicopter)
+      this.pup.visible = !(found && (this.mode === 'heli' || this.mode === 'sled'));
     } else if (this.pup) this.pup.visible = false;
     // the toboggan behind your skis
     const towing = r && currentStep(r)?.kind === 'tow' && this.mode === 'skis';
@@ -1321,14 +1341,17 @@ export class Game {
     if (ex) ex.t += dt;
     const boardHold = st?.kind === 'carry' && this.holdId === 'board' ? this.holdT / 1.2 : 0;
     const pos = this.pos2();
+    // the lost skier comes down with you once they are warm
+    const led = r && parseCall(r.id)?.type === 'lostskier' && r.step > aidIndex(r.id) ? this.mode : undefined;
     const state = {
       step: st ? { kind: st.kind, id: st.kind === 'interact' ? st.id : undefined } : null,
       passenger: !!r?.passenger && !ex,
       found: sub ?? { x: 0, z: 0 },
-      player: { x: pos.x, z: pos.z, yaw: this.walker.yaw },
+      player: { x: pos.x, z: pos.z, yaw: this.mode === 'skis' ? this.skis.yaw : this.walker.yaw },
       riding: this.mode === 'sled',
       hurt: !!r && r.step <= mission(r.id).steps.findIndex((k) => k.kind === 'interact' && /splint/i.test(k.text)),
       warmed: !!r && aidIndex(r.id) >= 0 && r.step > aidIndex(r.id),
+      led,
       boarding: boardHold,
       seatSide: { x: side.x, z: side.z },
       exit: ex && ex.mesh === m ? ex : null,
@@ -1344,11 +1367,13 @@ export class Game {
     m.group.visible = true;
     if (place.at === 'follow') {
       // off the seat and keeping up with Vince
-      const p = (this.patientPos ??= { x: side.x, z: side.z });
+      const p = (this.patientPos ??= led && sub ? { x: sub.x, z: sub.z } : { x: side.x, z: side.z });
       const dx = place.x - p.x;
       const dz = place.z - p.z;
       const d = Math.hypot(dx, dz);
-      const speed = d > 0.05 ? Math.min(FOLLOW_MAX, d * 3) : 0;
+      const onSkis = led === 'skis';
+      const speed = d > 0.05 ? Math.min(onSkis ? 34 : FOLLOW_MAX, d * 3) : 0;
+      m.setSkis(onSkis);
       if (d > 1e-3) {
         const step = Math.min(d, speed * dt);
         p.x += (dx / d) * step;
@@ -1362,7 +1387,7 @@ export class Game {
       while (a < -Math.PI) a += Math.PI * 2;
       m.group.rotation.y += a * Math.min(1, dt * 6);
       this.patientStride += speed * dt;
-      m.animate(speed > 2.4 ? 'run' : speed > 0.3 ? 'walk' : 'idle', this.patientStride, speed, 0, dt);
+      m.animate(onSkis ? 'ski' : speed > 2.4 ? 'run' : speed > 0.3 ? 'walk' : 'idle', this.patientStride, speed, 0, dt);
       return;
     }
     if (place.at === 'seat') {
@@ -1547,7 +1572,7 @@ export class Game {
       const zs = a.zoneId ? o.day.zones.find((q) => q.id === a.zoneId)! : null;
       const zz = a.zoneId ? ZONES.find((q) => q.id === a.zoneId)! : null;
       const safe = zz ? o.inPath(zz) === 0 && o.day.runsClosed : o.day.runsClosed;
-      this.hud.setAim({ gun: g.label, charge: a.charge, elev: a.elev, range: Math.hypot(end.x - g.x, end.z - g.z), target: zz ? zz.name : null, status: zs ? (zs.done ? 'Already controlled' : LOAD_LABEL(zs.load)) : 'Stick: turn and raise · Q or Charge: change charge', safe });
+      this.hud.setAim({ gun: g.label, charge: a.charge, elev: a.elev, range: Math.hypot(end.x - g.x, end.z - g.z), target: zz ? zz.name : null, status: zs ? shotRead(zs, a.charge) : 'Stick: turn and raise', safe });
     } else this.hud.setAim(null);
     if (o.struggle) this.hud.setBeacon({ stage: 'signal', distance: 0, turn: null, odds: 1, minutes: 0, left: 0, air: o.struggle.air });
     else {
@@ -1560,8 +1585,10 @@ export class Game {
       } else this.hud.setBeacon(null);
     }
     // at a gun the chips are the charge and the way out
-    if (o.aim) this.hud.setChips({ off: 'Leave', skis: `Charge ${o.aim.charge}`, koda: null, bark: false });
+    if (o.aim) this.hud.setChips({ off: 'Leave', skis: this.chargeChip(o.aim.charge), charge: true, koda: null, bark: false });
   }
+
+  private chargeChip = (charge: number) => (charge >= 3 ? `Heavy (${heavyLeft(this.ops.day)})` : CHARGE_LABEL[charge]);
 
   /** The Tannberg side of the valley's map (north-west corner, width and height, m), drawn once for the control route */
   private static readonly ROUTE_VIEW = { x: 340, z: -420, w: 460, h: 620 };
@@ -1665,11 +1692,11 @@ export class Game {
     const cv = this.routeMap();
     const rows = ZONES.map((z) => {
       const st = o.day.zones.find((q) => q.id === z.id)!;
-      const state = st.done ? (st.natural ? 'Ran naturally' : `Done: ${st.result === 'full' ? 'full release' : st.result === 'sluff' ? 'sluff' : 'no result, stable'}`) : LOAD_LABEL(st.load);
+      const state = st.done ? (st.natural ? 'Ran naturally' : `Done: ${st.result === 'full' ? (st.buried ? 'down, across the run' : 'brought down') : st.result === 'sluff' ? 'sluff' : 'no result, stable'}`) : `${LOAD_LABEL(st.load)}${hanging(st) ? ', cracked' : ''}`;
       return `<tr class="${st.done ? 'done' : zoneLoaded(st) ? 'hot' : ''}"><td><b>${z.id}</b> ${z.name}</td><td>${state}</td><td>${z.methods.map((m) => METHOD_LABEL[m]).join(' or ')}</td><td>${z.below}</td></tr>`;
     }).join('');
     const left = o.day.zones.filter(zoneLoaded).length;
-    body.innerHTML = `<div class="dangerline"><div class="lvl d${o.day.danger}">${o.day.danger}</div><div><div class="label">Avalanche danger</div>${DANGER_LABEL[o.day.danger]}</div></div><p class="aside">Close the runs, clear the paths, then work the loaded zones. Open the runs when it is safe: anything loaded you leave can run on its own later.</p><div class="routewrap"></div><table class="route"><tr><th>Zone</th><th>Today</th><th>Tool</th><th>Below</th></tr>${rows}</table><p>${o.day.opened ? 'The runs are open.' : `The runs are closed. ${left} loaded zone${left === 1 ? '' : 's'} left.`} Score today: ${o.day.score}.</p><div class="row"><button class="btn red" data-a="go">${o.routeOn ? 'Back to the route' : 'Start the route'}</button><button class="btn ghost" data-a="open" ${o.day.opened ? 'disabled' : ''}>Open the runs</button></div>`;
+    body.innerHTML = `<div class="dangerline"><div class="lvl d${o.day.danger}">${o.day.danger}</div><div><div class="label">Avalanche danger</div>${DANGER_LABEL[o.day.danger]}</div></div><p class="aside">Close the runs, clear the paths, then work the loaded zones. Open the runs when it is safe: anything loaded you leave can run on its own later.</p>${o.gear.maxCharge >= 3 ? `<p>Heavy charges in the magazine: <b>${heavyLeft(o.day)}</b>. One breaks a heavily loaded slope where a standard takes two, but the snow runs a long way: look at what is below.</p>` : ''}<div class="routewrap"></div><table class="route"><tr><th>Zone</th><th>Today</th><th>Tool</th><th>Below</th></tr>${rows}</table><p>${o.day.opened ? 'The runs are open.' : `The runs are closed. ${left} loaded zone${left === 1 ? '' : 's'} left.`} Score today: ${o.day.score}.</p><div class="row"><button class="btn red" data-a="go">${o.routeOn ? 'Back to the route' : 'Start the route'}</button><button class="btn ghost" data-a="open" ${o.day.opened ? 'disabled' : ''}>Open the runs</button></div>`;
     body.querySelector('.routewrap')!.appendChild(cv);
     (body.querySelector('[data-a=go]') as HTMLElement).onclick = () => {
       if (!o.routeOn) o.startRoute();
@@ -1907,8 +1934,10 @@ export class Game {
   /** The clock on the runs: started, a split against your best, and the time at the bottom. */
   private onRun(ev: ClockEvent) {
     const best = this.p.runs[ev.course.id];
+    const club = ev.course.id === 'piste' && this.p.course?.best ? this.p.course : null;
     if (ev.type === 'start') {
-      this.hud.trickPop(ev.course.name, best ? `Best ${runTime(best.t)}` : 'The clock is running', 'trick', 1.6);
+      this.gatesHit.clear();
+      this.hud.trickPop(ev.course.name, club && !club.won ? `${club.who} did it in ${runTime(club.best!)}` : best ? `Best ${runTime(best.t)}` : 'The clock is running', 'trick', 1.6);
       this.audio.click();
       return;
     }
@@ -1923,7 +1952,53 @@ export class Game {
     if (record) this.audio.reward();
     else this.audio.stomp(1);
     buzz(this.p.settings.vibrate, BUZZ.trick);
+    if (club && !club.won) this.raceClub(ev.t, club);
     this.save();
+  }
+
+  /** You, down your own course, against the club's best: for a coffee. */
+  private raceClub(t: number, club: NonNullable<Profile['course']>) {
+    const missed = club.gates.length - this.gatesHit.size;
+    if (missed > 0) this.hud.radio('Tannberg race club', `${runTime(t)}, and ${missed === 1 ? 'a gate' : `${missed} gates`} missed. You set them, patrol. Does not count.`, 4);
+    else if (t < club.best!) {
+      club.won = true;
+      this.p.funds += COFFEE.funds;
+      this.p.rep += COFFEE.rep;
+      this.hud.radio('Tannberg race club', `${runTime(t)}! ${club.who} is staring at the clock. Patrol takes the coffee.`, 5);
+      this.hud.toast(`The coffee is yours: +${COFFEE.funds} funds, +${COFFEE.rep} reputation`, 'good', 3);
+      this.audio.reward();
+    } else this.hud.radio('Tannberg race club', `${runTime(t)}. ${(t - club.best!).toFixed(2)} off ${club.who}. Not bad in patrol boots.`, 4);
+  }
+
+  /** The course you set: its gates on the run for the day, and the club coming down it. */
+  private updateRace(dt: number) {
+    const p = this.p;
+    if (p.course && p.course.day !== p.weather.day) p.course = null;
+    const c = p.course;
+    if ((c?.gates.length ?? 0) !== this.raceDay.gates.length) this.raceDay.setGates(c?.gates ?? []);
+    if (!c) return;
+    const rd = this.raceDay;
+    // the last gate is in: the club was only waiting for that (or was cut short last time you played)
+    if (c.raced && !c.best && !rd.race) rd.start(c.day * 7 + c.gates.length, this.personModel, !!p.completed.intro, this.rig.quality.tier === 'low');
+    const pos = this.pos2();
+    const club = 'Tannberg race club';
+    for (const e of rd.update(dt, this.solid, pos, this.mode !== 'heli', this.rig.quality.tier === 'low' ? 0.35 : 0.8)) {
+      const r = e.r;
+      if (e.type === 'off') {
+        if (r.kid) this.hud.radio(club, 'Course is open. Mia is forerunning, she has been asking all week. Be nice.', 4);
+        else if (r.name === 'Ingrid') this.hud.radio(club, 'Ingrid on course.', 2);
+        continue;
+      }
+      const lead = rd.race!.leader();
+      if (r.kid) this.hud.radio('Mia', 'I did all of them! Did you see? Did Koda see?', 3.5);
+      else if (rd.race!.racers.some((q) => q.state !== 'down')) this.hud.radio(club, `${r.name}, ${runTime(r.t)}.${lead === r ? ' Quickest so far.' : ''}`, 2.6);
+      else {
+        c.best = lead!.t;
+        c.who = lead!.name;
+        this.hud.radio(club, `${lead!.name} has it in ${runTime(lead!.t)}. Fair course, patrol. It stays up all day if you fancy the coffee yourself.`, 6);
+        this.save();
+      }
+    }
   }
 
   private gradeDim = false;
@@ -1942,6 +2017,20 @@ export class Game {
     this.walker.y = this.terrain.height(r.x, r.z);
     this.walker.yaw = yaw;
     this.walker.vx = this.walker.vz = 0;
+  }
+
+  /** The chip beside the action button (and Q): the charge while you are laying a gun or about to throw one, the skis otherwise. */
+  private skisOrCharge() {
+    if (this.ops.aim) this.ops.cycleCharge();
+    else if (this.handChoice()) this.ops.cycleHand();
+    else this.toggleSkis();
+  }
+
+  /** On foot above a loaded slope with a hand charge ready and a heavy one to choose. */
+  private handChoice(): Zone | null {
+    if (this.mode !== 'foot' || !this.ops.canHeavy) return null;
+    const z = this.ops.handZone();
+    return z && zoneLoaded(this.ops.day.zones.find((q) => q.id === z.id)!) ? z : null;
   }
 
   private toggleSkis(silent = false) {
@@ -2162,7 +2251,10 @@ export class Game {
       this.updateKodaLife(dt);
       if (!this.bench) this.updatePatrolDay(dt);
     }
-    if (!this.bench) this.updateJourney(dt);
+    if (!this.bench) {
+      this.updateRace(dt);
+      this.updateJourney(dt);
+    }
     this.playView(dt);
   }
 
@@ -2257,13 +2349,11 @@ export class Game {
     if (this.input.pressed('Escape') || this.input.pressed('KeyP')) return this.openPause();
     if (this.input.pressed('KeyM') || this.input.pressed('Tab')) return this.openMap();
     if (this.input.pressed('KeyQ')) {
-      if (this.mode === 'foot' || this.mode === 'skis') this.toggleSkis();
+      if (this.mode === 'foot' || this.mode === 'skis') this.skisOrCharge();
     }
     if (this.input.pressed('KeyX')) this.dismount();
     if (this.input.pressed('KeyG')) this.kodaCommand();
     if (this.input.pressed('KeyB')) this.bark();
-    // at a gun: Q cycles the charge, X steps away
-    if (this.ops.aim && this.input.pressed('KeyQ')) this.ops.cycleCharge();
   }
 
   /** After the simulation: indoors or out, the camera, the light and the HUD. */
@@ -2536,6 +2626,8 @@ export class Game {
       gear.turn = item(e.skis).stat ?? 1;
       gear.climb = item(e.skins).stat ?? 1;
       gear.tow = this.p.active && currentStep(this.p.active)?.kind === 'tow' ? SKI.tow : 0;
+      gear.float = item(e.skis).float ?? 0;
+      gear.deep = deepness(this.p.weather.freshSnow);
       // a wipeout takes the stick away for a moment; a stumble only dulls it
       const ctl = tr.recoverT <= 0 ? 1 : tr.last === 'wipeout' ? 0 : 0.4;
       // JUMP: crouch while it is held, spring up when it lets go (off a lip, on top of what the lip gives)
@@ -2549,6 +2641,7 @@ export class Game {
       if (k.skins !== skinned) this.audio.skins(k.skins);
       const run = stepRunClock(this.runClock, s.x, s.z, k.speed, dt);
       if (run) this.onRun(run);
+      if (this.runClock.course?.id === 'piste') this.raceDay.gates.forEach((g, i) => Math.hypot(s.x - g.x, s.z - g.z) < GATE_HALF + 0.8 && this.gatesHit.add(i));
       const sp = glideSpeed(s);
       // let out of a loaded carve: the kick into the next turn, felt and heard, and it earns style
       if (k.sprung > 0.6) {
@@ -2579,8 +2672,10 @@ export class Game {
       if (!s.airborne && sp > 0.6 && !vee) {
         // a clean edge cuts a fine line, the outside ski's deeper; a skid smears it wide
         const smear = Math.min(1, s.slip * 0.09 + k.skid);
-        const half = 0.085 + smear * 0.3;
-        const deep = 0.85 * (1 - smear * 0.55);
+        // (wading, the skis leave a trench; a wide pair leaves two broad shallow lines)
+        const wide = gear.float && s.surface === 'powder' ? 0.045 : 0;
+        const half = 0.085 + wide + this.skiSunk * 0.07 + smear * 0.3;
+        const deep = 0.85 * (1 - smear * 0.55) * (wide ? 0.7 : 1);
         const gap = Math.max(0.5, sp * 0.04);
         this.tracks.add('ski-l', s.x, s.z, fx, fz, half, -0.17, k.edge > 0.2 ? deep : deep * 0.7, gap);
         this.tracks.add('ski-r', s.x, s.z, fx, fz, half, 0.17, k.edge < -0.2 ? deep : deep * 0.7, gap);
@@ -2616,8 +2711,6 @@ export class Game {
     } else if (this.mode === 'heli') {
       const h = this.heli;
       const lift = (this.input.held('up') ? 1 : 0) - (this.input.held('down') ? 1 : 0);
-      const scan = item(e.heliScanner);
-      void scan;
       const gust = Math.sin(this.time * 0.7) * 0.5 + Math.sin(this.time * 1.9) * 0.3;
       const w = this.cond.wind * (1 + gust * 0.5) * 1.1;
       stepHeli(h, HELI, free ? wx : 0, free ? wz : 0, lift, dt, this.terrain, { x: w, z: w * 0.3 }, this.p.settings.heliAssist);
@@ -2698,6 +2791,10 @@ export class Game {
 
   // ------------------------------------------------------------------ missions
 
+  private get thermal() {
+    return !!item(this.p.equip.heliScanner).heat;
+  }
+
   private snapshot() {
     const pos = this.pos2();
     const vehicle: Vehicle = this.mode;
@@ -2708,6 +2805,8 @@ export class Game {
       heliLanded: this.heli.landed,
       heliAgl: heliAgl(this.heli, this.terrain),
       heliYaw: this.heli.yaw,
+      scanRange: item(this.p.equip.heliScanner).stat ?? 1,
+      thermal: this.thermal,
       avalancheDone: this.pack.done,
       rescueStarted: this.rescueBase >= 0 && this.ops.burials > this.rescueBase,
       rescueClear: !this.ops.burial,
@@ -2738,6 +2837,8 @@ export class Game {
       else if (def.steps.some((s) => s.kind === 'charges') && !this.fieldSeen.has('ctl-fire'))
         this.hud.radio('Avalanche service', 'First time on the charges. Nothing goes off until you are clear of the slope and you say so.', 5);
     }
+    // someone lost, a thermal scanner in the hangar and weather to fly in: another way to look for them
+    if (def.heat && this.thermal && !this.cond.grounded) this.hud.radio('Dispatch', 'You have the thermal on the ship. A warm body shows up well in this cold, if you can tell it from the elk.', 5);
     // the title card: story missions are chapters, callouts are interludes
     const story = MISSIONS.filter((m) => !m.dynamic);
     const n = story.findIndex((m) => m.id === id);
@@ -2770,7 +2871,7 @@ export class Game {
           this.audio.chime();
           const s = def.steps[e.index];
           const before = def.steps[e.index - 1];
-          if (before?.kind === 'track') this.startFind(r.id, def.subject ?? before.at);
+          if (before?.kind === 'track') this.startFind(r.id, def.subject ?? before.at, !!r.sighted && !r.tracking);
           // the poachers set off the West Face as you arrive
           if (s.kind === 'rescue') {
             this.rescueBase = this.ops.burials;
@@ -2809,6 +2910,19 @@ export class Game {
           this.audio.chime();
           this.hud.toast(`${ct.label}: ${e.ev.type === 'found' ? 'Loaded' : 'Stable'}`, e.ev.type === 'found' ? 'warn' : 'good');
           this.hud.radio('Scanner', ct.clear, 4);
+          break;
+        }
+        case 'heat': {
+          this.audio.chime();
+          // the one you came for is not kept waiting behind an elk
+          if (e.contact.target) this.hud.cutRadio();
+          this.hud.radio('Scanner', e.contact.clear, 4);
+          if (!e.contact.target) break;
+          this.hud.toast(`${e.contact.label} found`, 'good', 2.4);
+          buzz(this.p.settings.vibrate, BUZZ.done);
+          this.dog.happy = 2;
+          this.syncMissionVisuals();
+          this.save();
           break;
         }
         case 'charge':
@@ -2915,6 +3029,7 @@ export class Game {
     const r = this.p.active;
     if (!r) {
       this.markers.setPins([]);
+      this.updateHeat(null);
       this.updateFlags();
       return;
     }
@@ -2925,7 +3040,7 @@ export class Game {
     const s = rr ? currentStep(rr) : null;
     if (rr && s?.kind === 'scan' && rr.scan) {
       this.markers.setPins(
-        s.contacts.map((c, i) => ({
+        stepContacts(rr, s).map((c, i) => ({
           id: c.label,
           x: c.x,
           z: c.z,
@@ -2934,9 +3049,49 @@ export class Game {
         })),
       );
     } else this.markers.setPins([]);
+    this.updateHeat(rr);
     if (rr && s?.kind === 'track' && rr.tracking) this.markers.setPaws(s.trail, this.dog.trailI);
     this.updateFlags();
   }
+
+  /** The elk bedded down in the woods somebody is lost in, and what the thermal scanner makes of everything warm there. */
+  private updateHeat(r: MissionRun | null) {
+    const all = r ? mission(r.id).heat : undefined;
+    const elk = (all ?? []).filter((c) => c.kind === 'elk');
+    const pos = this.pos2();
+    while (this.herd.length < elk.length && elk.some((c) => Math.hypot(c.x - pos.x, c.z - pos.z) < 260)) {
+      const e = new Elk(false);
+      this.rig.scene.add(e.group);
+      this.herd.push(e);
+    }
+    this.herd.forEach((e, i) => {
+      const c = elk[i];
+      e.group.visible = !!c && Math.hypot(c.x - pos.x, c.z - pos.z) < 260;
+      if (!e.group.visible) return;
+      e.group.position.set(c.x, this.terrain.height(c.x, c.z) - 0.05, c.z);
+      e.group.rotation.y = c.heading ?? 0;
+    });
+    const h = this.heli;
+    const agl = heliAgl(h, this.terrain);
+    if (!r || !all || !this.thermal || this.mode !== 'heli' || h.landed || agl > SCAN_CEILING || (!heatSearch(r) && !r.sighted)) {
+      this.markers.setHeat([]);
+      return;
+    }
+    const range = SCAN_RANGE * (item(this.p.equip.heliScanner).stat ?? 1);
+    this.markers.setHeat(
+      all.map((c, i) => {
+        const dx = c.x - h.x;
+        const dz = c.z - h.z;
+        const d = Math.hypot(dx, dz);
+        // off the nose it is only a smudge: turn to it to read it
+        const ang = d < 25 ? 0 : Math.acos(THREE.MathUtils.clamp((-dx * Math.sin(h.yaw) - dz * Math.cos(h.yaw)) / d, -1, 1));
+        const k = (1 - 0.55 * THREE.MathUtils.smoothstep(ang, SCAN_CONE, SCAN_CONE * 2)) * (1 - THREE.MathUtils.smoothstep(d, range * 0.95, range * 1.1));
+        const read = !!r.heat?.identified[i];
+        return { x: c.x, z: c.z, size: HEAT_SIZE[c.kind] * Math.max(1, d / 55), k, progress: read && c.target ? 1 : (r.heat?.progress[i] ?? 0), cold: read && !c.target };
+      }),
+    );
+  }
+  private readonly herd: Elk[] = [];
 
   private updateFlags() {
     const r = this.p.active;
@@ -2945,7 +3100,7 @@ export class Game {
   }
 
   /** Koda has found the one he was tracking: the shot at his height, his delight, the first words. */
-  private startFind(id: string, who: { x: number; z: number }) {
+  private startFind(id: string, who: { x: number; z: number }, fromAir = false) {
     const pos = this.pos2();
     // the camera move is the part reduced motion leaves out; the sound and the words stay
     const d = this.dog;
@@ -2968,7 +3123,8 @@ export class Game {
     } else if (id === FINALE_ID) {
       this.hud.radio('Greta', 'Koda? Oh, you clever boy. I only came out to call the cat in.', 4.5);
       this.hud.radio('Vince', "We've got you, Greta. Let's get you out of this.", 3.5);
-    } else this.hud.radio('Vince', 'Good find, Koda. Good boy.', 2.5);
+    } else if (fromAir) this.hud.radio('Vince', 'There you are. You were the warmest thing on the mountain.', 3);
+    else this.hud.radio('Vince', 'Good find, Koda. Good boy.', 2.5);
   }
 
   /** the screen's horizontal half-angle (rad) */
@@ -3078,7 +3234,7 @@ export class Game {
         out.push({ id: 'gun', label: locked ? 'Howitzer: Patroller rank' : gun === 'howitzer' ? 'Man the howitzer' : 'Man the Avalauncher', hold: 0, enabled: !locked, run: () => !locked && o.manGun(gun) });
       }
       const hz = o.handZone();
-      if (hz) out.push({ id: 'hand', label: 'Throw hand charge', hold: 0.8, red: true, run: () => o.throwCharge(hz) });
+      if (hz) out.push({ id: 'hand', label: o.handSize >= 3 && o.canHeavy ? 'Throw heavy charge' : 'Throw hand charge', hold: 0.8, red: true, run: () => o.throwCharge(hz) });
       if (this.mode === 'foot' && o.onDebris()) {
         const v = o.digTarget();
         if (v) out.push({ id: 'dig', label: 'Dig', hold: 0, run: () => o.dig(this.time) });
@@ -3203,6 +3359,18 @@ export class Game {
         mesh.wave = WAVE;
         this.dog.happy = EXIT_SECONDS;
       }
+    }
+    // a race gate goes in where you are standing
+    if (id.startsWith('c-gate-')) {
+      const pos = this.pos2();
+      const n = Number(id.slice(7));
+      const def = mission(r.id);
+      const c = (this.p.course = n === 0 || !this.p.course ? { day: this.p.weather.day, gates: [], raced: false } : this.p.course);
+      // (a course begun on an older save: the gates before this one stand on their marks)
+      while (c.gates.length < n) c.gates.push({ ...(def.steps[c.gates.length] as { at: Target }).at });
+      c.gates.push({ x: pos.x, z: pos.z });
+      if (n === def.steps.length - 1) c.raced = true;
+      this.particles.powder(pos.x, this.terrain.height(pos.x, pos.z) + 0.2, pos.z, 8, 1.4, 1.2, 0, 0, 0.6);
     }
     const ev = interact(r, id);
     this.handle(ev);
@@ -3424,7 +3592,9 @@ export class Game {
       const s = this.skis;
       const tr = this.tricks;
       const k = this.ski;
-      pl.group.position.set(s.x, s.y + 0.03, s.z);
+      // too narrow for the snow, he wades: shin deep until he is quick enough to come up on top
+      this.skiSunk += ((s.airborne || this.ride || k.skins ? 0 : sunk(s.surface, k.speed, this.skiGear)) - this.skiSunk) * Math.min(1, dt * 4);
+      pl.group.position.set(s.x, s.y + 0.03 - this.skiSunk * 0.3, s.z);
       // skis lie along the slope: he stands square to the snow, eased over its facets, and in the air tips
       // slowly to meet the slope he is coming down on
       const n = this.terrain.normal(s.x, s.z);
@@ -3673,7 +3843,10 @@ export class Game {
     if (r) {
       const def = mission(r.id);
       const s = currentStep(r);
-      let obj = s ? (s.kind === 'interact' || s.kind === 'goto' || s.kind === 'land' ? s.text : s.text) : '';
+      let obj = s ? s.text : '';
+      const search = heatSearch(r);
+      if (search && this.thermal && this.mode === 'heli') obj = 'Sweep the trees for heat, or put down and work it with Koda';
+      else if (r.sighted && s?.kind === 'track') obj = this.mode === 'heli' ? 'Put down somewhere flat close by' : 'Go in to where they showed warm';
       if (s?.kind === 'charges') obj += s.choose ? ` (${r.charges.length} set)` : ` (${r.charges.length} of ${s.spots.length})`;
       if (s?.kind === 'scan' && r.scan) obj += ` (${r.scan.identified.filter(Boolean).length} of ${stepContacts(r, s).length})`;
       this.hud.setTask({ family: FAMILY_LABEL[def.family], title: def.title, objective: obj, steps: def.steps.length, current: r.step }, '');
@@ -3711,7 +3884,8 @@ export class Game {
     // Koda, and the way out of a vehicle only while you are in one
     this.hud.setChips({
       off: this.mode === 'sled' ? 'Get off' : this.mode === 'heli' ? (this.heli.landed ? 'Shut down' : null) : null,
-      skis: (this.mode === 'foot' && !this.indoorsNow()) || this.mode === 'skis' ? 'Skis' : null,
+      skis: this.handChoice() ? this.chargeChip(this.ops.handSize) : (this.mode === 'foot' && !this.indoorsNow()) || this.mode === 'skis' ? 'Skis' : null,
+      charge: !!this.handChoice(),
       skisOn: this.mode === 'skis',
       koda: this.mode === 'foot' || this.mode === 'skis' ? (this.ops.onDebris() && this.dog.mode !== 'work' ? 'Search' : this.dog.mode === 'work' ? 'Working' : busyDog ? 'Tracking' : this.dog.mode === 'stay' ? 'Heel' : 'Stay') : null,
       kodaOn: busyDog || this.dog.mode === 'stay' || this.dog.mode === 'work',
@@ -3720,7 +3894,7 @@ export class Game {
     this.updateOpsHud();
     this.hud.setLever(this.mode === 'heli');
     if (this.mode === 'sled') this.hud.setSpeedo(Math.abs(forwardSpeed(this.sled)) * 3.6, SURFACE_LABEL[this.sled.surface]);
-    else if (this.mode === 'skis') this.hud.setSpeedo((this.ride ? 0 : this.ski.speed) * 3.6, this.runClock.course ? runTime(this.runClock.t) : this.ski.skins ? 'Skins on' : SURFACE_LABEL[this.skis.surface], this.tricks.style, this.tricks.hotT > 0, !!this.runClock.course);
+    else if (this.mode === 'skis') this.hud.setSpeedo((this.ride ? 0 : this.ski.speed) * 3.6, this.runClock.course ? runTime(this.runClock.t) : this.ski.skins ? 'Skins on' : this.skiSunk > 0.25 && this.ski.speed > 1 ? 'Wading' : this.skiGear.float && this.skis.surface === 'powder' ? 'Floating' : SURFACE_LABEL[this.skis.surface], this.tricks.style, this.tricks.hotT > 0, !!this.runClock.course);
     else this.hud.setSpeedo(null, '');
     // TRICK takes the action button's place on skis; on the snow, a job or a lift to ride comes first
     const air = this.mode === 'skis' && this.skis.airborne;
@@ -3754,6 +3928,13 @@ export class Game {
       this.hud.setScan(`Reading ${stepContacts(r, s)[r.scan.looking].label}`, r.scan.progress[r.scan.looking]);
     } else if (r && s?.kind === 'scan' && this.mode === 'heli' && !this.heli.landed && heliAgl(this.heli, this.terrain) > 200) {
       this.hud.setScan('Too high to read the snow', 0);
+    } else if (r && this.thermal && this.mode === 'heli' && !this.heli.landed && heatSearch(r)) {
+      const h = this.heli;
+      const { contacts } = heatSearch(r)!;
+      const seen = r.heat?.looking ?? -1;
+      const way = bearing(contacts, r.heat ?? newScan(contacts), h, item(this.p.equip.heliScanner).stat);
+      const read = heliAgl(h, this.terrain) > SCAN_CEILING ? 'Too high for heat' : seen >= 0 ? 'Warm. Hold on it' : way ? (way === 'behind' ? 'Warm behind you' : `Warm to the ${way}`) : 'Nothing warm here';
+      this.hud.setScan(read, seen >= 0 ? r.heat!.progress[seen] : 0);
     } else this.hud.setScan(null, 0);
     // the old two-line touch hint gives way to the coach on the first patrol
     this.hud.hint(!this.input.touch || this.introOn ? false : p.played < 25 && this.mode === 'foot');
@@ -4323,6 +4504,30 @@ export class Game {
         this.dog.z = 255;
         this.cam.yaw = 0;
         this.cam.pitch = 0.1;
+        return true;
+      }
+      case 'thermal': {
+        // a lost skier, the thermal scanner fitted, and you over the trees they went into
+        this.p.owned.push('scanner-thermal');
+        this.p.equip.heliScanner = 'scanner-thermal';
+        if (!this.p.upgrades.includes('hangar')) this.p.upgrades.push('hangar');
+        this.accept(callId('lostskier', 12, 1));
+        document.querySelector('.chapter')?.remove();
+        const who = mission(this.p.active!.id).heat![0];
+        this.mountHeli(true);
+        D.heliTo(who.x + 40, who.z + 130, this.terrain.height(who.x + 40, who.z + 130) + 50);
+        this.heli.yaw = Math.atan2(40, 130);
+        this.cam.snapBehind(this.heli.yaw);
+        return true;
+      }
+      case 'race': {
+        // the course is set and the club is in the start hut; you by the finish, looking up the run
+        const def = mission(callId('race', 4, 1));
+        this.p.course = { day: this.p.weather.day, gates: def.steps.map((k) => ({ x: (k as { at: Target }).at.x, z: (k as { at: Target }).at.z })), raced: true };
+        const c = COURSES.find((k) => k.id === 'piste')!;
+        const f = pathPointAt(runLine('piste'), c.finish + 6);
+        D.teleport(f.x + f.tz * 6, f.z - f.tx * 6, Math.atan2(f.tx, f.tz));
+        this.cam.yaw = Math.atan2(f.tx, f.tz);
         return true;
       }
       case 'cannon': {

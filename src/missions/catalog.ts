@@ -65,6 +65,8 @@ export interface MissionDef {
   graded?: boolean;
   /** the person or animal involved (for the scene) */
   subject?: { kind: 'skier' | 'cat' | 'driver'; x: number; z: number; name: string };
+  /** what a thermal scanner picks up from the air while they are still lost: them, and whatever else is warm up there */
+  heat?: Contact[];
   /** where on the map to draw it */
   where: Target;
   /** sets the bowl to controlled when done */

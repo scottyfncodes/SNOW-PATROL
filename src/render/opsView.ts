@@ -4,7 +4,7 @@ import { contourRot, findSite, groundUnder, type Footprint, type Ground } from '
 import type { Terrain } from '../world/terrain';
 import type { Tree } from '../world/forest';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { ball, box, cyl, mat, PAL } from './kit';
+import { bake, ball, box, cyl, glow, mat, PAL, shadows } from './kit';
 import { OPS_MODELS, paintModel, type PatrolModels } from './patrolModels';
 
 /**
@@ -376,6 +376,41 @@ function snowcat(): THREE.Group {
   g.rotation.z = 0.1;
   g.position.y = -0.35;
   return g;
+}
+
+/**
+ * The working snowcat: patrol red over wide tracks, the cab forward over the blade, the tiller behind, an
+ * amber lamp on the roof and its work lights on. Faces -z, like everything else that drives.
+ */
+export function snowcatMesh(): THREE.Group {
+  const g = new THREE.Group();
+  const red = mat(PAL.red);
+  const dark = mat(0x24272c);
+  const steel = mat(0x6d6a63);
+  for (const x of [-1.25, 1.25]) {
+    g.add(box(1.05, 0.62, 4.6, dark, x, 0.48, 0.1), box(0.95, 0.5, 5.2, dark, x, 0.52, 0.1));
+    for (let i = 0; i < 9; i++) g.add(box(1.12, 0.07, 0.12, steel, x, 0.85, -1.9 + i * 0.5));
+  }
+  g.add(box(1.7, 0.75, 4.2, red, 0, 1.15, 0.2), box(2.3, 0.5, 1.9, red, 0, 1.5, 1.3), box(2.1, 0.16, 1.7, PAL.white, 0, 1.78, 1.3));
+  // the cab: glass all round between a red sill and a white roof
+  const glass = mat(0x3f5966);
+  g.add(box(2.0, 0.5, 1.8, red, 0, 1.65, -0.85), box(1.9, 0.85, 1.65, glass, 0, 2.3, -0.85), box(2.1, 0.14, 1.95, PAL.white, 0, 2.8, -0.85));
+  for (const x of [-0.93, 0.93]) for (const z of [-1.65, -0.05]) g.add(box(0.1, 0.9, 0.1, dark, x, 2.3, z));
+  g.add(cyl(0.13, 0.15, 0.2, 10, glow(0xe8932e), 0, 2.97, -0.55));
+  for (const x of [-0.7, 0.7]) g.add(box(0.26, 0.16, 0.1, glow(0xffe2ae), x, 2.93, -1.8));
+  // the blade out in front on its arms, its ends turned in
+  const blade = box(3.9, 1.05, 0.16, steel, 0, 0.72, -3.3);
+  blade.rotation.x = -0.22;
+  g.add(blade, box(0.18, 0.18, 1.3, dark, -0.8, 0.75, -2.7), box(0.18, 0.18, 1.3, dark, 0.8, 0.75, -2.7));
+  for (const x of [-1, 1]) {
+    const wing = box(0.9, 1.0, 0.14, steel, x * 2.25, 0.72, -3.55);
+    wing.rotation.y = x * 0.6;
+    g.add(wing);
+  }
+  g.add(box(3.4, 0.4, 0.8, dark, 0, 0.35, 3.0));
+  const cat = bake(g);
+  shadows(cat);
+  return cat;
 }
 
 function headframe(): THREE.Group {

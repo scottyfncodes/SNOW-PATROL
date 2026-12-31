@@ -4,6 +4,7 @@ import { buildCall, callId, callStars, parseCall, PAR } from '../src/missions/ca
 import { mission } from '../src/missions/catalog';
 import { currentStep, interact, newRun, tickRun, type Snapshot } from '../src/missions/runner';
 import { migrate, newProfile, adjustSafety } from '../src/progress/profile';
+import { bearing, newScan } from '../src/missions/recon';
 import { RANKS } from '../src/progress/catalog';
 import { getTerrain } from '../src/world/terrain';
 import { conditions, newWeather, avalancheDanger } from '../src/world/weather';
@@ -131,6 +132,61 @@ describe('the radio calls', () => {
     expect(currentStep(q)!.kind).toBe('rescue');
     tickRun(q, snap({ rescueStarted: true, rescueClear: true }), 0.1);
     expect(currentStep(q)).toBeNull();
+  });
+
+  it('a lost skier shows warm to a thermal scanner from the air, among elk; without one it is Koda or nothing', () => {
+    for (let seed = 1; seed <= 25; seed++) {
+      const def = buildCall('lostskier', seed, 2);
+      const who = def.heat!.find((c) => c.target)!;
+      const at = def.steps.find((s) => s.kind === 'track')!;
+      expect(at.kind === 'track' && { x: at.at.x, z: at.at.z }).toEqual({ x: who.x, z: who.z });
+      const over = { vehicle: 'heli' as const, x: who.x, z: who.z + 60, heliAgl: 50, heliYaw: 0 };
+      const blind = newRun(def.id);
+      for (let i = 0; i < 80; i++) tickRun(blind, snap(over), 0.1);
+      expect(blind.sighted).toBeFalsy();
+      // the eye on: whoever is read first, it ends with them found, and the search goes straight to them
+      const r = newRun(def.id);
+      for (let i = 0; i < 80 && !r.sighted; i++) tickRun(r, snap({ ...over, thermal: true, scanRange: 1.6 }), 0.1);
+      expect(r.sighted, `seed ${seed}`).toBe(true);
+      expect(currentStep(r)!.kind).toBe('track');
+      // hovering over them is not reaching them
+      tickRun(r, snap({ ...over, x: who.x, thermal: true, z: who.z }), 0.1);
+      expect(currentStep(r)!.kind).toBe('track');
+      tickRun(r, snap({ x: who.x + 3, z: who.z }), 0.1);
+      expect(currentStep(r)!.kind).toBe('interact');
+    }
+  });
+
+  it('the elk keep off the scent and off anything too steep to lie on; the harder call is a longer scent', () => {
+    const t2 = getTerrain();
+    const length = (rank: number, seed: number) => {
+      const s = buildCall('lostskier', seed, rank).steps.find((k) => k.kind === 'track')!;
+      if (s.kind !== 'track') return 0;
+      return s.trail.reduce((a, p, i) => a + (i ? Math.hypot(p.x - s.trail[i - 1].x, p.z - s.trail[i - 1].z) : 0), 0);
+    };
+    let elk = 0;
+    for (let seed = 1; seed <= 25; seed++) {
+      expect(length(2, seed)).toBeGreaterThan(length(1, seed) * 1.7);
+      for (const type of ['lostskier', 'lostdog'] as const) {
+        const def = buildCall(type, seed, 2);
+        const s = def.steps.find((k) => k.kind === 'track')!;
+        for (const e of def.heat!.filter((c) => c.kind === 'elk')) {
+          elk++;
+          expect(t2.slope(e.x, e.z)).toBeLessThanOrEqual(0.45);
+          if (s.kind === 'track') for (const p of s.trail) expect(Math.hypot(p.x - e.x, p.z - e.z)).toBeGreaterThanOrEqual(14);
+        }
+      }
+    }
+    expect(elk).toBeGreaterThan(50);
+  });
+
+  it('the readout says which way to turn for the warmth', () => {
+    const c = [{ x: 0, z: -50, label: '', clear: '', kind: 'person' as const, target: true }];
+    // (yaw 0 looks along -z; its right is +x)
+    expect(bearing(c, newScan(c), { x: -40, z: -50, yaw: 0 })).toBe('right');
+    expect(bearing(c, newScan(c), { x: 40, z: -50, yaw: 0 })).toBe('left');
+    expect(bearing(c, newScan(c), { x: 0, z: -120, yaw: 0 })).toBe('behind');
+    expect(bearing(c, newScan(c), { x: 0, z: 400, yaw: 0 })).toBeNull();
   });
 
   it('stars: under par and clean is three; each dumped toboggan costs one', () => {

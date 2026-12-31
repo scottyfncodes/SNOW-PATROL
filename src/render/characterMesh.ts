@@ -735,6 +735,7 @@ export class PatrollerMesh {
       this.pack.add(this.skisOnBack);
     }
     this.setSkis(onFeet);
+    this.setWide(this.wide);
     if (!onFeet) this.backSkis(backOn);
     this.modelled = true;
     return true;
@@ -892,6 +893,14 @@ export class PatrollerMesh {
   /** Villagers in the cardigan wear goggles only when they have a lens colour (the skiers). */
   private showGoggles() {
     if (this.goggles) this.goggles.visible = this.lensHex !== 0x222222;
+  }
+
+  private wide = false;
+  /** Powder skis are half as wide again, on the feet and on the pack. */
+  setWide(on: boolean) {
+    this.wide = on;
+    for (const g of this.feetSkis) g.scale.x = on ? 1.55 : 1;
+    this.skisOnBack.scale.x = on ? 1.35 : 1;
   }
 
   /** Skis on the feet (skiing) or on the back. */
