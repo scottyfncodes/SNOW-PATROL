@@ -1,3 +1,4 @@
+import type { ModelFiles } from '../core/files';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { KIT_IDS, type KitId, type Placed } from '../world/scatter';
@@ -87,14 +88,14 @@ function mergeColored(parts: THREE.BufferGeometry[]): THREE.BufferGeometry {
  * Load every kit GLB. A missing or broken file is reported and skipped: the valley still plays,
  * it just has fewer rocks in it.
  */
-export async function loadKit(base: string, onProgress?: (f: number) => void): Promise<Kit> {
+export async function loadKit(files: ModelFiles, onProgress?: (f: number) => void): Promise<Kit> {
   const loader = new GLTFLoader();
   const kit: Kit = {};
   let n = 0;
   await Promise.all(
     KIT_IDS.map(async (id) => {
       try {
-        const gltf = await loader.loadAsync(`${base}${id}.glb`);
+        const gltf = await loader.parseAsync(await files(id), '');
         kit[id] = { geometry: flattenScene(gltf.scene), scene: gltf.scene, clips: gltf.animations };
       } catch (e) {
         console.warn(`SNOW PATROL: kit asset ${id} did not load`, e);

@@ -1110,7 +1110,8 @@ button {
 .page + .btn {
   margin-top: 12px;
 }
-.page .btn.ghost {
+.page .btn.ghost,
+.hud .alert .btn.ghost {
   color: var(--ink);
   border-color: rgba(58, 38, 50, 0.35);
 }

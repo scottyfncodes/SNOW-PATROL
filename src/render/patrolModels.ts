@@ -1,3 +1,4 @@
+import type { ModelFiles } from '../core/files';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 
@@ -44,14 +45,14 @@ export const PATROL_MODEL_IDS = ['rs_sled', 'rs_heli', 'rs_spruce_a', 'rs_spruce
 export type PatrolModelId = (typeof PATROL_MODEL_IDS)[number];
 export type PatrolModels = Partial<Record<PatrolModelId, THREE.Group>>;
 
-export async function loadPatrolModels(base: string, onProgress?: (f: number) => void): Promise<PatrolModels> {
+export async function loadPatrolModels(files: ModelFiles, onProgress?: (f: number) => void): Promise<PatrolModels> {
   const loader = new GLTFLoader();
   const out: PatrolModels = {};
   let n = 0;
   await Promise.all(
     PATROL_MODEL_IDS.map(async (id) => {
       try {
-        const gltf = await loader.loadAsync(`${base}${id}.glb`);
+        const gltf = await loader.parseAsync(await files(id), '');
         out[id] = gltf.scene;
       } catch (e) {
         console.warn(`SNOW PATROL: model ${id} did not load, keeping the code-built one`, e);

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { getTerrain } from '../src/world/terrain';
 import { DEEP, GUNS, hanging, HEAVY_A_DAY, heavyLeft, LOADED, naturalRisk, recordBuried, RUNOUT, shotRead, newControlDay, openRuns, recordNatural, recordShot, safeToFire, shotOutcome, ZONES, POINTS } from '../src/missions/control';
 import { Slide } from '../src/sim/slide';
-import { beaconDistance, bury, probe, readBeacon, recordSaved, scoreRescue, shovel, survival, FINE_RANGE, BEACON_RANGE, RESCUE_RATE, type Victim } from '../src/missions/rescue';
+import { beaconDistance, bury, probe, readBeacon, recordSaved, scoreRescue, shovel, survival, FINE_RANGE, BEACON_RANGE, RESCUE_RATE, tickBurial, type Victim } from '../src/missions/rescue';
 import { addBond, hasSkill, searchStats } from '../src/actors/bond';
 
 const t = getTerrain();
@@ -183,6 +183,9 @@ describe('avalanche rescue', () => {
     for (let m = 0; m < 200; m += 5) expect(survival(m + 5)).toBeLessThanOrEqual(survival(m));
     // 15 rescue minutes take two and a half real minutes
     expect(15 / RESCUE_RATE).toBeCloseTo(2.5);
+    const b = bury(0, 0, 20, 1, 3);
+    for (let i = 0; i < 150 * 60; i++) tickBurial(b, 1 / 60);
+    expect(b.minutes).toBeCloseTo(15);
   });
 
   it('beacon distance is 3D: across the snow and down to the victim', () => {

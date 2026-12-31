@@ -86,6 +86,23 @@ export interface Conditions {
   grounded: boolean;
 }
 
+/** The weather of a patrol day changing part way through (minutes since midnight). */
+export interface Turn {
+  kind: 'storm' | 'clear';
+  from: number;
+  to: number;
+}
+/** minutes a turn takes to come in, and to go */
+export const TURN_FADE = 35;
+const TURN_VALUES: Record<Turn['kind'], { snow: number; cloud: number; fog: number; wind: number }> = {
+  storm: { snow: 1, cloud: 1, fog: 1.3, wind: 1 },
+  clear: { snow: 0, cloud: 0.12, fog: 0, wind: 0.15 },
+};
+/** How far into a turn the day is: 0 before and after, 1 in the thick of it. */
+export function turning(t: Turn | null | undefined, minute: number): number {
+  return t ? smoothstep(t.from, t.from + TURN_FADE, minute) * (1 - smoothstep(t.to - TURN_FADE, t.to, minute)) : 0;
+}
+
 export interface WeatherState {
   day: number;
   minute: number;
@@ -95,6 +112,8 @@ export interface WeatherState {
   controlled: boolean;
   /** a patrol day's weather (null: the forecast as it comes) */
   kind?: 'powder' | 'windslab' | 'bluebird' | 'whiteout' | 'night' | null;
+  /** and how that day turns (null: it does not) */
+  turn?: Turn | null;
 }
 
 export const newWeather = (): WeatherState => ({ day: 1, minute: 8 * 60, freshSnow: 38, controlled: false });
@@ -146,6 +165,14 @@ export function conditions(w: WeatherState): Conditions {
       k = { snow: Math.min(snow, 0.2), cloud, fog: Math.min(fog, 0.3), wind: Math.max(wind, 0.75) };
       break;
   }
+  // a front coming through, or the bad weather blowing out
+  const turn = turning(w.turn, m);
+  if (turn > 0) {
+    const v = TURN_VALUES[w.turn!.kind];
+    k = { snow: lerp(k.snow, v.snow, turn), cloud: lerp(k.cloud, v.cloud, turn), fog: lerp(k.fog, v.fog, turn), wind: lerp(k.wind, v.wind, turn) };
+    if (turn > 0.5) sky = w.turn!.kind === 'storm' ? 'storm' : 'clear';
+  }
+  const kmh = Math.round(lerp(now.wind, next ? next.wind : now.wind, blend));
   return {
     snow: k.snow,
     cloud: k.cloud,
@@ -156,9 +183,9 @@ export function conditions(w: WeatherState): Conditions {
     sunAz,
     sky,
     temp: Math.round(lerp(now.temp, next ? next.temp : now.temp, blend)),
-    windKmh: Math.round(lerp(now.wind, next ? next.wind : now.wind, blend)),
+    windKmh: turn > 0 ? Math.round(lerp(kmh, w.turn!.kind === 'storm' ? 62 : 8, turn)) : kmh,
     // a storm grounds the helicopter, and so does a whiteout
-    grounded: (k.snow > 0.85 && k.wind > 0.8) || w.kind === 'whiteout',
+    grounded: (k.snow > 0.85 && k.wind > 0.8) || (w.kind === 'whiteout' && k.fog > 0.9),
   };
 }
 
@@ -195,6 +222,7 @@ export function nextDay(w: WeatherState): void {
   w.freshSnow = Math.min(120, Math.max(0, w.freshSnow * 0.85) + overnightSnow(w.day));
   w.controlled = false;
   w.kind = null;
+  w.turn = null;
 }
 
 /**

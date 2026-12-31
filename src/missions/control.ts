@@ -53,13 +53,15 @@ export interface Zone {
 }
 
 export const ZONES: Zone[] = [
-  { id: 'Z1', name: 'Tannberg Headwall', x: 520, z: -300, r: 26, size: 'large', methods: ['avalauncher', 'howitzer'], below: 'Tannberg Run (upper)' },
-  { id: 'Z2', name: 'West Face', x: 420, z: -340, r: 28, size: 'large', methods: ['howitzer'], below: 'Tannberg Run (upper)' },
+  { id: 'Z1', name: 'Tannberg Headwall', x: 520, z: -300, r: 26, size: 'large', methods: ['avalauncher', 'howitzer'], below: 'The open bowl' },
+  { id: 'Z2', name: 'West Face', x: 420, z: -340, r: 28, size: 'large', methods: ['howitzer'], below: 'The open bowl' },
   { id: 'Z3', name: 'Lift Line Gully', x: 500, z: -120, r: 20, size: 'medium', methods: ['howitzer', 'hand'], below: 'The chairlift' },
-  { id: 'Z4', name: 'Shelf Rollover', x: 640, z: 0, r: 16, size: 'small', methods: ['skicut', 'hand'], below: 'Fernhut Track' },
-  { id: 'Z5', name: 'Hornli Chute', x: 700, z: -40, r: 18, size: 'medium', methods: ['hand', 'howitzer'], below: 'Fernhut Track' },
+  { id: 'Z4', name: 'Shelf Rollover', x: 640, z: 0, r: 16, size: 'small', methods: ['skicut', 'hand'], below: 'Tannberg Run, Fernhut Track' },
+  { id: 'Z5', name: 'Hornli Chute', x: 700, z: -40, r: 18, size: 'medium', methods: ['hand', 'howitzer'], below: 'Tannberg Run, Fernhut Track' },
   { id: 'Z6', name: 'Park Bank', x: 460, z: 160, r: 14, size: 'small', methods: ['skicut', 'hand'], below: 'Terrain Park' },
 ];
+/** What comes down across the Tannberg Run when it goes: measured, not named (tests/living-mountain.test.ts). */
+export const OVER_RUN: readonly string[] = ['Z4', 'Z5', 'Z6'];
 export const zone = (id: string) => ZONES.find((z) => z.id === id)!;
 
 /** The guns: where they stand and how far they reach (m). */
@@ -111,7 +113,12 @@ export interface ControlDay {
   breaches: number;
   /** heavy charges left in the magazine (absent on a day saved before they were counted) */
   heavy?: number;
+  /** the Tannberg Run is roped off again after opening: the wind has loaded what hangs over it */
+  roped?: boolean;
 }
+
+/** Is nobody meant to be under the slopes: before opening, or with the run roped off again? */
+export const closedBelow = (day: ControlDay) => day.runsClosed || !!day.roped;
 
 export const heavyLeft = (day: ControlDay) => day.heavy ?? HEAVY_A_DAY;
 
@@ -168,8 +175,8 @@ export function shotOutcome(day: ControlDay, zoneId: string, method: Method, cha
 }
 
 /** Is it safe to fire on a zone: the runs below closed, and nobody (you, Koda, a guest) in its path? */
-export function safeToFire(day: ControlDay, inPath: number): { ok: boolean; why: string } {
-  if (!day.runsClosed) return { ok: false, why: 'The runs below are open: close them first.' };
+export function safeToFire(day: ControlDay, inPath: number, closed = day.runsClosed): { ok: boolean; why: string } {
+  if (!closed) return { ok: false, why: 'The runs below are open: close them first.' };
   if (inPath > 0) return { ok: false, why: 'Somebody is in the slide path: clear it first.' };
   return { ok: true, why: '' };
 }
@@ -239,17 +246,18 @@ export function naturalRisk(day: ControlDay, s: ZoneState): number {
   return Math.min(0.9, (s.load - LOADED + 0.1) * (0.25 + day.danger * 0.12) * (day.opened ? 1.6 : 1) * (hanging(s) ? 2 : 1));
 }
 
-/** Record a natural release (and its cost if the runs were open below it). */
+/** Record a natural release (and its cost if the runs were open below it: a roped run is not). */
 export function recordNatural(day: ControlDay, zoneId: string): number {
+  const open = day.opened && !closedBelow(day);
   const s = day.zones.find((z) => z.id === zoneId)!;
   s.done = true;
   s.natural = true;
   s.result = 'full';
   s.load = 0.05;
-  const pts = day.opened ? POINTS.naturalOpen : 0;
-  if (day.opened) day.rep -= 20;
+  const pts = open ? POINTS.naturalOpen : 0;
+  if (open) day.rep -= 20;
   day.score += pts;
-  day.log.push(`${zone(zoneId).name} ran naturally${day.opened ? ' with the runs open below' : ''}`);
+  day.log.push(`${zone(zoneId).name} ran naturally${open ? ' with the runs open below' : day.roped ? ' onto a roped run' : ''}`);
   return pts;
 }
 

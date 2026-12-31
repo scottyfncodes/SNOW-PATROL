@@ -83,3 +83,26 @@ export function cableAt(towers: readonly Tower[], f: number): CablePoint {
   const b = towers[i + 1];
   return span(a, b, (g - a.f) / (b.f - a.f));
 }
+
+/** chairs go round at this much of the loop a second */
+export const LIFT_SPEED = 0.006;
+
+export interface ChairPlace extends CablePoint {
+  /** 0 bottom .. 1 top */
+  f: number;
+  up: boolean;
+  yaw: number;
+}
+
+/** Where chair `i` of `n` hangs with the loop at `phase`: up one side of the cable and down the other. */
+export function chairAt(towers: readonly Tower[], phase: number, i: number, n: number): ChairPlace {
+  const at = (((phase + i / n) % 1) + 1) % 1;
+  const up = at < 0.5;
+  const f = up ? at * 2 : (1 - at) * 2;
+  const a = towers[0];
+  const b = towers[towers.length - 1];
+  const heading = Math.atan2(b.x - a.x, b.z - a.z);
+  const p = cableAt(towers, f);
+  const side = up ? 1.5 : -1.5;
+  return { x: p.x + Math.cos(heading) * side, y: p.y, z: p.z - Math.sin(heading) * side, f, up, yaw: heading + (up ? 0 : Math.PI) };
+}

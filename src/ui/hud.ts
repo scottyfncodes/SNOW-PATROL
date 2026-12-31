@@ -817,8 +817,8 @@ export class Hud {
   }
 
   /** A call coming in: Accept or Later. */
-  alert(title: string, desc: string, onAccept: () => void, onLater: () => void) {
-    this.alertEl.innerHTML = `<div class="label" style="color:var(--red)">Incoming call</div><div class="t">${title}</div><div class="d">${desc}</div><div class="row"><button class="btn red" data-a="go">Respond</button><button class="btn ghost" data-a="later">Later</button></div>`;
+  alert(title: string, desc: string, onAccept: () => void, onLater: () => void, says: { label?: string; go?: string; later?: string } = {}) {
+    this.alertEl.innerHTML = `<div class="label" style="color:var(--red)">${says.label ?? 'Incoming call'}</div><div class="t">${title}</div><div class="d">${desc}</div><div class="row"><button class="btn red" data-a="go">${says.go ?? 'Respond'}</button><button class="btn ghost" data-a="later">${says.later ?? 'Later'}</button></div>`;
     this.alertEl.classList.add('on');
     (this.alertEl.querySelector('[data-a=go]') as HTMLElement).onclick = () => {
       this.alertEl.classList.remove('on');

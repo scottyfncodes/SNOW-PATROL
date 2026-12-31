@@ -1,5 +1,6 @@
 import { mulberry32 } from '../sim/noise';
 import { LIFT, pad, ROUTES, VILLAGE } from '../world/places';
+import { LIFTS } from '../world/lifts';
 import { SPOTS } from '../world/station';
 import { registerMissions, type MissionDef, type Step, type Target } from './catalog';
 import { CALL_LABEL, type CallType } from './patrolDay';
@@ -59,6 +60,17 @@ function heatAround(who: Target, kind: 'person' | 'dog', found: string, scent: {
   return out;
 }
 
+/** the chairs on the way up, bottom to top: half of all there are */
+export const CHAIR_STEPS = LIFTS[0].chairs / 2;
+
+/** How far up the line the chair at an evacuation stop hangs (0..1), snapped to where the lift stops its chairs. */
+export function evacChair(at: { x: number; z: number }): number {
+  const dx = LIFT.to[0] - LIFT.from[0];
+  const dz = LIFT.to[1] - LIFT.from[1];
+  const k = ((at.x - 3 - LIFT.from[0]) * dx + (at.z - LIFT.from[1]) * dz) / (dx * dx + dz * dz);
+  return Math.round(k * CHAIR_STEPS) / CHAIR_STEPS;
+}
+
 /** Par time (seconds) for three stars. */
 export const PAR: Record<CallType, number> = { toboggan: 170, lostskier: 200, resupply: 200, hoist: 160, chairlift: 150, closerun: 120, poachers: 260, night: 240, lostdog: 150, race: 140 };
 
@@ -114,7 +126,7 @@ export function buildCall(type: CallType, seed: number, rank: number): MissionDe
       subject = { kind: 'skier', x: end.x, z: end.z, name: 'Lost skier' };
       where = start;
       from = 'Tannberg lifts';
-      alert = 'A skier did not come down from the top station. Light is going.';
+      alert = 'A skier went up to the top station and has not come down again.';
       brief = 'Last seen at the top station heading for the trees. Give Koda the scent, follow before it is dark, warm them up, bring them down.';
       if (wandered) brief = 'Last seen at the top station heading for the trees, and that was a while ago. They will have been going round in circles. Koda can work every turn of it from the scent, or somebody with the right eye on the helicopter can look down.';
       done = 'Found and warm. Tell Koda he has soup coming.';
@@ -136,11 +148,11 @@ export function buildCall(type: CallType, seed: number, rank: number): MissionDe
       where = hutT;
       from = hut.id === 'cabin' ? 'Fernhut warden' : 'Top station';
       alert = `${hutT.label} is out of gas and food. Can you run a load up?`;
-      brief = `Load the supply crate at the garage onto the sled and run it up to ${hutT.label}.`;
+      brief = `Load the supply crate at the garage and get it to ${hutT.label}: up the track on the sled, or in by helicopter if it is flying weather.`;
       done = 'Stove is lit again. Thanks for the haul.';
       steps = [
-        { kind: 'interact', id: 'crate', at: { x: SPOTS.crate.x, z: SPOTS.crate.z, label: 'Supply crate' }, text: 'Load the supply crate onto the sled rack', action: 'Load crate', hold: 1, onFoot: true },
-        { kind: 'goto', at: hutT, radius: 14, text: `Sled the supplies to ${hutT.label}`, by: ['sled'] },
+        { kind: 'interact', id: 'crate', at: { x: SPOTS.crate.x, z: SPOTS.crate.z, label: 'Supply crate' }, text: 'Pick up the supply crate at the garage', action: 'Load crate', hold: 1, onFoot: true },
+        { kind: 'goto', at: hutT, radius: 14, text: `Take the supplies to ${hutT.label}, by sled or by air`, by: ['sled', 'heli'] },
         { kind: 'interact', id: 'unload', at: hutT, radius: 6, text: 'Unload the crate', action: 'Unload', hold: 1, onFoot: true },
       ];
       break;
@@ -175,7 +187,8 @@ export function buildCall(type: CallType, seed: number, rank: number): MissionDe
       where = { x: LIFT.from[0], z: LIFT.from[1], label: 'Chairlift' };
       steps = [];
       for (let i = 0; i < n; i++) {
-        const k = 0.12 + (i + rng() * 0.6) * (0.7 / n);
+        // the lift stops with its chairs hanging every eleventh of the way up (worldView.ts)
+        const k = (1 + Math.floor((i + rng() * 0.6) * (8 / n))) / CHAIR_STEPS;
         const x = LIFT.from[0] + (LIFT.to[0] - LIFT.from[0]) * k + 3;
         const z = LIFT.from[1] + (LIFT.to[1] - LIFT.from[1]) * k;
         steps.push({ kind: 'interact', id: `c-chair-${i}`, at: { x, z, label: `Chair ${i + 1}` }, radius: 5, text: `Lower the people off chair ${i + 1} of ${n}`, action: 'Rope evac', hold: 2.5, onFoot: true });
@@ -186,9 +199,9 @@ export function buildCall(type: CallType, seed: number, rank: number): MissionDe
       family = 'response';
       const n = 3;
       from = 'Snow safety';
-      alert = 'Close the upper Tannberg run: wind loading above it.';
+      alert = 'Close the Tannberg Run: the wind is loading the Hornli Chute above it.';
       brief = 'Rope it off and sign it at the top, the middle and the cut-across.';
-      done = 'Run closed and signed. Good.';
+      done = 'Run closed and signed. Good. Shoot that chute down when you can, or we will, and the ropes come off.';
       where = at(along('piste', 0.2), 'Tannberg Run');
       steps = [];
       for (let i = 0; i < n; i++) {

@@ -52,6 +52,58 @@
         new FontFace('Jost', "url('/fonts/jost-latin-wght-normal.woff2') format('woff2')", { weight: '100 900', display: 'swap', unicodeRange: 'U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD' }).load().then((f) => document.fonts.add(f), () => {});
       } catch (e) {}
     </script>
+    <!-- If the game's own code does not arrive (a dropped connection, or the host's traffic protection asking a
+         script to prove it is a browser, which only a page can do), load the page again: twice, a few seconds
+         apart. After that say so, with a button, rather than leave the loading bar standing. -->
+    <script>
+      (function () {
+        var K = 'snow.again';
+        var going = false;
+        function count(n) {
+          try {
+            if (n === undefined) return +sessionStorage.getItem(K) || 0;
+            if (n) sessionStorage.setItem(K, n);
+            else sessionStorage.removeItem(K);
+          } catch (e) {
+            return 9;
+          }
+          return n;
+        }
+        function say(t) {
+          var el = document.querySelector('#loading .loading-text');
+          if (el) el.textContent = t;
+        }
+        window.__again = function () {
+          if (going) return true;
+          var n = count();
+          if (n >= 2 || count(n + 1) === 9) return false;
+          going = true;
+          say('The pass is busy. Trying again');
+          setTimeout(function () { location.reload(); }, 2500 * (n + 1));
+          return true;
+        };
+        window.__arrivedSafe = function () { count(0); };
+        window.addEventListener('error', function (e) {
+          var t = e.target;
+          if (!t || !t.tagName || !/\/assets\//.test(t.src || t.href || '')) return;
+          if (window.__again()) return;
+          count(0);
+          document.addEventListener('DOMContentLoaded', stuck);
+          if (document.readyState !== 'loading') stuck();
+        }, true);
+        function stuck() {
+          var el = document.querySelector('#loading .loading-inner');
+          if (!el || el.querySelector('button')) return;
+          say('The road up is closed for a moment');
+          var b = document.createElement('button');
+          b.type = 'button';
+          b.textContent = 'Try again';
+          b.style.cssText = 'margin-top:16px;height:44px;padding:0 20px;border:0;border-radius:6px;background:#c0352a;color:#fff;font:600 13px Jost,sans-serif;letter-spacing:.12em;text-transform:uppercase';
+          b.onclick = function () { location.reload(); };
+          el.appendChild(b);
+        }
+      })();
+    </script>
     <!-- HaveAnApp Pulse: anonymous, cookieless usage counts. -->
     <script defer src="https://haveanapp-pulse-collect.vercel.app/p.js" data-app="snow-patrol" data-returning="on"></script>
     <script>window.pulse=window.pulse||function(){(pulse.q=pulse.q||[]).push(arguments)}</script>

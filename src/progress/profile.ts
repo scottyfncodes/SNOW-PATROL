@@ -3,7 +3,7 @@ import { FINALE_ID, knownMission, mission, MISSIONS, WIND_LOADS } from '../missi
 // the patrol day's radio calls are missions built from their ids: register them before any save loads
 import '../missions/calls';
 import type { ControlDay } from '../missions/control';
-import { newStreak, type DayState, type Streak } from '../missions/patrolDay';
+import { CALL_LABEL, newStreak, type DayState, type Streak } from '../missions/patrolDay';
 import { FIELD_IDS, type FieldId } from '../game/coach';
 import { mulberry32 } from '../sim/noise';
 import type { RunBest } from '../actors/runClock';
@@ -105,6 +105,8 @@ export interface Profile {
   /** patrol days finished, and the best day's score */
   days: number;
   bestDay: number;
+  /** the last patrol day, for the next morning's briefing (absent before the first) */
+  yesterday?: { guests: number } | null;
   played: number;
   /** a new save that has not seen the opening yet */
   fresh: boolean;
@@ -236,6 +238,16 @@ export function migrate(raw: unknown): Profile {
   const st = p.storm as Partial<Streak> | undefined;
   p.storm = st && typeof st === 'object' && Number.isFinite(st.last) && Number.isFinite(st.streak) ? { ...newStreak(), ...st, scores: st.scores && typeof st.scores === 'object' ? st.scores : {} } : newStreak();
   if (p.patrolDay && (typeof p.patrolDay !== 'object' || !p.patrolDay.plan || !Array.isArray(p.patrolDay.plan.calls))) p.patrolDay = null;
+  if (p.patrolDay) {
+    // what a day carries since the mountain was joined up; a day saved before that has none of it
+    const d = p.patrolDay;
+    d.waiting = (Array.isArray(d.waiting) ? d.waiting : []).filter((w) => w && w.type in CALL_LABEL && Number.isFinite(w.seed) && Number.isFinite(w.waited));
+    d.story = (Array.isArray(d.story) ? d.story : []).filter((l) => typeof l === 'string');
+    if (d.parked && (!knownMission(d.parked.id) || !(d.parked.step >= 0 && d.parked.step < mission(d.parked.id).steps.length))) d.parked = null;
+  }
+  if (p.yesterday && !Number.isFinite(p.yesterday.guests)) p.yesterday = null;
+  const turn = p.weather.turn;
+  if (turn && (!p.patrolDay || (turn.kind !== 'storm' && turn.kind !== 'clear') || !Number.isFinite(turn.from) || !Number.isFinite(turn.to))) p.weather.turn = null;
   if (!p.control || typeof p.control !== 'object' || !Array.isArray(p.control.zones) || !Number.isFinite(p.control.day)) p.control = null;
   // bowl calls without a loaded bowl behind them (a damaged save) go
   if (!p.loaded.length) p.events = p.events.filter((e) => !mission(e).bowl);

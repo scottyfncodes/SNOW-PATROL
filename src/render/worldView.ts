@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { mulberry32 } from '../sim/noise';
 import { BC_GATE, BOWL, BUNKER, DISTRICTS, FUEL, LAKE, LZS, pad, ROPE_TOW, SIGNPOSTS, streetLights, VILLAGE } from '../world/places';
-import { cableAt, LIFTS, liftTowers, type Lift, type Tower } from '../world/lifts';
+import { cableAt, chairAt, LIFT_SPEED, LIFTS, liftTowers, type Lift, type Tower } from '../world/lifts';
 import { COURSES, gates, nets, runLine } from '../world/raceway';
 import { racePanel } from './clubRace';
 import { pathPointAt } from '../sim/geom';
@@ -43,6 +43,12 @@ function netting(): THREE.CanvasTexture {
 export class WorldView {
   readonly group = new THREE.Group();
   readonly smokeSources: THREE.Vector3[] = [];
+  /** the chairlift that has stopped with people on it, if one has */
+  stopped: Lift['id'] | null = null;
+  /** how far round its loop a lift is (0..1) */
+  liftPhase(id: Lift['id']) {
+    return this.lifts.find((l) => l.lift.id === id)!.phase;
+  }
   /** the chairlifts: their cable, and the chairs on it, `phase` round the loop */
   private lifts: { lift: Lift; towers: Tower[]; chairs: THREE.Object3D[]; inst: THREE.InstancedMesh[]; phase: number }[] = [];
   /** you, on a chair: which lift, and how far up it (0..1). The whole lift keeps your pace */
@@ -933,18 +939,16 @@ export class WorldView {
     if (this.anemo && this.stationWorking) this.anemo.rotation.y += dt * (3 + wind * 10);
     for (const l of this.lifts) {
       if (this.carry?.id === l.lift.id) l.phase = this.carry.f / 2;
-      else l.phase = (l.phase + dt * 0.006) % 1;
-      const a = l.towers[0];
-      const b = l.towers[l.towers.length - 1];
-      const heading = Math.atan2(b.x - a.x, b.z - a.z);
+      else if (this.stopped !== l.lift.id) l.phase = (l.phase + dt * LIFT_SPEED) % 1;
+      else {
+        // stopping: it runs on until the chairs hang where the people under them can get at them
+        const n = l.lift.chairs;
+        l.phase = Math.min(l.phase + dt * LIFT_SPEED, Math.ceil(l.phase * n - 1e-6) / n);
+      }
       l.chairs.forEach((c, i) => {
-        const at = (l.phase + i / l.chairs.length) % 1;
-        // up one side, down the other
-        const up = at < 0.5;
-        const p = cableAt(l.towers, up ? at * 2 : (1 - at) * 2);
-        const side = up ? 1.5 : -1.5;
-        c.position.set(p.x + Math.cos(heading) * side, p.y, p.z - Math.sin(heading) * side);
-        c.rotation.y = heading + (up ? 0 : Math.PI);
+        const p = chairAt(l.towers, l.phase, i, l.chairs.length);
+        c.position.set(p.x, p.y, p.z);
+        c.rotation.y = p.yaw;
         c.updateMatrix();
         for (const inst of l.inst) inst.setMatrixAt(i, c.matrix);
       });
