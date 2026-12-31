@@ -37,7 +37,7 @@ export interface Victim {
 export const BEACON_RANGE = 50;
 export const FINE_RANGE = 3;
 
-/** Rescue minutes per real second: 15 minutes take two and a half real minutes. */
+/** Rescue minutes per real minute: 15 minutes take two and a half real minutes. */
 export const RESCUE_RATE = 6;
 
 /**
@@ -168,7 +168,7 @@ export function bury(cx: number, cz: number, r: number, count: number, seed: num
 }
 
 export function tickBurial(b: Burial, realDt: number) {
-  b.minutes += realDt * RESCUE_RATE;
+  b.minutes += (realDt / 60) * RESCUE_RATE;
 }
 
 /** Dig a victim out (the last stroke): their odds at that moment go on the record. */

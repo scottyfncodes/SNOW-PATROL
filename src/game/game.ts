@@ -20,8 +20,8 @@ import { addBond, BOND, SKILLS, TREAT_COST } from '../actors/bond';
 import { hareMesh, tobogganMesh } from '../render/missionProps';
 import { CHARGE_LABEL, GUNS, hanging, heavyLeft, LOAD_LABEL, loaded as zoneLoaded, METHOD_LABEL, openRuns, shotRead, ZONES, type Zone } from '../missions/control';
 import { Ops, type OpsHost } from './ops';
-import { CALL_LABEL, dateLabel, dateSeed, dayDone, finishStorm, KIND_BRIEF, KIND_LABEL, newDayState, planDay, report as dayReport, shareText, stormPlan, tickDay, type DayPlan } from '../missions/patrolDay';
-import { callId, callPoints, callStars, parseCall } from '../missions/calls';
+import { CALL_LABEL, dateLabel, dateSeed, dayDone, finishStorm, KIND_BRIEF, KIND_LABEL, newDayState, planDay, report as dayReport, shareText, stormPlan, tickDay, turnBrief, type CallSpec, type CallType, type DayPlan, type DayState } from '../missions/patrolDay';
+import { callId, callPoints, callStars, evacChair, parseCall } from '../missions/calls';
 
 /** a spot on the Tannberg run partway down (the toboggan stage) */
 const buildTowStart = (t: { height(x: number, z: number): number }) => {
@@ -57,7 +57,10 @@ import { shared } from '../render/materials';
 import { AvalancheView, Markers } from '../render/markers';
 import { catMesh, MissionProps } from '../render/missionProps';
 import { detectQuality, presetQuality, Rig } from '../render/rig';
+import { FILES, getJson, getTexture } from '../core/files';
 import { SkiSpray } from '../render/skiSpray';
+import { crowd, dayStory, HURT, interrupts, tell } from '../missions/mountain';
+import { Mountain } from './mountain';
 import { deepness, newSki, SKI, stepSkis, sunk, type SkiGear, type SkiState } from '../actors/ski';
 import { AutoQuality, skipFrame } from '../render/autoQuality';
 import { BEANIE, MIA_JACKET, SkiSchool } from '../render/skiSchool';
@@ -137,6 +140,26 @@ const SNUG_REACH = 20;
 const COFFEE = { funds: 40, rep: 20 };
 /** how big each warm thing glows to the thermal scanner (m): an elk is a furnace, a small dog is not */
 const HEAT_SIZE: Record<string, number> = { person: 3.4, elk: 5.6, dog: 2.2 };
+/** what a parked job sounds like in the day's story, and what its people say about being left, and found again */
+const JOB_WORDS: Record<CallType, string> = {
+  toboggan: 'the skier with the bad knee',
+  lostskier: 'the missing skier',
+  hoist: 'the climber on the ledge',
+  chairlift: 'the people on the chair',
+  night: 'the night search',
+  poachers: 'the skiers past the ropes',
+  lostdog: 'the lost dog',
+  resupply: 'the hut supplies',
+  closerun: 'the ropes on the run',
+  race: 'the race course',
+};
+const WHILE_AWAY: Partial<Record<CallType, string>> = { lostdog: 'The dog has a warm porch to sit on.', resupply: 'The hut can live without its flour for an hour.', closerun: 'The ropes can wait, if the slope will.', race: 'The club will not start without you.' };
+const KEPT: Partial<Record<CallType, string>> = {
+  lostdog: 'Still looking for my dog, if you two have a minute now.',
+  resupply: 'We heard. Do not hurry on account of a sack of flour.',
+  closerun: 'Good work down there. That run still wants its ropes.',
+  race: 'We saw you go. The gates are just as you left them.',
+};
 const FIND_LINE: Record<string, string> = { intro: 'Koda, find Mia. Find her!', pepper: 'Koda, find Pepper. Gently.', [FINALE_ID]: 'Koda, find Greta. Find her!' };
 
 export class Game {
@@ -220,6 +243,8 @@ export class Game {
   /** what everyone who is not Vince is made from (undefined: they are code-built) */
   private personModel: THREE.Object3D | undefined;
   private raceDay!: RaceDay;
+  /** the runs, the lift, the guests and the weather, answering to each other */
+  private mountain!: Mountain;
   /** the course's gates you have been through on this run */
   private gatesHit = new Set<number>();
   /** the rides between jobs: when a small moment happens (journey.ts), and staging it */
@@ -437,7 +462,34 @@ export class Game {
     this.dog = newHusky(pl.x + 1.5, pl.z + 1, this.terrain);
     this.ops = new Ops(this.opsHost(), this.rig.quality.tier === 'low');
     this.restoreControl();
+    this.mountain = new Mountain(
+      {
+        terrain: this.terrain,
+        ops: this.ops,
+        world: this.world,
+        tracks: this.tracks,
+        day: () => this.p.patrolDay,
+        weather: () => this.p.weather,
+        cond: () => this.cond,
+        safety: () => this.p.safety,
+        you: () => ({ ...this.pos2(), out: this.mode !== 'heli' && !this.indoorsNow() && !this.ops.buried }),
+        racing: () => !!this.raceDay.race && !this.raceDay.race.done,
+        evacuating: () => this.evacuating(),
+        storyNight: () => this.p.active?.id === FINALE_ID,
+        eye: () => this.rig.camera,
+        rank: () => (this.p.patrolDay?.plan.daily ? 2 : rank(this.p)),
+        talking: () => this.hud.talking,
+        radio: (w, t, secs) => this.hud.radio(w, t, secs),
+        toast: (t, k = '', secs = 2.4) => this.hud.toast(t, k, secs),
+        bells: (d, n) => this.audio.cowbells(d, n),
+        save: () => this.save(),
+      },
+      this.personModel,
+      this.rig.quality.tier === 'low',
+    );
+    this.rig.scene.add(this.mountain.view.group);
     this.ops.onRescued = (sc) => {
+      this.mountain.rescueDone();
       this.p.rescues++;
       if (this.p.patrolDay) this.p.patrolDay.rescues++;
       this.p.bestRescue = Math.max(this.p.bestRescue, sc.total);
@@ -1054,6 +1106,9 @@ export class Game {
     // the day's weather: the morning, the new snow, the kind of day
     p.weather.minute = 7 * 60;
     p.weather.kind = plan.kind;
+    // the first few days are what they look like: no surprises while the work is new
+    if (!plan.daily && p.days < 2) delete p.patrolDay.plan.turn;
+    p.weather.turn = p.patrolDay.plan.turn ?? null;
     p.weather.freshSnow = plan.snow;
     p.weather.controlled = false;
     this.ops.reset();
@@ -1061,6 +1116,7 @@ export class Game {
     // a wind slab day: two zones carry heavy slabs
     if (plan.kind === 'windslab') for (const z of this.ops.day.zones.slice(0, 2)) z.load = Math.max(z.load, 0.85);
     this.cond = conditions(p.weather);
+    this.mountain.reset();
     this.save();
     this.briefing();
   }
@@ -1073,7 +1129,10 @@ export class Game {
     if (!this.panels.open) this.audio.paper();
     const body = this.panels.sheet(plan.daily ? `Daily Storm · ${dateLabel(plan.date!)}` : `Patrol day ${this.p.days + 1}`, 'min(520px, 100%)');
     const loaded = this.ops.day.zones.filter((z) => zoneLoaded(z)).length;
-    body.innerHTML = `<div class="dangerline"><div class="lvl d${plan.danger}">${plan.danger}</div><div><div class="label">Avalanche danger</div>${DANGER_LABEL[plan.danger]}</div></div><p><b>${KIND_LABEL[plan.kind]}.</b> ${KIND_BRIEF[plan.kind]}</p><p>New snow overnight: <b>${plan.snow} cm</b>. Loaded start zones: <b>${loaded} of ${ZONES.length}</b>. Calls expected today: <b>${plan.calls.length}</b>.</p><p class="aside">1. Work the control route from the bunker (runs closed). 2. Open the runs from the route board. 3. Answer the radio. You can answer later or skip a call: nothing is lost but its points, and you can end the day whenever you like.</p><div class="row"><button class="btn red" data-a="go">Morning control route</button><button class="btn ghost" data-a="skip">Skip control, open the runs</button></div>`;
+    const guests = crowd(this.p.safety, plan.kind);
+    const last = this.p.yesterday;
+    const word = last && guests >= last.guests + 3 ? ' Word gets around.' : last && guests <= last.guests - 3 ? ' Quieter than last time.' : '';
+    body.innerHTML = `<div class="dangerline"><div class="lvl d${plan.danger}">${plan.danger}</div><div><div class="label">Avalanche danger</div>${DANGER_LABEL[plan.danger]}</div></div><p><b>${KIND_LABEL[plan.kind]}.</b> ${KIND_BRIEF[plan.kind]}${plan.turn ? ` ${turnBrief(plan.turn)}` : ''}</p><p>About <b>${guests} guests</b> expected, and they are queueing already.${word} New snow overnight: <b>${plan.snow} cm</b>. Loaded start zones: <b>${loaded} of ${ZONES.length}</b>. Calls expected today: <b>${plan.calls.length}</b>.</p><p class="aside">1. Work the control route from the bunker (runs closed). 2. Open the runs from the route board. 3. Answer the radio. If two things happen at once, whoever is hurt can come first: the other job keeps. You can pass a call on, and end the day whenever you like.</p><div class="row"><button class="btn red" data-a="go">Morning control route</button><button class="btn ghost" data-a="skip">Skip control, open the runs</button></div>`;
     (body.querySelector('[data-a=go]') as HTMLElement).onclick = () => {
       d.phase = 'control';
       this.ops.startRoute();
@@ -1096,7 +1155,9 @@ export class Game {
     if (d.phase === 'control' && this.ops.day.opened) {
       d.phase = 'calls';
       d.t = 0;
-      if (this.ops.day.zones.every((z) => !zoneLoaded(z))) this.safety(4, 'runs opened clean');
+      const left = this.ops.day.zones.filter(zoneLoaded).map((z) => controlZone(z.id).name);
+      if (!left.length) this.safety(4, 'runs opened clean');
+      tell(d, left.length ? `You opened with ${left.length === 1 ? left[0] : `${left.length} slopes`} still loaded.` : 'You opened clean, with nothing left hanging over anybody.');
       this.hud.radio('Dispatch', 'Runs are open. Stay on the radio.', 3.5);
       if (d.plan.kind === 'night') {
         this.p.weather.minute = 19 * 60 + 40;
@@ -1105,27 +1166,135 @@ export class Game {
       this.save();
     }
     if (d.phase !== 'calls') return;
-    const busy = !!this.p.active || !!this.callWaiting || !!this.ops.burial;
-    const c = tickDay(d, dt, busy);
-    if (c) {
-      const id = callId(c.type, c.seed, d.plan.daily ? 2 : rank(this.p));
-      this.callWaiting = id;
-      const m = mission(id);
-      this.audio.radio();
-      this.hud.radio(m.from, m.alert, 5);
-      this.hud.alert(m.title, m.alert, () => {
+    const m = this.mountain.state;
+    const held = !!this.callWaiting || !!this.ops.burial || !!this.later || this.panels.open;
+    for (const w of d.waiting ?? []) w.waited += dt;
+    const active = this.p.active;
+    const job = active ? parseCall(active.id)?.type : null;
+    if (active && job === 'hoist' && !held && m.grounded && this.mode !== 'heli' && mission(active.id).steps[active.step]?.kind === 'mount') {
+      // the front beat you to the helicopter: they start down on foot, and it is the dog's job now
+      const seed = parseCall(active.id)!.seed;
+      this.p.active = null;
+      this.accept(this.callFor(d, { type: 'lostskier', seed, at: 0 }), ['Tannberg lifts', 'They have not waited for the weather. They are off the cliff and down in the trees below the top station. Bring Koda.']);
+      tell(d, 'The storm beat you to the helicopter, so Koda went for them instead.');
+      this.save();
+      return;
+    }
+    if (active && job && !held) {
+      // a job that can wait, and somebody who can not
+      const c = interrupts(d, m, job, active.time);
+      if (c) this.twoAtOnce(d, c, job);
+    }
+    // (counted from when you last had your hands free, so the radio leaves a breath between jobs)
+    this.freeT = active || held ? 0 : this.freeT + dt;
+    if (!active && !held && this.freeT > 2.5 && this.pickUp(d)) return;
+    const c = tickDay(d, dt, !!active || held, m);
+    if (c) this.ring(d, c);
+    // whiteout: Koda knows the way to the job
+    if (this.cond.fog > 0.85) this.whiteoutGuide();
+    else if (this.guiding) {
+      // it has cleared: you can both see where you are going
+      this.guiding = false;
+      if (this.dog.mode === 'work') this.dog.mode = 'follow';
+      this.markers.setPaws([], 0);
+    }
+    if (dayDone(d) && !this.p.active && !this.callWaiting && !this.ops.burial) this.endDay();
+  }
+
+  private freeT = 0;
+  private callFor = (d: DayState, c: CallSpec) => callId(c.type, c.seed, d.plan.daily ? 2 : rank(this.p));
+
+  /** A call comes in on the radio: take it, or pass it on to the Tannberg crew. */
+  private ring(d: DayState, c: CallSpec) {
+    const id = this.callFor(d, c);
+    this.callWaiting = id;
+    const m = mission(id);
+    if (c.type === 'closerun') this.mountain.slab();
+    this.audio.radio();
+    this.hud.radio(m.from, m.alert, 5);
+    if (c.type === 'resupply' && this.mountain.state.track && m.where.label === 'Fernhut') this.hud.radio('Dispatch', 'The track up there is under that slide. The helicopter would do it.', 4);
+    if (c.type === 'lostskier' && this.cond.grounded) this.hud.radio('Dispatch', 'Nobody can look from the air in this. It has to be Koda.', 3.5);
+    this.hud.alert(
+      m.title,
+      m.alert,
+      () => {
         this.callWaiting = null;
         this.accept(id);
-      }, () => {
+      },
+      () => {
         this.callWaiting = null;
         d.results.push({ type: c.type, stars: 0, points: 0, skipped: true });
-        this.hud.toast('Passed to the next patrol', '', 2);
+        // they rope it for you: it is still shut, and there is still something over it
+        if (c.type === 'closerun') this.mountain.rope();
+        this.hud.radio('Tannberg crew', HURT[c.type] ? 'We have this one, Vince. On our way.' : 'We will sort it out this end.', 3);
         this.save();
-      });
+      },
+      { later: 'Pass it on' },
+    );
+  }
+
+  /** You are on a job that keeps, and somebody is hurt. Go now, or go when this is done: either way it gets done. */
+  private twoAtOnce(d: DayState, c: CallSpec, job: CallType) {
+    const id = this.callFor(d, c);
+    const m = mission(id);
+    this.callWaiting = id;
+    this.audio.radio();
+    this.hud.radio(m.from, m.alert, 5);
+    this.hud.alert(
+      m.title,
+      `${m.alert} ${WHILE_AWAY[job] ?? 'This job will keep.'}`,
+      () => {
+        this.callWaiting = null;
+        d.parked = this.p.active;
+        this.p.active = null;
+        this.markers.setPaws([], 0);
+        if (this.dog.mode === 'track') this.dog.mode = 'follow';
+        this.dog.trail = [];
+        this.accept(id);
+        tell(d, `You left ${JOB_WORDS[job]} half done for ${JOB_WORDS[c.type]}.`);
+      },
+      () => {
+        this.callWaiting = null;
+        (d.waiting ??= []).push({ ...c, waited: 0 });
+        this.hud.radio('Dispatch', 'Copy. They are wrapped up and somebody is sitting with them. Soon as you can.', 3.5);
+        tell(d, `You finished ${JOB_WORDS[job]} first, and then went for ${JOB_WORDS[c.type]}.`);
+        this.save();
+      },
+      { label: 'Two at once', go: 'Go now', later: 'Finish this first' },
+    );
+  }
+
+  /** Hands free again: whoever has been waiting for you, then the job you left. */
+  private pickUp(d: DayState): boolean {
+    const w = d.waiting?.shift();
+    if (w) {
+      this.accept(this.callFor(d, w));
+      // the clock on them started when they called
+      this.p.active!.time = Math.min(75, w.waited);
+      return true;
     }
-    // whiteout: Koda knows the way to the job
-    if (d.plan.kind === 'whiteout') this.whiteoutGuide();
-    if (dayDone(d) && !this.p.active && !this.callWaiting && !this.ops.burial) this.endDay();
+    if (!d.parked) return false;
+    this.p.active = d.parked;
+    d.parked = null;
+    const type = parseCall(this.p.active.id)?.type;
+    if (type) tell(d, `Then you went back for ${JOB_WORDS[type]}.`);
+    this.hud.radio(mission(this.p.active.id).from, (type && KEPT[type]) ?? 'Still here whenever you are.', 4);
+    this.syncMissionVisuals();
+    this.save();
+    return true;
+  }
+
+  /** The chair is stopped with people on it, and it is on your sheet one way or another. */
+  private evacuating(): boolean {
+    const is = (id: string | null | undefined) => !!id && parseCall(id)?.type === 'chairlift';
+    const d = this.p.patrolDay;
+    return is(this.p.active?.id) || is(this.callWaiting) || is(d?.parked?.id) || !!d?.waiting?.some((w) => w.type === 'chairlift');
+  }
+
+  /** The chairs an evacuation goes to, and which of them have been emptied already. */
+  private strandForEvac(r: MissionRun) {
+    const at = mission(r.id).steps.slice(r.step).map((k) => (k.kind === 'interact' && k.at !== 'dog' ? evacChair(k.at) : 0)).filter(Boolean);
+    this.mountain.strand(at);
   }
 
   /** A call finished: its stars and points go on the day's sheet. */
@@ -1143,6 +1312,11 @@ export class Game {
     const d = p.patrolDay;
     if (!d) return;
     // calls never sent (the day ended early) count as missed
+    for (const w of d.waiting ?? []) d.results.push({ type: w.type, stars: 0, points: 0, skipped: true });
+    const parked = d.parked && parseCall(d.parked.id);
+    if (parked) d.results.push({ type: parked.type, stars: 0, points: 0, skipped: true });
+    d.waiting = [];
+    d.parked = null;
     for (let i = d.next; i < d.plan.calls.length; i++) d.results.push({ type: d.plan.calls[i].type, stars: 0, points: 0, skipped: true });
     d.next = d.plan.calls.length;
     const rep = dayReport({ control: this.ops.day.score, calls: d.results, rescues: d.rescues, safety: d.safety, style: Math.max(0, p.trickPoints - d.styleAtStart) });
@@ -1157,20 +1331,24 @@ export class Game {
       finishStorm(p.storm, d.plan.date, rep.total);
       share = shareText(d.plan, rep, p.storm.streak);
     }
+    const story = dayStory(d);
+    p.yesterday = { guests: d.guests ?? 0 };
     p.patrolDay = null;
     p.weather.kind = null;
+    p.weather.turn = null;
+    this.mountain.reset();
     this.save();
     this.input.release();
     this.audio.reward();
     if (rank(p) > rankBefore) this.audio.promote();
-    this.showReport(d.plan, rep, share, rank(p) > rankBefore ? RANKS[rank(p)].name : null);
+    this.showReport(d.plan, rep, share, rank(p) > rankBefore ? RANKS[rank(p)].name : null, story, d.guests ?? 0);
   }
 
-  private showReport(plan: DayPlan, rep: ReturnType<typeof dayReport>, share: string, rankUp: string | null) {
+  private showReport(plan: DayPlan, rep: ReturnType<typeof dayReport>, share: string, rankUp: string | null, story: string[], guests: number) {
     const p = this.p;
     const body = this.panels.sheet(plan.daily ? `Daily Storm · ${dateLabel(plan.date!)}` : 'End of the day', 'min(520px, 100%)');
     const unlock = rankUp ? RANK_UNLOCKS.find((u) => u.rank === rank(p)) : null;
-    body.innerHTML = `<div class="stars" aria-label="${rep.stars} of 3 stars">${'★'.repeat(rep.stars)}${'☆'.repeat(3 - rep.stars)}</div><table class="score">${rep.lines.map((l) => `<tr><td>${l.label}</td><td>${l.points}</td></tr>`).join('')}<tr><th>Total</th><th>${rep.total}</th></tr></table><p><b>+${rep.xp} XP</b> · <b>+${Math.max(0, rep.rep)} reputation</b> · resort safety <b>${p.safety}</b>/100</p>${rankUp ? `<p class="note">Promoted: <b>${rankUp}</b>. ${unlock ? unlock.text : ''}</p>` : ''}${share ? `<p>Streak: <b>${p.storm.streak}</b> day${p.storm.streak === 1 ? '' : 's'} (best ${p.storm.best}).</p><pre class="share">${share}</pre>` : ''}<div class="row">${share ? '<button class="btn red" data-a="copy">Copy result</button>' : ''}<button class="btn ${share ? 'ghost' : 'red'}" data-a="ok">Free patrol</button></div>`;
+    body.innerHTML = `<div class="stars" aria-label="${rep.stars} of 3 stars">${'★'.repeat(rep.stars)}${'☆'.repeat(3 - rep.stars)}</div><p class="daystory">${story.join(' ')}</p><table class="score">${rep.lines.map((l) => `<tr><td>${l.label}</td><td>${l.points}</td></tr>`).join('')}<tr><th>Total</th><th>${rep.total}</th></tr></table><p><b>+${rep.xp} XP</b> · <b>+${Math.max(0, rep.rep)} reputation</b> · resort safety <b>${p.safety}</b>/100${guests ? ` · <b>${guests}</b> guests on the mountain` : ''}</p>${rankUp ? `<p class="note">Promoted: <b>${rankUp}</b>. ${unlock ? unlock.text : ''}</p>` : ''}${share ? `<p>Streak: <b>${p.storm.streak}</b> day${p.storm.streak === 1 ? '' : 's'} (best ${p.storm.best}).</p><pre class="share">${share}</pre>` : ''}<div class="row">${share ? '<button class="btn red" data-a="copy">Copy result</button>' : ''}<button class="btn ${share ? 'ghost' : 'red'}" data-a="ok">Free patrol</button></div>`;
     (body.querySelector('[data-a=ok]') as HTMLElement).onclick = () => this.panels.close();
     const copy = body.querySelector('[data-a=copy]') as HTMLElement | null;
     if (copy)
@@ -1197,7 +1375,7 @@ export class Game {
     // a first morning: the call dispatch sent you to leads, and the patrol day waits below it
     const learning = !d && firstRun(p);
     box.innerHTML = d
-      ? `<div class="label">Patrol day under way</div><p>${KIND_LABEL[d.plan.kind]} · ${d.phase === 'control' ? 'control route, runs closed' : `${d.results.length} of ${d.plan.calls.length} calls`}</p><div class="row"><button class="btn ghost" data-a="end">End the day and report</button></div>`
+      ? `<div class="label">Patrol day under way</div><p>${KIND_LABEL[d.plan.kind]} · ${d.phase === 'control' ? 'control route, runs closed' : `${d.results.length} of ${d.plan.calls.length} calls`}</p><p class="aside">${this.mountain.status()}.${d.parked ? ` Waiting for you: ${mission(d.parked.id).title}.` : ''}</p><div class="row"><button class="btn ghost" data-a="end">End the day and report</button></div>`
       : `<div class="label">Patrol day</div><p>A full day: the briefing, the control route, the calls, the report. About ten to fifteen minutes.</p><div class="row"><button class="btn ${learning ? 'ghost' : 'red'}" data-a="day">Start a patrol day</button><button class="btn ghost" data-a="storm">Daily Storm · ${dateLabel(today)}${did ? ' (done)' : ''}</button></div><p class="aside">Streak ${p.storm.streak} · resort safety ${p.safety}/100 · Koda's bond ${p.bond}/100 · ${p.xp} XP</p>`;
     if (learning) {
       box.classList.add('later');
@@ -1217,6 +1395,7 @@ export class Game {
 
   /** Whiteout: Koda runs ahead toward the job, paw prints in the snow behind him. */
   private guideT = 0;
+  private guiding = false;
   private whiteoutGuide() {
     const r = this.p.active;
     const d = this.dog;
@@ -1232,6 +1411,7 @@ export class Game {
       return;
     }
     d.mode = 'work';
+    this.guiding = true;
     const gx = pos.x + (dx / L) * 9;
     const gz = pos.z + (dz / L) * 9;
     const k = Math.hypot(gx - d.x, gz - d.z);
@@ -1497,6 +1677,8 @@ export class Game {
       minute: () => g.p.weather.minute,
       save: () => g.save(),
       safety: (d, why) => g.safety(d, why),
+      skiers: () => g.mountain?.skiers() ?? [],
+      takeSkier: (near) => g.mountain.take(near),
     };
   }
 
@@ -1883,11 +2065,11 @@ export class Game {
     if (this.mode === 'foot') this.toggleSkis(true);
     if (this.mode !== 'skis') return;
     // fast-forwarded: each chair takes its own few seconds, the tow 5
-    this.ride = { lift, towers: lift ? liftTowers(this.terrain, lift) : [], t: 0, dur: lift ? lift.secs : 5 };
+    this.ride = { lift, towers: lift ? liftTowers(this.terrain, lift) : [], t: 0, dur: lift ? lift.secs * (this.mountain.lift === 'wind' && lift.id === 'tannberg' ? 1.6 : 1) : 5 };
     this.runClock.course = null;
     this.ski = newSki();
     this.audio.click();
-    this.hud.toast(lift ? lift.toast : 'Rope tow to the top of the park', '', 2);
+    this.hud.toast(!lift ? 'Rope tow to the top of the park' : this.mountain.lift === 'wind' && lift.id === 'tannberg' ? 'Wind hold: they are running it slowly, for you' : lift.toast, '', 2);
     this.tricks.recoverT = 0;
     this.jump = newJump();
   }
@@ -1970,6 +2152,7 @@ export class Game {
     } else this.hud.radio('Tannberg race club', `${runTime(t)}. ${(t - club.best!).toFixed(2)} off ${club.who}. Not bad in patrol boots.`, 4);
   }
 
+  private raceHeld = false;
   /** The course you set: its gates on the run for the day, and the club coming down it. */
   private updateRace(dt: number) {
     const p = this.p;
@@ -1979,7 +2162,15 @@ export class Game {
     if (!c) return;
     const rd = this.raceDay;
     // the last gate is in: the club was only waiting for that (or was cut short last time you played)
-    if (c.raced && !c.best && !rd.race) rd.start(c.day * 7 + c.gates.length, this.personModel, !!p.completed.intro, this.rig.quality.tier === 'low');
+    const shut = this.mountain.run;
+    const ready = (shut === null || shut === 'race') && this.mountain.lift === null;
+    if (c.raced && !c.best && !rd.race && !ready && !this.raceHeld) {
+      this.raceHeld = true;
+      this.hud.radio('Tannberg race club', shut === 'snow' ? 'We are not racing through that. The cat first, then us. The gates it took, we will stand back up.' : shut === 'rope' ? 'Run is roped, so we wait. Nobody minds. There is soup.' : this.mountain.lift === 'stopped' ? 'Nobody can get up to the start until that chair turns. We will wait.' : 'Not in this. The start hut is warm and somebody brought cards.', 4.5);
+      tell(p.patrolDay, 'The race waited, and nobody complained.');
+    }
+    if (c.raced && !c.best && !rd.race && ready) this.raceHeld = false;
+    if (c.raced && !c.best && !rd.race && ready) rd.start(c.day * 7 + c.gates.length, this.personModel, !!p.completed.intro, this.rig.quality.tier === 'low');
     const pos = this.pos2();
     const club = 'Tannberg race club';
     for (const e of rd.update(dt, this.solid, pos, this.mode !== 'heli', this.rig.quality.tier === 'low' ? 0.35 : 0.8)) {
@@ -2230,6 +2421,7 @@ export class Game {
     if (this.panels.open) return;
 
     // weather and the clock
+    const minute0 = p.weather.minute;
     tickWeather(p.weather, dt);
     this.cond = conditions(p.weather);
     p.played += dt;
@@ -2249,7 +2441,10 @@ export class Game {
       const mash = this.input.pressed('btn:action') || this.input.pressed('KeyE') || this.input.pressed('Space');
       this.ops.update(dt, this.realDt, { x: this.ops.aim ? mv.x : 0, y: this.ops.aim ? mv.y : 0, mash });
       this.updateKodaLife(dt);
-      if (!this.bench) this.updatePatrolDay(dt);
+      if (!this.bench) {
+        this.mountain.update(dt, p.weather.minute - minute0);
+        this.updatePatrolDay(dt);
+      }
     }
     if (!this.bench) {
       this.updateRace(dt);
@@ -2820,7 +3015,7 @@ export class Game {
     return p.loaded.length ? p.loaded : STORY_LOADED;
   }
 
-  private accept(id: string) {
+  private accept(id: string, say?: [who: string, text: string]) {
     const def = mission(id);
     this.p.active = newRun(id, def.bowl ? this.p.loaded : undefined);
     this.p.active.step = firstStep(this.p, id);
@@ -2829,7 +3024,7 @@ export class Game {
     this.alertShown = null;
     this.audio.radio();
     this.audio.accept();
-    this.hud.radio(def.from, def.alert, 5);
+    this.hud.radio(...(say ?? ([def.from, def.alert] as [string, string])), 5);
     // a first flight and a first control job: one line on what is at stake, behind the call itself
     if (this.lessonsOn) {
       if (def.steps.some((s) => s.kind === 'mount' && s.vehicle === 'heli') && !this.fieldSeen.has('heli-climb'))
@@ -2857,6 +3052,7 @@ export class Game {
       beginLongNight(this.p);
       this.hud.radio('Dispatch', 'Nobody flies tonight, Vince. It is you, the sled and the dog.', 4.5);
     }
+    if (parseCall(id)?.type === 'chairlift') this.strandForEvac(this.p.active);
     this.syncMissionVisuals();
     this.save();
   }
@@ -2959,6 +3155,7 @@ export class Game {
     const call = parseCall(def.id);
     const r = complete(this.p, def.id, control);
     if (call && run) this.callDone(call.type, run.time, run.dumps ?? 0);
+    if (call?.type === 'closerun') this.mountain.rope();
     this.audio.reward();
     buzz(this.p.settings.vibrate, BUZZ.done);
     if (r.rankAfter > r.rankBefore) this.audio.promote();
@@ -3281,7 +3478,7 @@ export class Game {
     if (this.mode === 'heli' && this.heli.landed && this.heli.rotor < 0.3) out.push({ id: 'off', label: 'Climb out', hold: 0, run: () => this.dismount() });
     // the chairlift and the park's rope tow, from their bottom stations, on foot or on skis
     if ((this.mode === 'foot' || this.mode === 'skis') && !this.ride) {
-      for (const l of LIFTS) if (near(l.from[0], l.from[1], 9)) out.push({ id: 'chair', label: l.id === 'tannberg' ? 'Ride the chairlift' : 'Weisskopf chair', hold: 0, run: () => this.startRide(l) });
+      for (const l of LIFTS) if (near(l.from[0], l.from[1], 9)) out.push({ id: 'chair', label: l.id !== 'tannberg' ? 'Weisskopf chair' : this.mountain.lift === 'stopped' ? 'Chair is stopped' : 'Ride the chairlift', hold: 0, enabled: l.id !== 'tannberg' || this.mountain.lift !== 'stopped', run: () => this.startRide(l) });
       if (near(ROPE_TOW.from.x, ROPE_TOW.from.z, 7)) out.push({ id: 'tow', label: 'Rope tow', hold: 0, run: () => this.startRide(null) });
     }
     if (this.ride && this.ride.t > 1.5) out.push({ id: 'hop', label: 'Skip to the top', hold: 0, run: () => (this.ride!.t = this.ride!.dur) });
@@ -3371,6 +3568,10 @@ export class Game {
       c.gates.push({ x: pos.x, z: pos.z });
       if (n === def.steps.length - 1) c.raced = true;
       this.particles.powder(pos.x, this.terrain.height(pos.x, pos.z) + 0.2, pos.z, 8, 1.4, 1.2, 0, 0, 0.6);
+    }
+    if (id.startsWith('c-') && parseCall(r.id)?.type === 'chairlift') {
+      const step = mission(r.id).steps[r.step];
+      if (step?.kind === 'interact' && step.id === id && step.at !== 'dog' && evacChair(step.at)) this.mountain.lowered(evacChair(step.at));
     }
     const ev = interact(r, id);
     this.handle(ev);
@@ -3730,8 +3931,8 @@ export class Game {
   private loadFxAtlas() {
     if (!this.rig.quality.fx) return this.particles.setAtlas(null);
     if (this.fxAtlas) return this.particles.setAtlas(this.fxAtlas);
-    new THREE.TextureLoader().load(
-      `${import.meta.env.BASE_URL}fx/kessel-fx.png`,
+    getTexture(
+      `${FILES}fx/kessel-fx.png`,
       (t) => {
         t.flipY = false;
         t.colorSpace = THREE.NoColorSpace;
@@ -3740,7 +3941,6 @@ export class Game {
         this.fxAtlas = t;
         if (this.rig.quality.fx) this.particles.setAtlas(t);
       },
-      undefined,
       () => this.particles.setAtlas(null),
     );
   }
@@ -3751,9 +3951,8 @@ export class Game {
     if (this.veil) this.veil.mesh.visible = false;
     if (!this.rig.quality.fx || this.veil || this.veilLoading) return;
     this.veilLoading = true;
-    const base = `${import.meta.env.BASE_URL}fx/`;
-    const json = (n: string) => fetch(base + n).then((r) => (r.ok ? r.json() : Promise.reject(new Error(n))));
-    Promise.all([json('snow_atlas.json'), json('snow_flipbook.json'), new THREE.TextureLoader().loadAsync(`${base}snow_flipbook.png`)])
+    const base = `${FILES}fx/`;
+    Promise.all([getJson(`${base}snow_atlas.json`), getJson(`${base}snow_flipbook.json`), new Promise<THREE.Texture>((ok, no) => getTexture(`${base}snow_flipbook.png`, ok, () => no(new Error('snow_flipbook'))))])
       .then(([atlas, meta, tex]) => {
         tex.flipY = false;
         tex.colorSpace = THREE.NoColorSpace;
@@ -3877,7 +4076,7 @@ export class Game {
     const c = this.cond;
     const danger = avalancheDanger(p.weather, c);
     // minimal: the temperature, and the sky only when it matters (snow, a storm that grounds the helicopter)
-    this.hud.setConditions(clock(p.weather.minute), `${c.temp}°${c.sky === 'snow' || c.sky === 'storm' ? ` ${SKY_LABEL[c.sky]}` : ''}`, danger, DANGER_LABEL[danger], p.funds);
+    this.hud.setConditions(clock(p.weather.minute), c.sky === 'snow' || c.sky === 'storm' ? SKY_LABEL[c.sky] : `${c.temp}°`, danger, DANGER_LABEL[danger], p.funds);
     // chips
     const busyDog = this.dog.mode === 'track';
     // one skis toggle (blue while they are on), Koda's command as the word that button will say to
@@ -4590,6 +4789,33 @@ export class Game {
         this.qaView = { at: new THREE.Vector3(v.x, this.terrain.height(v.x, v.z) - 3.4, v.z), yaw: 0.9, pitch: 0.42, dist: 7 };
         return true;
       }
+      case 'queue': {
+        // first thing, before the runs open: the guests waiting at the lift
+        this.p.active = null;
+        this.startDay({ seed: 77, kind: 'bluebird', danger: 3, snow: 20, calls: [], daily: false, date: null });
+        this.panels.close();
+        this.p.patrolDay!.phase = 'control';
+        for (const z of this.ops.day.zones) Object.assign(z, { done: true, load: 0.05 });
+        D.teleport(486, 222, 1);
+        this.cam.yaw = 1;
+        this.cam.pitch = 0.12;
+        return true;
+      }
+      case 'front': {
+        // the middle of a patrol day with a front over the mountain: the chair on hold, nobody flying
+        this.p.active = null;
+        this.startDay({ seed: 77, kind: 'powder', danger: 3, snow: 30, calls: [{ type: 'lostdog', seed: 5, at: 600 }], daily: false, date: null, turn: { kind: 'storm', from: 700, to: 900 } });
+        this.panels.close();
+        this.p.patrolDay!.phase = 'control';
+        for (const z of this.ops.day.zones) Object.assign(z, { done: true, load: 0.05 });
+        openRuns(this.ops.day);
+        this.p.weather.turn = { kind: 'storm', from: 700, to: 900 };
+        this.p.weather.minute = 790;
+        D.teleport(480, 242, 0.05);
+        this.cam.yaw = 0.05;
+        this.cam.pitch = 0.1;
+        return true;
+      }
       case 'street': {
         D.teleport(453, 405, 0);
         this.cam.pitch = 0.16;
@@ -4692,6 +4918,9 @@ export class Game {
       route: () => ({ dots: this.markers.routeDots, way: this.way ? { roads: this.way.roads, length: Math.round(this.way.length), points: this.way.pts.length } : null }),
       actor: () => ({ yaw: this.walker.yaw, speed: this.walker.speed, camYaw: this.cam.yaw, x: this.walker.x, z: this.walker.z }),
       info: () => ({ calls: this.rig.renderer.info.render.calls, tris: this.rig.renderer.info.render.triangles, heli: { ...this.heli }, dog: { mode: this.dog.mode, anim: this.dog.anim, x: this.dog.x, z: this.dog.z } }),
+      /** the step the job is on, and how the mountain stands */
+      job: () => (this.p.active ? currentStep(this.p.active) : null),
+      mountain: () => ({ ...this.mountain.state, status: this.mountain.status(), guests: this.mountain.guests.list.map((g) => ({ state: g.state, s: g.s, x: g.x, z: g.z })) }),
       state: () => ({ mode: this.mode, pos: this.pos2(), active: this.p.active, fps: Math.round(this.fps), step: this.p.active ? currentStep(this.p.active)?.kind : null, watching: this.watching, pack: { fired: this.pack.fired, done: this.pack.done, moving: this.pack.moving, result: this.pack.result } }),
       teleport: (x: number, z: number, yaw = 0) => {
         if (this.mode === 'sled') {

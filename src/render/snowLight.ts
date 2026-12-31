@@ -1,3 +1,4 @@
+import { FILES, getTexture } from '../core/files';
 import * as THREE from 'three';
 import { SNOW_LIGHT } from './fieldGuide';
 
@@ -34,9 +35,8 @@ let detail: { rock: THREE.Texture; snowN: THREE.Texture } | null = null;
  */
 export function detailTextures(): { rock: THREE.Texture; snowN: THREE.Texture } | null {
   if (detail || typeof document === 'undefined') return detail;
-  const base = (import.meta as unknown as { env?: { BASE_URL?: string } }).env?.BASE_URL ?? '/';
   const load = (f: string) => {
-    const t = new THREE.TextureLoader().load(`${base}tex/${f}`);
+    const t = getTexture(`${FILES}tex/${f}`);
     t.wrapS = t.wrapT = THREE.RepeatWrapping;
     t.colorSpace = THREE.NoColorSpace;
     t.anisotropy = 4;

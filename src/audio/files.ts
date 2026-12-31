@@ -4,6 +4,7 @@
 // is on, the stingers after the first touch, a voice line when its subtitle shows. Any file that
 // fails to load leaves the synthesised sound in its place.
 
+import { getBytes } from '../core/files';
 import { voiceFor, type VoiceLine } from './lines';
 
 /** 0 patrol, 1 on a mission, 2 avalanche emergency */
@@ -57,11 +58,14 @@ export class AudioFiles {
     const url = audioUrl(this.base, kind, id, this.ext);
     let p = this.cache.get(url);
     if (!p) {
-      p = fetch(url)
-        .then((r) => (r.ok ? r.arrayBuffer() : Promise.reject(new Error(String(r.status)))))
+      p = getBytes(url)
         // the callback form too: Safari before 14.1 has no promise decodeAudioData
         .then((b) => new Promise<AudioBuffer>((ok, no) => void this.ctx.decodeAudioData(b, ok, no)?.catch?.(no)))
-        .catch(() => null);
+        .catch(() => {
+          // not for good: the next one to want it in a minute's time asks again
+          setTimeout(() => this.cache.delete(url), 60000);
+          return null;
+        });
       this.cache.set(url, p);
     }
     return p;

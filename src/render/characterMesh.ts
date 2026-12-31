@@ -293,6 +293,8 @@ export class PatrollerMesh {
   private glance = 0;
   /** Seconds left of a goodbye wave (the right arm, over whatever the legs are doing). */
   wave = 0;
+  /** how much of a cheer they are in (0..1): both arms up */
+  cheer = 0;
   private fidget: Fidget = 'none';
   private fidgetT = 0;
   private fidgetLen = 0;
@@ -1610,6 +1612,14 @@ export class PatrollerMesh {
       const rock = Math.sin((WAVE - this.wave) * TAU * 2.2);
       arm.R = { arm: mix(arm.R.arm, 2.45, e), roll: mix(arm.R.roll, 0.5 + rock * 0.28, e), elbow: mix(arm.R.elbow, 0.75, e) };
       headY = mix(headY, -0.35, e);
+    }
+
+    if (this.cheer > 0) {
+      const e = Math.min(1, this.cheer);
+      const pump = Math.sin(t * 9) * 0.12;
+      arm.L = { arm: mix(arm.L.arm, 2.75 + pump, e), roll: mix(arm.L.roll, -0.35, e), elbow: mix(arm.L.elbow, 0.3, e) };
+      arm.R = { arm: mix(arm.R.arm, 2.75 - pump, e), roll: mix(arm.R.roll, 0.35, e), elbow: mix(arm.R.elbow, 0.3, e) };
+      headX -= 0.2 * e;
     }
 
     // ---- springs: quick when walking (so the feet stay true), soft when changing pose

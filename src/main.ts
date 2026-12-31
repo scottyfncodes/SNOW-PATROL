@@ -1,4 +1,5 @@
 import { AudioEngine } from './audio/audio';
+import { modelFiles } from './core/files';
 import { Game } from './game/game';
 import { arrival, departure } from './progress/moved';
 import { browserStore, loadProfile, mixOf, newProfile } from './progress/profile';
@@ -94,9 +95,14 @@ async function boot() {
   // the Kessel kit: GLBs from GITCRAFT's MeshCraft (art/3d). The game still runs if one is missing.
   // ...and the patrol's sled, helicopter and spruce (art/3d/scripts/patrol_models.py). Any that fail to
   // load leave their code-built version in place.
+  const files = modelFiles(import.meta.env.BASE_URL, __MODELS__, {
+    progress: (f) => progress(0.08 + f * 0.06, 'Hauling up the rocks'),
+    // the host wants to see a browser before it hands anything over: a reload shows it one (index.html)
+    challenged: () => !!window.__again?.(),
+  });
   const [kit, models] = await Promise.all([
-    loadKit(`${import.meta.env.BASE_URL}models/`, (f) => progress(0.08 + f * 0.06, 'Hauling up the rocks')),
-    loadPatrolModels(`${import.meta.env.BASE_URL}models/`),
+    loadKit(files),
+    loadPatrolModels(files),
   ]);
   const canvas = document.getElementById('view') as HTMLCanvasElement;
   const game = new Game(canvas, ui, audio);
@@ -118,6 +124,7 @@ async function boot() {
   await nextFrame();
   loading.classList.add('gone');
   document.body.classList.add('booted');
+  window.__arrivedSafe?.();
   setTimeout(() => (loading.style.display = 'none'), 700);
   if (queued !== null && !bench) title.onGo(queued);
 }

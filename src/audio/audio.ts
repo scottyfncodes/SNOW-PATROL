@@ -7,6 +7,7 @@
 // beds sit under the theme: a storm drone that follows the snow and wind, and a slow pulse that follows
 // the avalanche danger rating. Distance dulls and delays what is far away.
 
+import { FILES } from '../core/files';
 import { crunch, type Snow } from './crunch';
 import { AudioFiles, type Intensity, type Sting } from './files';
 import type { VoiceLine } from './lines';
@@ -273,7 +274,7 @@ export class AudioEngine {
     this.loopNoise().connect(swellF).connect(swellG).connect(this.stormGain);
     this.stormFilter.connect(this.stormGain).connect(this.music);
 
-    this.files = new AudioFiles(ctx, this.music, this.sfx, import.meta.env.BASE_URL);
+    this.files = new AudioFiles(ctx, this.music, this.sfx, FILES);
     this.files.warm();
     if (this.mix.music > 0) this.files.startTheme();
   }
@@ -717,6 +718,27 @@ export class AudioEngine {
     this.burst({ dur: 0.25, gain: 0.8 * k, type: 'lowpass', freq: Math.min(2400, top), freqEnd: 200, delay: fo.delay });
     this.burst({ dur: 2.2, gain: 0.35 * k, type: 'lowpass', freq: 300, delay: 0.1 + fo.delay });
     this.echoes(0.18 * k, fo.delay);
+  }
+
+  /** Cowbells and mittens at the bottom of the run: a few people very pleased about something, `dist` metres off. */
+  cowbells(dist = 20, people = 6) {
+    if (!this.on) return;
+    const fo = falloff(dist, 25, 700);
+    const k = 0.09 * fo.gain;
+    if (k < 0.004) return;
+    const bells = Math.max(1, Math.min(4, Math.round(people / 4)));
+    for (let b = 0; b < bells; b++) {
+      const f = 520 * (1 + b * 0.13) * (0.97 + Math.random() * 0.06);
+      const beat = 0.17 + b * 0.021;
+      for (let i = 0; i < 11 - b; i++) {
+        const at = fo.delay + 0.05 + b * 0.11 + i * beat + Math.random() * 0.02;
+        const g = k * (i % 2 ? 0.55 : 1) * (1 - i / 16);
+        this.tone(f, g, 0.22, 'triangle', at);
+        this.tone(f * 1.51, g * 0.6, 0.13, 'triangle', at);
+      }
+    }
+    // gloves clapping
+    for (let i = 0; i < 16; i++) this.burst({ dur: 0.05, gain: k * 0.8, type: 'bandpass', freq: 900 + Math.random() * 500, delay: fo.delay + 0.1 + Math.random() * 1.9 });
   }
 
   /** The valley throwing a bang back: three falling, darkening repeats off the far walls. */

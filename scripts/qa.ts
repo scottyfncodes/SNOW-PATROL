@@ -46,7 +46,7 @@ if (engine === 'chromium') {
   // devices['iPhone 15'] is a WebKit profile; chromium takes the same viewport, touch and user agent
   delete (SIZES.phone as { defaultBrowserType?: string }).defaultBrowserType;
 }
-const VIEWS = ['town', 'street', 'plaza', 'heli', 'trick', 'koda', 'beacon', 'cannon', 'whiteout'];
+const VIEWS = ['town', 'street', 'plaza', 'heli', 'trick', 'koda', 'beacon', 'cannon', 'whiteout', 'queue', 'front'];
 
 const browser: Browser =
   engine === 'webkit'

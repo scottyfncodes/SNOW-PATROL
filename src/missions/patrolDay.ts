@@ -1,4 +1,7 @@
 import { mulberry32 } from '../sim/noise';
+import { clock, type Turn } from '../world/weather';
+import { pickCall, type MountainState } from './mountain';
+import type { MissionRun } from './runner';
 
 /**
  * A patrol day, the core loop: the morning briefing (weather, danger, new snow), the avalanche
@@ -32,8 +35,8 @@ export type CallType = 'toboggan' | 'lostskier' | 'resupply' | 'hoist' | 'chairl
 
 export const CALL_LABEL: Record<CallType, string> = {
   toboggan: 'Injured skier: toboggan haul',
-  lostskier: 'Lost skier at dusk',
-  resupply: 'Sled resupply to the ridge hut',
+  lostskier: 'Lost skier',
+  resupply: 'Supplies up to the hut',
   hoist: 'Heli hoist off the cliff band',
   chairlift: 'Chairlift evacuation',
   closerun: 'Close a run: ropes and signs',
@@ -63,6 +66,35 @@ export interface DayPlan {
   daily: boolean;
   /** the date (yyyymmdd) for a Daily Storm */
   date: number | null;
+  /** the weather changes during the day (absent: it stays as it started) */
+  turn?: Turn;
+}
+
+/**
+ * Some days turn. A front comes through for a couple of hours in the middle of the day, or a bad morning
+ * blows out. Its own dice, so the calls of a seed stay what they were. A calm day mostly stays calm.
+ */
+export function dayTurn(seed: number, kind: DayKind): Turn | undefined {
+  const rng = mulberry32(seed * 1597334677 + 5);
+  const roll = rng();
+  const from = 11 * 60 + 30 + Math.floor(rng() * 9) * 10;
+  const secs = 100 + Math.floor(rng() * 5) * 10;
+  const front: Turn = { kind: 'storm', from, to: from + secs };
+  const clears: Turn = { kind: 'clear', from: from - 30, to: 24 * 60 };
+  if (kind === 'powder') return roll < 0.4 ? front : roll < 0.7 ? clears : undefined;
+  if (kind === 'bluebird') return roll < 0.25 ? front : undefined;
+  if (kind === 'windslab') return roll < 0.5 ? clears : undefined;
+  if (kind === 'whiteout') return roll < 0.45 ? clears : undefined;
+  return undefined;
+}
+
+const nearest = (minute: number) => clock(Math.round(minute / 30) * 30);
+
+/** The turn as the morning forecast has it. */
+export function turnBrief(t: Turn | undefined): string {
+  if (!t) return '';
+  if (t.kind === 'clear') return `Forecast: it blows out around ${nearest(t.from)}, and then everybody will want to be up there.`;
+  return `Forecast: a front around ${nearest(t.from)}, gone by ${nearest(t.to)}. Nobody flies in it, the chair will hold, and the wind will load the Hornli Chute again.`;
 }
 
 /** A calendar date (UTC, so it is the same day everywhere at once) as a yyyymmdd number. */
@@ -106,16 +138,18 @@ export function planDay(seed: number, rank: number, daily = false): DayPlan {
   const count = 4 + Math.min(2, Math.floor(r / 2)) + (danger >= 4 ? 1 : 0);
   const calls: CallSpec[] = [];
   let at = 20;
-  let last: CallType | null = null;
+  let fresh = pool.slice();
   for (let i = 0; i < count; i++) {
     let t = pool[Math.floor(rng() * pool.length)];
-    // variety: never the same call twice running
-    if (t === last && pool.length > 1) t = pool[(pool.indexOf(t) + 1) % pool.length];
-    last = t;
+    // each thing happens once in a day (the chair does not break down twice), as long as there is something else that could
+    while (!fresh.includes(t)) t = pool[(pool.indexOf(t) + 1) % pool.length];
+    fresh = fresh.filter((q) => q !== t);
+    if (!fresh.length) fresh = pool.filter((q) => q !== t || pool.length === 1);
     calls.push({ type: t, seed: Math.floor(rng() * 1e6), at });
     at += 70 + Math.floor(rng() * 40);
   }
-  return { seed, kind, danger, snow, calls, daily, date: daily ? seed : null };
+  const turn = dayTurn(seed, kind);
+  return { seed, kind, danger, snow, calls, daily, date: daily ? seed : null, ...(turn ? { turn } : {}) };
 }
 
 /** The Daily Storm for a calendar day: one plan, the same for everyone. */
@@ -151,7 +185,7 @@ export interface DayReport {
 export function report(r: DayResult): DayReport {
   const lines = [
     { label: 'Avalanche control', points: Math.max(0, r.control) },
-    ...r.calls.map((c) => ({ label: `${CALL_LABEL[c.type]}${c.skipped ? ' (missed)' : ` ${'★'.repeat(c.stars)}`}`, points: c.points })),
+    ...r.calls.map((c) => ({ label: `${CALL_LABEL[c.type]}${c.skipped ? ' (passed on)' : ` ${'★'.repeat(c.stars)}`}`, points: c.points })),
     { label: 'Rescues', points: r.rescues * 150 },
     { label: 'Style on skis', points: Math.min(500, Math.round(r.style / 10)) },
   ];
@@ -166,7 +200,7 @@ export function report(r: DayResult): DayReport {
 export function shareText(plan: DayPlan, rep: DayReport, streak: number): string {
   const s = '⭐'.repeat(rep.stars) + '☆'.repeat(3 - rep.stars);
   const calls = rep.lines.filter((l) => l.label !== 'Avalanche control' && l.label !== 'Rescues' && l.label !== 'Style on skis');
-  const done = calls.filter((l) => !l.label.endsWith('(missed)')).length;
+  const done = calls.filter((l) => !l.label.endsWith('(passed on)')).length;
   return [
     `SNOW PATROL Daily Storm · ${plan.date ? dateLabel(plan.date) : ''}`,
     `${s} ${rep.total.toLocaleString('en-US')} pts`,
@@ -215,30 +249,30 @@ export interface DayState {
   rescues: number;
   safety: number;
   styleAtStart: number;
+  /** a job that could wait, left part done for one that could not */
+  parked?: MissionRun | null;
+  /** calls you said you would take after this one, and how long they have been waiting (s) */
+  waiting?: (CallSpec & { waited: number })[];
+  /** how many times today two calls came at once */
+  overlaps?: number;
+  /** what happened, in a line each, for the end of the day */
+  story?: string[];
+  /** the most guests on the mountain at once */
+  guests?: number;
 }
 
 export const newDayState = (plan: DayPlan, styleAtStart = 0): DayState => ({ plan, phase: 'briefing', t: 0, next: 0, results: [], rescues: 0, safety: 0, styleAtStart });
 
 /**
  * Tick the open-runs part of the day: returns the call that comes in now, if one does. A call waits
- * while another is under way (no pile-up), and the day is done once every call is answered or missed.
+ * while another is under way (no pile-up), and one the mountain has no room for lets a later one past
+ * (mountain.ts). The day is done once every call is answered or missed.
  */
-export function tickDay(d: DayState, dt: number, busy: boolean): CallSpec | null {
+export function tickDay(d: DayState, dt: number, busy: boolean, m: MountainState = CLEAR_MOUNTAIN): CallSpec | null {
   if (d.phase !== 'calls') return null;
   d.t += dt;
-  const c = d.plan.calls[d.next];
-  if (!c || busy) return null;
-  if (d.t >= c.at) {
-    d.next++;
-    // the clock never runs ahead of you: the next call is timed from this one
-    if (d.next < d.plan.calls.length) {
-      const gap = d.plan.calls[d.next].at - c.at;
-      d.t = Math.min(d.t, c.at);
-      d.plan.calls[d.next].at = d.t + gap;
-    }
-    return c;
-  }
-  return null;
+  return busy ? null : pickCall(d, m);
 }
+const CLEAR_MOUNTAIN: MountainState = { run: null, lift: null, track: false, grounded: false };
 
-export const dayDone = (d: DayState) => d.phase === 'calls' && d.next >= d.plan.calls.length;
+export const dayDone = (d: DayState) => d.phase === 'calls' && d.next >= d.plan.calls.length && !d.parked && !d.waiting?.length;
