@@ -57,7 +57,7 @@ import { shared } from '../render/materials';
 import { AvalancheView, Markers } from '../render/markers';
 import { catMesh, MissionProps } from '../render/missionProps';
 import { detectQuality, presetQuality, Rig } from '../render/rig';
-import { getJson, getTexture } from '../core/files';
+import { FILES, getJson, getTexture } from '../core/files';
 import { SkiSpray } from '../render/skiSpray';
 import { crowd, dayStory, HURT, interrupts, tell } from '../missions/mountain';
 import { Mountain } from './mountain';
@@ -3932,7 +3932,7 @@ export class Game {
     if (!this.rig.quality.fx) return this.particles.setAtlas(null);
     if (this.fxAtlas) return this.particles.setAtlas(this.fxAtlas);
     getTexture(
-      `${import.meta.env.BASE_URL}fx/kessel-fx.png`,
+      `${FILES}fx/kessel-fx.png`,
       (t) => {
         t.flipY = false;
         t.colorSpace = THREE.NoColorSpace;
@@ -3951,7 +3951,7 @@ export class Game {
     if (this.veil) this.veil.mesh.visible = false;
     if (!this.rig.quality.fx || this.veil || this.veilLoading) return;
     this.veilLoading = true;
-    const base = `${import.meta.env.BASE_URL}fx/`;
+    const base = `${FILES}fx/`;
     Promise.all([getJson(`${base}snow_atlas.json`), getJson(`${base}snow_flipbook.json`), new Promise<THREE.Texture>((ok, no) => getTexture(`${base}snow_flipbook.png`, ok, () => no(new Error('snow_flipbook'))))])
       .then(([atlas, meta, tex]) => {
         tex.flipY = false;

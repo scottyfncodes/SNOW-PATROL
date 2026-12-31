@@ -16,33 +16,52 @@ function buildId(): string {
   }
 }
 
+const PUBLIC = new URL('./public/', import.meta.url);
+const under = (dir: string): string[] =>
+  readdirSync(new URL(`${dir}/`, PUBLIC), { withFileTypes: true })
+    .flatMap((f) => (f.isDirectory() ? under(`${dir}/${f.name}`) : [`${dir}/${f.name}`]))
+    .filter((f) => !f.endsWith('.license.json'))
+    .sort();
+const hash = (files: Iterable<Uint8Array | string>) => {
+  const h = createHash('sha256');
+  for (const f of files) h.update(f);
+  return h.digest('hex').slice(0, 10);
+};
+
 /**
- * Every 3D model in one file under /assets, named after its contents: one request a visit instead of
- * forty-nine, and cached for good (vercel.json) until a model changes. The dev server serves them singly.
- * (Called .glb because that is a type the host compresses: 1.4 MB on the wire instead of 6.6.)
+ * What the game fetches as it plays, put under /assets by its contents, where a browser may keep it for good
+ * (vercel.json): the 3D models in one file, one request a visit instead of forty-nine, and the sound, effects
+ * and ground textures in a folder that changes its name when any of them does. The dev server serves them all
+ * from public/. (The models' file is called .glb because that is a type the host compresses: 1.4 MB on the
+ * wire instead of 6.6.)
  */
-function modelPack(): Plugin {
-  let name = '';
-  let bytes = new Uint8Array();
+function keptFiles(): Plugin {
+  const out: { fileName: string; source: Uint8Array }[] = [];
   return {
-    name: 'model-pack',
+    name: 'kept-files',
     config(_, { command }) {
+      let models = '';
+      let files = '';
       if (command === 'build') {
-        const dir = new URL('./public/models/', import.meta.url);
-        const ids = readdirSync(dir).filter((f) => f.endsWith('.glb')).sort();
-        bytes = packFiles(ids.map((f) => ({ id: f.slice(0, -4), bytes: readFileSync(new URL(f, dir)) })));
-        name = `assets/models-${createHash('sha256').update(bytes).digest('hex').slice(0, 10)}.glb`;
+        out.length = 0;
+        const read = (f: string) => new Uint8Array(readFileSync(new URL(f, PUBLIC)));
+        const pack = packFiles(under('models').filter((f) => f.endsWith('.glb')).map((f) => ({ id: f.slice('models/'.length, -'.glb'.length), bytes: read(f) })));
+        models = `assets/models-${hash([pack])}.glb`;
+        out.push({ fileName: models, source: pack });
+        const rest = ['audio', 'fx', 'tex'].flatMap(under).map((f) => ({ f, source: read(f) }));
+        files = `assets/files-${hash(rest.flatMap((r) => [r.f, r.source]))}/`;
+        for (const r of rest) out.push({ fileName: files + r.f, source: r.source });
       }
-      return { define: { __MODELS__: JSON.stringify(name) } };
+      return { define: { __MODELS__: JSON.stringify(models), __FILES__: JSON.stringify(files) } };
     },
     generateBundle() {
-      this.emitFile({ type: 'asset', fileName: name, source: bytes });
+      for (const f of out) this.emitFile({ type: 'asset', ...f });
     },
   };
 }
 
 export default defineConfig({
-  plugins: [modelPack()],
+  plugins: [keptFiles()],
   define: { __BUILD__: JSON.stringify(buildId()) },
   build: {
     target: 'es2020',

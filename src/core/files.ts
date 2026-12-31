@@ -9,6 +9,9 @@ import { unpack } from './pack';
  * the page (`challenged`): a reload lets the browser answer it, and everything after that is let through.
  */
 
+/** Where the game's sound (audio/), effects (fx/) and ground textures (tex/) are. */
+export const FILES = `${import.meta.env?.BASE_URL ?? '/'}${typeof __FILES__ === 'string' ? __FILES__ : ''}`;
+
 const WAITS = [1.5, 4, 10];
 /** the longest a server's own "come back in" is waited out (s) */
 const LONGEST = 30;

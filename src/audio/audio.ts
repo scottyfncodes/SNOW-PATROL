@@ -7,6 +7,7 @@
 // beds sit under the theme: a storm drone that follows the snow and wind, and a slow pulse that follows
 // the avalanche danger rating. Distance dulls and delays what is far away.
 
+import { FILES } from '../core/files';
 import { crunch, type Snow } from './crunch';
 import { AudioFiles, type Intensity, type Sting } from './files';
 import type { VoiceLine } from './lines';
@@ -273,7 +274,7 @@ export class AudioEngine {
     this.loopNoise().connect(swellF).connect(swellG).connect(this.stormGain);
     this.stormFilter.connect(this.stormGain).connect(this.music);
 
-    this.files = new AudioFiles(ctx, this.music, this.sfx, import.meta.env.BASE_URL);
+    this.files = new AudioFiles(ctx, this.music, this.sfx, FILES);
     this.files.warm();
     if (this.mix.music > 0) this.files.startTheme();
   }
